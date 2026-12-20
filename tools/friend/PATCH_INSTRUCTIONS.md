@@ -310,6 +310,25 @@ of them new (`src\Core\Filters\FilterUniquePrices.cs`, `src\Cli\FilterUniquesCom
   game refuses the whole filter otherwise), and the save says which. A base the game spells differently from FilterBlade's list ("Fist Of Kalguur",
   "Legacy of Edyrn's Tusks") is written the game's way, and the user's settings for it follow; a base the game does not have is never written.
 
+### Patch of 2026-12-20b (made against POE-AIO-patch-2026-12-19-catchup, takes the place of 2026-12-20) - the Update button, and the app on GitHub
+
+Apply it as the others, on top of 2026-12-19-catchup - or on top of 2026-12-20 if that one is already in; either way no other patch is needed
+first. It holds everything 2026-12-20 held (its section below says what that is: tablets, ordinary stash tabs, the Modifiers tab, the Castle war page
+and its arrows, and more) and the Update button. 45 files under `src` (30 changed, 15 new), `README.md`, `.gitignore`, a new `LICENSE`, and in
+`tools\friend` this file, `GIT_UPDATES.md` and `pull-update.ps1`. No file in `config` changes: leave the user's `config` and `data` folders as
+they are. Nothing is removed. No data step.
+
+**Tell the user before the first start:** the 2026-12-20 note below (the tablet table refreshes in the background with trade searches).
+
+- **The app is on GitHub now** (public; the link is in `tools\friend\GIT_UPDATES.md`), and its updates are pushed there as they are made, in place
+  of patch zips. After this patch is in and the app opens, ask the user, then do `GIT_UPDATES.md`'s "Once" part: it turns this folder into a git copy
+  in place, keeping the user's settings and data.
+- **The Update button** (title bar, beside the prices' Refresh). It shows only in a git copy, so it appears after the switch above. It looks at
+  GitHub when the app starts and once an hour; "Update (3)" in teal means three updates wait. A press closes the app, runs `pull-update.ps1` in a
+  window of its own (pull, build, open again: about a minute), and the app says on its next start what happened (also in `data\update.log`). It does
+  not pull over a copy with changes of its own, nor while Claude runs the app's tools from the app's folder; a build that fails puts the copy back.
+- `PoE2PriceTool.Cli update-check <app folder> [--fetch]` says where a copy stands against GitHub.
+
 ### Patch of 2026-12-20 (made against POE-AIO-patch-2026-12-19-catchup) - tablets priced by a table, ordinary stash tabs read, the Modifiers tab redone, the Castle war page and its arrows over the Atlas
 
 Apply it as the others, on top of 2026-12-19-catchup. All of it is under `src` (42 files: 29 changed, 13 new), plus `README.md` and `.gitignore`. No
