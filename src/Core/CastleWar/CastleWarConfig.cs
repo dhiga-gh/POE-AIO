@@ -98,7 +98,8 @@ public sealed class CastleWarConfig
 /// GGG's list read at 21:40 UTC by Power and the Protected count: the game's Power is 91,000 + 819,000 x GGG's relative strength (all 33 within 2,300 of
 /// his pictures, and every Protected count within 3 of GGG's commanders - VERIFIED 12-20 on all 33). Three pairs stood close
 /// (Craiceann Acropolis / Hrimnor Keep, Varashta Rampart / Lani Hua Palace, Skothe Garrison / Greatwolf Garrison); each went the way that keeps the
-/// pictures' order, which also fits the common drift of about 940 Power (HYPOTHESIS for the first pair: the other way is off by the same total).
+/// pictures' order, which also fits the common drift of about 940 Power (HYPOTHESIS for the first and third pairs: the other way is off by the same
+/// total for the first, and by 3,915 against 3,199 for the third; the second is VERIFIED, 7,088 against 1,918).
 /// CLAUDE-CHOICE(castle-names-stay): a castle keeps its name when another faction takes it | IMPLIES: HYPOTHESIS - his Ezomyte list holds Karui and
 /// Maraketh words (Hinekora, Ngamahu, Varashta, Shakari), so the name is not the holder's; if names change with the holder, these go wrong and he renames them.
 /// </summary>
