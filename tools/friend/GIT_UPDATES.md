@@ -22,6 +22,9 @@ Needs git: `git --version` (if it is missing: `winget install Git.Git`). Work in
    ```
    This writes the program's files as they are on GitHub over the ones from the zip. Files git does not track stay as they are
    (`config\settings.json`, his other config, `data\`, the shortcuts, `MANIFEST.json`, the build in `src\*\bin`).
+   Then `git clean -n src`: it lists program files under `src` that GitHub no longer has (left from older patches; the build would
+   still compile them). If it lists any, `git clean -f src` deletes those only (never `-x`: the build output and his files are ignored
+   and stay).
 3. The three shared lists now hold the repository's entries. If your user had changed them (the app's assistant can add entries),
    his version is in `config.before-git`: compare, and add his own entries back (each file is a list of entries by name).
 4. Build: `dotnet build src\App\PoE2PriceTool.App.csproj -c Release` - it should end with "Build succeeded" and 0 errors. The shortcuts keep
