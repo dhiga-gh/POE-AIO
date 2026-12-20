@@ -1,0 +1,16 @@
+// For named uniques, the lines that set their price. Dillon 12-05 21:26: "on specific uniques, there's lines that are very important to
+// their cost, and so we can hard configure those as well."
+// A unique listed here is compared with copies of itself that roll at least `percent` of your copy's value on each line
+// (settings.json similarPercent when left out). A unique not listed here is compared by name only.
+//   name   the unique's name as the game writes it
+//   lines  text as the trade site writes it, # for numbers
+{
+  "uniques": [
+    {
+      "name": "EXAMPLE - replace with a unique's name",
+      "lines": [
+        { "text": "# to maximum Life", "percent": 90 }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,424 @@
+// Which lines make an item worth pricing, by item - Dillon's catalogue, in his words (12-05 22:11 weapons, 22:17 armour, 22:20 offhands; all of
+// them word for word in ITEMS.md). 20:55: "only so many affixes are notable. Again, this should be fueled by like a JSON where like I can add more
+// affixes"; 21:26: "I'll tell you by item what are important."
+//
+// An item (not currency, not a unique) is searched on the trade site only if something on it matters: one of these lines, 2+ sockets
+// (settings.json), weapon damage, or a body armour's or shield's defences and resistances (countDefences). The search compares it with items of the same class that have those lines too, the order below being
+// most important first: when nothing is listed with every line, the comparison is tried again without the last one (at most twice).
+//   name             a label for reading this file
+//   itemClasses      the game's class names: Ring, Amulet, Belt, Body Armour, Boots, Gloves, Helmet, Shield, Buckler, Focus, Quiver, Jewel,
+//                    Bow, Crossbow, Claw, Dagger, Flail, Spear, Sceptre, Staff, Wand, Warstaff (quarterstaff), Talisman, TrapTool (traps),
+//                    One Hand Axe, One Hand Mace, One Hand Sword, Two Hand Axe, Two Hand Mace, Two Hand Sword
+//   bases            base types the entry covers ("Sapphire Ring"); empty = every base of the classes
+//   compareDefences  false = the item's armour, evasion and energy shield are left out of the comparison
+//   countDefences    true = the item is searched when its defences and resistances together are high enough, whatever its lines' tiers: how much its
+//                    modifiers raise its defences over its base in percent + its total resistances, from settings.json's defenceBlockFloor (100 when it
+//                    is not set). Dillon 12-12 11:18: "for defense, like a high total of defenses plus resistances is what makes a defensive body
+//                    armor valuable." Which entries have it is Claude's choice: body armours (those words) and shields (12-05 22:20).
+//   requireOneOf     at least one of these must be on the item, or nothing in the entry counts
+//   requireAll       every one of these must be on the item, or nothing in the entry counts
+//   affixes          text as the trade site writes it, # for numbers. The command line lists them: Cli stats life
+//     upToTier       only this tier or better counts (1 = T1 only); never past settings.json's upToTier
+//     min            the line must be at least this much
+//     pureOnly       only the pure mod counts, not a hybrid that gives another line too
+//     pseudo, times  compared through one of the site's totals instead of line by line (resistances: their elemental total)
+// A line made by a rune never counts (settings.json ignoreRunes).
+{
+  "items": [
+    // ---------------- WEAPONS (22:11) ----------------
+    // "there are attacking weapons and there are spell weapons. They both are treated differently" / "For the most part, these are going to be
+    // magic items that have multiple effects." / "These are even better if they are in pairs. So if this is a rare item and it has multiple of
+    // these, it's probably pretty good."
+    {
+      "name": "Attack weapons",
+      // "That is going to apply for all of the weapons of daggers, one-handed swords, two-handed swords, bows, quarterstaves, crossbows, traps,
+      // talismans." ... "also spears". 22:43: "Yeah, they should count maces. Axes, flails, and claws don't exist. Maces do, though, and it
+      // should count maces as well."
+      "itemClasses": [ "Dagger", "One Hand Sword", "Two Hand Sword", "Bow", "Warstaff", "Crossbow", "TrapTool", "Talisman", "Spear", "One Hand Mace", "Two Hand Mace" ],
+      "affixes": [
+        // "the best thing you can have on a magic item is % physical damage. Specifically, not the hybrid roll that also has accuracy. I'm talking
+        // about the one that is just pure increased physical damage, particularly looking at like T3 and above. So that would be like 135 to 179"
+        { "text": "#% increased Physical Damage", "upToTier": 3, "pureOnly": true },
+        // "Other things that are useful on a base are T2 and above flats. So that goes for flat physical, flat fire, flat cold, flat lightning.
+        // And those are the only prefixes that are notable for a weapon."
+        { "text": "Adds # to # Physical Damage", "upToTier": 2 },
+        { "text": "Adds # to # Fire Damage", "upToTier": 2 },
+        { "text": "Adds # to # Cold Damage", "upToTier": 2 },
+        { "text": "Adds # to # Lightning Damage", "upToTier": 2 },
+        // "For suffixes, the best suffixes are plus levels to skills, attack speed, [to] critical hit chance, and lesser important, but still
+        // somewhat okay, is [to] critical damage bonus. That is it." / "there's also like plus levels to ranged and melee, and then also there's
+        // like a perfect essence that gives levels to all skills"
+        { "text": "# to Level of all Melee Skills" },
+        { "text": "# to Level of all Projectile Skills" },
+        { "text": "# to Level of all Skills" },
+        { "text": "#% increased Attack Speed (Local)" },
+        { "text": "#% to Critical Hit Chance" },
+        { "text": "#% to Critical Damage Bonus" }
+      ]
+    },
+    {
+      "name": "Bows",
+      // "For bows specifically, bows also have a mod that is called surpassing chance to fire an additional arrow. That is very good."
+      "itemClasses": [ "Bow" ],
+      "affixes": [
+        // 12-11 (Claude, not his words): 1.0 renamed this stat (same trade stat, stat_2463230181); it read "#% Surpassing chance to fire an additional Arrow".
+        { "text": "Bow Attacks have #% Surpassing chance to fire an additional Projectile" }
+      ]
+    },
+    {
+      "name": "Wands and staves",
+      // "there are wands and there are staves. They have pretty similar mods across the 2 of them." / "Staves are pretty much the same. They don't
+      // really have different mods. They just have them at different [rolls]. So just know that there's different tiers involved with that."
+      "itemClasses": [ "Wand", "Staff" ],
+      // "For the suffixes, if it doesn't have this, it's not worth anything, but either +4 to all spell skills or +4 or +5 to all individual
+      // spells. So that's like fire spells, cold spells, lightning spells, chaos spells, physical spells."
+      // CLAUDE'S READING: by tier, so one rule covers both - on wands +4 to all spell skills is T1 and +5 to one element's is T1 (live 12-05);
+      // staves roll the same tiers higher (T1: 5-6 to all spell skills, 7 to one element's).
+      "requireOneOf": [
+        { "text": "# to Level of all Spell Skills", "upToTier": 1 },
+        { "text": "# to Level of all Fire Spell Skills", "upToTier": 2 },
+        { "text": "# to Level of all Cold Spell Skills", "upToTier": 2 },
+        { "text": "# to Level of all Lightning Spell Skills", "upToTier": 2 },
+        { "text": "# to Level of all Chaos Spell Skills", "upToTier": 2 },
+        { "text": "# to Level of all Physical Spell Skills", "upToTier": 2 }
+      ],
+      "affixes": [
+        // "What is important for these is increased spell damage. I'm not talking about the hybrid mod, which is increased spell damage and
+        // [to] maximum mana. I'm specifically talking about increased spell damage. Again, looking at T3 or above."
+        { "text": "#% increased Spell Damage", "upToTier": 3, "pureOnly": true },
+        // "All of the gain is extra are great mods for the prefixes."
+        { "text": "Gain #% of Damage as Extra Fire Damage" },
+        { "text": "Gain #% of Damage as Extra Cold Damage" },
+        { "text": "Gain #% of Damage as Extra Lightning Damage" },
+        { "text": "Gain #% of Damage as Extra Chaos Damage" },
+        // Dillon 12-05 22:11: "All of the gain is extra are great mods for the prefixes." - physical too (12-06: Vortex Spire's desecrated Tier 1
+        // "Gain 21% of Damage as Extra Physical Damage" was not counted; the trade site's stat list has the text, explicit.stat_4019237939).
+        { "text": "Gain #% of Damage as Extra Physical Damage" },
+        { "text": "Gain #% of Elemental Damage as Extra Fire Damage" },
+        { "text": "Gain #% of Elemental Damage as Extra Cold Damage" },
+        { "text": "Gain #% of Elemental Damage as Extra Lightning Damage" },
+        // "Cast speed is good. Critical hit chance is good. Critical spell damage is good. And everything else is relatively bad."
+        { "text": "#% increased Cast Speed" },
+        { "text": "#% increased Critical Hit Chance for Spells" },
+        { "text": "#% increased Critical Spell Damage Bonus" },
+        // "The increased elemental damage mods are fine, but the problem is with those is it depends what kind of base type the wand is."
+        // CLAUDE'S READING: a base rolls only its own element's spell mods (the game data tags them), so they count on any base for now.
+        { "text": "#% increased Fire Damage" },
+        { "text": "#% increased Cold Damage" },
+        { "text": "#% increased Lightning Damage" }
+      ]
+    },
+    {
+      "name": "Sceptres",
+      // "There's some scenarios where this can still be useful, specifically around like malice scepters, but I'm not sure that's going to be
+      // something that's relevant this league, so we're not going to talk about it."
+      "itemClasses": [ "Sceptre" ],
+      // "on the suffix side, +2 minion skills is pretty much the only important one." / "the suffixes for the plus minion levels is good. If it
+      // doesn't have that, this thing's basically not that useful."
+      "requireOneOf": [
+        { "text": "# to Level of all Minion Skills", "min": 2 }
+      ],
+      "affixes": [
+        // "what matters with scepters is in the prefixes, increased spirit. And even better if you also have the increased spirit hybrid, but by
+        // itself, the increased spirit hybrid is not good enough." CLAUDE'S READING: the line counts through its pure mod; with the hybrid too,
+        // the comparison asks for the whole line.
+        { "text": "#% increased Spirit", "pureOnly": true },
+        // "allies in your presence deal increased damage as a prefix is pretty good. If you have that, it's not as good as spirit, but it's still good."
+        { "text": "Allies in your Presence deal #% increased Damage" }
+      ]
+    },
+
+    // ---------------- ARMOUR (22:17) ----------------
+    // "Again, every armor piece for dex and armor have those 2 mods I've been talking about. The armor applies to in the deflection, so I'm going
+    // to stop mentioning it, but just know those still exist."
+    // "this is across the board with energy shield armor pieces, high increased energy shield modifiers are worth more than the flats because
+    // there are essences that add the flats."
+    // CLAUDE'S READING: "high" energy shield = T1-T2, his "looking for like T1, T2 increased energy shield"; on the hybrid bases ("this includes
+    // like all the int combinations") the energy shield % line is "increased Armour and Energy Shield" or "increased Evasion and Energy Shield".
+    {
+      "name": "Gloves",
+      // "gloves with come in two forms. They either come as [for] casters or [for] attack-based characters." / "it's less important to have high
+      // armor on the gloves because for attack-based builds ... they are looking for ... flats"
+      "itemClasses": [ "Gloves" ],
+      "compareDefences": false,
+      "affixes": [
+        // "For attack-based characters, premium stats include physical damage to attacks, fire damage to attacks, cold damage to attacks, and
+        // lightning damage to attacks. Specifically, if you have multiple of these, as a magic one base, the best one is physical because it
+        // goes to all of them."
+        { "text": "Adds # to # Physical Damage to Attacks" },
+        { "text": "Adds # to # Fire damage to Attacks" },
+        { "text": "Adds # to # Cold damage to Attacks" },
+        { "text": "Adds # to # Lightning damage to Attacks" },
+        // "+2 to melee skills and the suffix is going to be very important. We definitely want to be on the lookout for that stat on both magic
+        // and rare items. Increased attack speed is premium. Increased critical damage bonus is premium. Rarity is very good."
+        { "text": "# to Level of all Melee Skills", "min": 2 },
+        { "text": "#% increased Attack Speed" },
+        { "text": "#% increased Critical Damage Bonus" },
+        { "text": "#% increased Rarity of Items found" },
+        // "On armor bases, armor applies to elemental damage is very important." / dexterity: "It also has deflection rating on the gloves that
+        // can be useful."
+        { "text": "#% of Armour also applies to Elemental Damage" },
+        { "text": "Gain Deflection Rating equal to #% of Evasion Rating" },
+        { "text": "#% increased Deflection Rating" },
+        // "For int-based gloves, and this includes like all the int combinations, like int armor, all that, but int specifically, high energy
+        // shield prefixes are very valuable." / "Energy shield recharge rate's not very good."
+        { "text": "#% increased Energy Shield", "upToTier": 2 },
+        { "text": "#% increased Armour and Energy Shield", "upToTier": 2 },
+        { "text": "#% increased Evasion and Energy Shield", "upToTier": 2 },
+        { "text": "# to maximum Energy Shield (Local)", "upToTier": 2 }
+      ]
+    },
+    {
+      "name": "Boots",
+      "itemClasses": [ "Boots" ],
+      // "For boots specifically, 30 to 35% [movement speed] prefix is very good. So just a note, like you almost need that, especially if it's a
+      // magic item. Like if it doesn't have move speed, it's not worth looking at."
+      "requireOneOf": [
+        { "text": "#% increased Movement Speed" }
+      ],
+      "affixes": [
+        // "if it's a rare item and it has like increased energy shield and increased movement speed, it's worth something." / "looking for like
+        // T1, T2 increased energy shield is very valuable"
+        { "text": "#% increased Energy Shield", "upToTier": 2 },
+        { "text": "#% increased Armour and Energy Shield", "upToTier": 2 },
+        { "text": "#% increased Evasion and Energy Shield", "upToTier": 2 },
+        { "text": "# to maximum Energy Shield (Local)", "upToTier": 2 },
+        // "people typically like health, but it's not always the case. Again, they're really looking for movement speed plus resistances on the
+        // boots, typically." / "The suffixes are kind of irrelevant."
+        { "text": "# to maximum Life" },
+        { "text": "#% to Fire Resistance", "pseudo": "pseudo.pseudo_total_elemental_resistance" },
+        { "text": "#% to Cold Resistance", "pseudo": "pseudo.pseudo_total_elemental_resistance" },
+        { "text": "#% to Lightning Resistance", "pseudo": "pseudo.pseudo_total_elemental_resistance" },
+        { "text": "#% to all Elemental Resistances", "pseudo": "pseudo.pseudo_total_elemental_resistance", "times": 3 },
+        { "text": "#% to Chaos Resistance" },
+        { "text": "#% of Armour also applies to Elemental Damage" },
+        { "text": "Gain Deflection Rating equal to #% of Evasion Rating" },
+        { "text": "#% increased Deflection Rating" }
+      ]
+    },
+    {
+      "name": "Body armours",
+      "countDefences": true,
+      // "strength has armor applies to elemental damage, dex has deflection, and int has really just nothing other than high energy shield" /
+      // "high life totals in the chest piece are kind of irrelevant. Really, people are looking for like a big stat block."
+      "itemClasses": [ "Body Armour" ],
+      "affixes": [
+        // "they're looking for increased energy shield in like the T1, T2 variety, maybe T3 included early game. There is [to] maximum energy
+        // shield, especially like if you have these in pairing." (early in a league: set upToTier 3 on these)
+        { "text": "#% increased Energy Shield", "upToTier": 2 },
+        { "text": "#% increased Armour and Energy Shield", "upToTier": 2 },
+        { "text": "#% increased Evasion and Energy Shield", "upToTier": 2 },
+        { "text": "# to maximum Energy Shield (Local)", "upToTier": 2 },
+        // "Spirit is valuable on a separate note as a prefix that goes for pretty much all [chest] pieces."
+        { "text": "# to Spirit" },
+        { "text": "#% of Armour also applies to Elemental Damage" },
+        { "text": "Gain Deflection Rating equal to #% of Evasion Rating" },
+        { "text": "#% increased Deflection Rating" },
+        // "otherwise in the suffixes, they're really looking for resistances."
+        { "text": "#% to Fire Resistance", "pseudo": "pseudo.pseudo_total_elemental_resistance" },
+        { "text": "#% to Cold Resistance", "pseudo": "pseudo.pseudo_total_elemental_resistance" },
+        { "text": "#% to Lightning Resistance", "pseudo": "pseudo.pseudo_total_elemental_resistance" },
+        { "text": "#% to all Elemental Resistances", "pseudo": "pseudo.pseudo_total_elemental_resistance", "times": 3 },
+        { "text": "#% to Chaos Resistance" }
+      ]
+    },
+    {
+      "name": "Helmets",
+      // "they follow the same int pattern with energy shield where high energy shield is good."
+      "itemClasses": [ "Helmet" ],
+      "affixes": [
+        { "text": "#% increased Energy Shield", "upToTier": 2 },
+        { "text": "#% increased Armour and Energy Shield", "upToTier": 2 },
+        { "text": "#% increased Evasion and Energy Shield", "upToTier": 2 },
+        { "text": "# to maximum Energy Shield (Local)", "upToTier": 2 },
+        // "you get rarity as a prefix on these, and that can be useful. And you also get it available on a suffix."
+        { "text": "#% increased Rarity of Items found" },
+        // "another additional 2 modifiers that matter are critical hit chance and [levels to] minion skills" / "the +2 to minion levels is also
+        // good, especially on a energy shield base."
+        { "text": "# to Level of all Minion Skills", "min": 2 },
+        { "text": "#% increased Critical Hit Chance" },
+        { "text": "#% of Armour also applies to Elemental Damage" },
+        { "text": "Gain Deflection Rating equal to #% of Evasion Rating" },
+        { "text": "#% increased Deflection Rating" }
+      ]
+    },
+
+    // ---------------- OFFHANDS (22:20) ----------------
+    // "Bucklers, no one uses these. I don't expect them to use them, so I kind of just want to leave them out" - no entry.
+    // "let's just not even bother with jewels at this point until we see the patch notes" - no entry.
+    {
+      "name": "Quivers",
+      "itemClasses": [ "Quiver" ],
+      "affixes": [
+        // "The really important one is +1 to projectile skills in the suffix. People really want that."
+        { "text": "# to Level of all Projectile Skills" },
+        // "people like flat damage rolls for prefixes, and they also like increased damage with bow skills. That's a very fine prefix mod."
+        { "text": "Adds # to # Physical Damage to Attacks" },
+        { "text": "Adds # to # Fire damage to Attacks" },
+        { "text": "Adds # to # Cold damage to Attacks" },
+        { "text": "Adds # to # Lightning damage to Attacks" },
+        { "text": "#% increased Damage with Bow Skills" },
+        // "Critical hit chance, attack speed, critical damage bonus, surpassing chance to fire an additional arrow. All very good on quivers."
+        { "text": "#% increased Critical Hit Chance for Attacks" },
+        { "text": "#% increased Critical Hit Chance" },
+        { "text": "#% increased Attack Speed" },
+        { "text": "#% increased Critical Damage Bonus for Attack Damage" },
+        { "text": "#% increased Critical Damage Bonus" },
+        // 12-11 (Claude, not his words): 1.0 renamed this stat (same trade stat, stat_2463230181); it read "#% Surpassing chance to fire an additional Arrow".
+        { "text": "Bow Attacks have #% Surpassing chance to fire an additional Projectile" }
+      ]
+    },
+    {
+      "name": "Shields",
+      "countDefences": true,
+      // "For shields, really all they want is like really high armor totals. So this is like high increased armor, high [to] armor." / "The most
+      // important thing with shields is just high armor." CLAUDE'S READING: "high" = T1-T2, and the armour/evasion and armour/energy shield
+      // shields' % line counts the same. A shield's own armour line is the local stat, "#% increased Armour (Local)" ("#% increased Armour"
+      // alone is the global stat, which never rolls on a shield - the 12-05 live test found no shield with it).
+      "itemClasses": [ "Shield" ],
+      "affixes": [
+        { "text": "#% increased Armour (Local)", "upToTier": 2 },
+        { "text": "# to Armour (Local)", "upToTier": 2 },
+        { "text": "#% increased Armour and Evasion", "upToTier": 2 },
+        { "text": "#% increased Armour and Energy Shield", "upToTier": 2 },
+        // "The suffixes just for shields, just, you know, pretty much armor applies to elemental damage is like that plus resistances are what people want."
+        { "text": "#% of Armour also applies to Elemental Damage" },
+        { "text": "#% to Fire Resistance", "pseudo": "pseudo.pseudo_total_elemental_resistance" },
+        { "text": "#% to Cold Resistance", "pseudo": "pseudo.pseudo_total_elemental_resistance" },
+        { "text": "#% to Lightning Resistance", "pseudo": "pseudo.pseudo_total_elemental_resistance" },
+        { "text": "#% to all Elemental Resistances", "pseudo": "pseudo.pseudo_total_elemental_resistance", "times": 3 },
+        { "text": "#% to Chaos Resistance" }
+        // "Other important mods, I guess, are like increased block chance. It's less important though ... Like I almost wouldn't filter for it" - left out.
+      ]
+    },
+    {
+      "name": "Foci",
+      // "People really use this as like a damage stick."
+      "itemClasses": [ "Focus" ],
+      "affixes": [
+        // "On the suffixes, this is where the money comes in, is +2 to spell skills. Very important."
+        { "text": "# to Level of all Spell Skills", "min": 2 },
+        // "on the prefix side of things, increased spell damage or increased elemental damage are pretty good."
+        { "text": "#% increased Spell Damage" },
+        { "text": "#% increased Elemental Damage" },
+        { "text": "#% increased Fire Damage" },
+        { "text": "#% increased Cold Damage" },
+        { "text": "#% increased Lightning Damage" },
+        // "Cast speed, critical hit chance, critical spell damage bonus. Those are the premium mods."
+        { "text": "#% increased Cast Speed" },
+        { "text": "#% increased Critical Hit Chance for Spells" },
+        { "text": "#% increased Critical Hit Chance" },
+        { "text": "#% increased Critical Spell Damage Bonus" }
+      ]
+    },
+    {
+      "name": "Foci, energy shield",
+      // "Pretty much everything defensive is bad unless it's like in such a high rate that people want it. So like [to] increased energy shield
+      // and [to] maximum energy shield, you have the 2 of those together along with a hybrid. It's like pretty good. It's almost better than
+      // getting the spell damage, but not always."
+      "itemClasses": [ "Focus" ],
+      "requireAll": [
+        { "text": "#% increased Energy Shield", "upToTier": 2 },
+        { "text": "# to maximum Energy Shield (Local)", "upToTier": 2 }
+      ]
+    },
+    // ---------------- JEWELLERY (12-06 06:14) ----------------
+    {
+      "name": "Rings",
+      // "the ring modifiers that are relevant, specifically just so you know what they are, it's life, any of the flat damages, rarity, and then any of
+      // the increased damage ones, though those are less valuable than life and flat damages. Flat damages being kind of on top with rarity. Same rules
+      // apply for those." / "In terms of suffixes, people are primarily looking for resistances and rarity."
+      // CLAUDE'S READING (not his words): "Same rules apply for those" - each line counts by its own tier, as on the other items (no floor of its own).
+      "itemClasses": [ "Ring" ],
+      "affixes": [
+        { "text": "Adds # to # Physical Damage to Attacks" },
+        { "text": "Adds # to # Fire damage to Attacks" },
+        { "text": "Adds # to # Cold damage to Attacks" },
+        { "text": "Adds # to # Lightning damage to Attacks" },
+        { "text": "#% increased Rarity of Items found" },
+        { "text": "# to maximum Life" },
+        { "text": "#% to Fire Resistance", "pseudo": "pseudo.pseudo_total_elemental_resistance" },
+        { "text": "#% to Cold Resistance", "pseudo": "pseudo.pseudo_total_elemental_resistance" },
+        { "text": "#% to Lightning Resistance", "pseudo": "pseudo.pseudo_total_elemental_resistance" },
+        { "text": "#% to all Elemental Resistances", "pseudo": "pseudo.pseudo_total_elemental_resistance", "times": 3 },
+        { "text": "#% to Chaos Resistance" },
+        // "any of the increased damage ones, though those are less valuable than life and flat damages"
+        { "text": "#% increased Fire Damage" },
+        { "text": "#% increased Cold Damage" },
+        { "text": "#% increased Lightning Damage" },
+        { "text": "#% increased Chaos Damage" }
+      ]
+    },
+    {
+      "name": "Rings, caster",
+      // "there's caster rings and regular rings that people use." / "Specifically, casters are looking for cast speed. And if it's a caster ring, they
+      // also are looking for mana regeneration. They're not really looking for the mana regeneration light radius hybrid. They're looking for mana
+      // regeneration specifically. And then for them, they're typically looking for like mana, flat mana, as a prefix."
+      "itemClasses": [ "Ring" ],
+      "affixes": [
+        { "text": "#% increased Cast Speed" },
+        { "text": "#% increased Mana Regeneration Rate", "pureOnly": true },
+        { "text": "# to maximum Mana" }
+      ]
+    },
+    {
+      "name": "Amulets",
+      // "the number one most important thing for an amulet to have, it doesn't matter really. Like, it's kind of valueless without this, to be honest
+      // with you, but people want level of all blank skills. So it could be spell skills, minion skills, melee skills, projectile skills."
+      "itemClasses": [ "Amulet" ],
+      "requireOneOf": [
+        { "text": "# to Level of all Spell Skills" },
+        { "text": "# to Level of all Minion Skills" },
+        { "text": "# to Level of all Melee Skills" },
+        { "text": "# to Level of all Projectile Skills" }
+      ],
+      "affixes": [
+        // "the premium stat, the most important stat, is spirit."
+        { "text": "# to Spirit" },
+        // "Critical hit chance is super premium as a suffix. Critical damage bonus is super premium. Rarity is super premium. And cast speed is super
+        // premium as well."
+        { "text": "#% increased Critical Hit Chance" },
+        { "text": "#% increased Critical Damage Bonus" },
+        { "text": "#% increased Rarity of Items found" },
+        { "text": "#% increased Cast Speed" },
+        // "Although all elemental resistances is pretty primary. That's a really good stat to have on this."
+        { "text": "#% to all Elemental Resistances", "pseudo": "pseudo.pseudo_total_elemental_resistance", "times": 3 },
+        // "for prefixes, they're typically looking for any of the increased armor, evasion, and maximum energy shield." / "these line up. So like
+        // increased armor is sort of best with melee skills. Increased evasion rating is best with projectile skills. Increased maximum energy shield
+        // is kind of good with all of them, to be honest with you, but specifically spell and minion skills." (The search compares the item's own
+        // lines, so an amulet is compared with amulets that have its pairing.)
+        { "text": "#% increased maximum Energy Shield" },
+        { "text": "#% increased Armour" },
+        { "text": "#% increased Evasion Rating" },
+        // "Sort of like tertiary, so like less good stats are like maximum life, increased life, mana, maximum mana, and then spell damage are like
+        // less important, but the people still kind of want them. But again, they're not as important as like increased maximum energy shield."
+        { "text": "# to maximum Life" },
+        { "text": "#% increased maximum Life" },
+        { "text": "# to maximum Mana" },
+        { "text": "#% increased maximum Mana" },
+        { "text": "#% increased Spell Damage" },
+        // "people like resistances on this, but that's more tertiary as well."
+        { "text": "#% to Fire Resistance", "pseudo": "pseudo.pseudo_total_elemental_resistance" },
+        { "text": "#% to Cold Resistance", "pseudo": "pseudo.pseudo_total_elemental_resistance" },
+        { "text": "#% to Lightning Resistance", "pseudo": "pseudo.pseudo_total_elemental_resistance" },
+        { "text": "#% to Chaos Resistance" }
+        // "There are more other modifiers which are relevant too, but those are the big ones." - the others when he sends them.
+      ]
+    },
+    {
+      "name": "Belts",
+      // "people want big life rolls. That's a pretty important one. People want lots of resistances on the suffixes. That's basically the only belt
+      // rolls that actually matter. Everything else is kind of irrelevant. Sometimes people like stats on belts, but that's like even below tertiary."
+      // CLAUDE'S READING (not his words): "big life rolls" - life of tier 3 or better counts (his 12-05 22:43: "T3 and above also being relevant");
+      // the stats (attributes) are left out, "even below tertiary".
+      "itemClasses": [ "Belt" ],
+      "affixes": [
+        { "text": "# to maximum Life", "upToTier": 3 },
+        { "text": "#% to Fire Resistance", "pseudo": "pseudo.pseudo_total_elemental_resistance" },
+        { "text": "#% to Cold Resistance", "pseudo": "pseudo.pseudo_total_elemental_resistance" },
+        { "text": "#% to Lightning Resistance", "pseudo": "pseudo.pseudo_total_elemental_resistance" },
+        { "text": "#% to Chaos Resistance" }
+      ]
+    }
+  ]
+}

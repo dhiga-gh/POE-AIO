@@ -1,0 +1,1839 @@
+<!-- THE COMPENDIUM (Dillon 12-06 09:47: "I wonder if we just have like an encyclopedia tab that has sub-tabs ... This is where you can put all this like
+     campaign data and all that, but also like a place to look through different modifiers and their weightings and their tags and all of that. As well,
+     I'd love to have a tab that goes through and looks at all the uniques. And then I'd love to have a tab that goes through and looks at all the skills.
+     ... compendium maybe is a better word." / "Again, what's in like this again being filled by like a JSON sort of thing. That way, it's easy for us to
+     update."). The approved design: design/mockups/14_compendium_modifiers.png, 14b_compendium_campaign.png, 14c_compendium_uniques.png,
+     14d_compendium_skills.png (14_compendium.html, STYLE_12_13_14.md section 14). The data: data/game/*.json (GameData.LoadAsync); the campaign guide's
+     pictures and notes: CompendiumGuide (GuideLoader). The code: CompendiumView.xaml.cs and its parts (.Modifiers, .Uniques, .Skills, .Campaign). -->
+<UserControl x:Class="PoE2PriceTool.App.Compendium.CompendiumView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:theme="clr-namespace:PoE2PriceTool.App.Theme"
+             xmlns:local="clr-namespace:PoE2PriceTool.App.Compendium">
+    <UserControl.Resources>
+        <!-- the design's tints, made from the shared colours (indigo 15% / 20%, teal 15%, indigo 60% ring) -->
+        <SolidColorBrush x:Key="IndigoSoft" Color="{StaticResource AccentIndigoColor}" Opacity="0.15"/>
+        <SolidColorBrush x:Key="IndigoTag" Color="{StaticResource AccentIndigoColor}" Opacity="0.2"/>
+        <SolidColorBrush x:Key="IndigoRing" Color="{StaticResource AccentIndigoColor}" Opacity="0.6"/>
+        <SolidColorBrush x:Key="TealSoft" Color="{StaticResource AccentTealColor}" Opacity="0.15"/>
+
+        <!-- a pill of a segmented control: the sub-tabs, Prefixes / Suffixes, the acts. Picked: white with dark text, SemiBold; Tag = its count, faint -->
+        <Style x:Key="PillTab" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{StaticResource OnSurfaceMuted}"/>
+            <Setter Property="FontSize" Value="{StaticResource LabelMd}"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="Padding" Value="16,7"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bd" Background="Transparent" CornerRadius="{StaticResource RadiusFull}" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True"
+                                theme:Motion.Ease="Select" theme:Motion.Press="True">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                <ContentPresenter VerticalAlignment="Center">
+                                    <ContentPresenter.Resources>
+                                        <Style TargetType="TextBlock"/>
+                                    </ContentPresenter.Resources>
+                                </ContentPresenter>
+                                <TextBlock x:Name="Count" Text="{TemplateBinding Tag}" Margin="6,0,0,0" FontWeight="Normal" VerticalAlignment="Center"
+                                           Foreground="{StaticResource OnSurfaceFaint}"/>
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Tag" Value="{x:Null}">
+                                <Setter TargetName="Count" Property="Visibility" Value="Collapsed"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="{StaticResource OnSurface}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource Primary}"/>
+                                <Setter Property="Foreground" Value="{StaticResource OnPrimary}"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                <Setter TargetName="Count" Property="Foreground" Value="{StaticResource OnPrimary}"/>
+                                <Setter TargetName="Count" Property="Opacity" Value="0.6"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="PillTabSmall" TargetType="RadioButton" BasedOn="{StaticResource PillTab}">
+            <Setter Property="FontSize" Value="{StaticResource LabelSm}"/>
+            <Setter Property="Padding" Value="12,4"/>
+        </Style>
+        <!-- the segmented control's frame: Glass fill, Outline border, padding 3 -->
+        <Style x:Key="Segmented" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource Glass}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource Outline}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="{StaticResource RadiusFull}"/>
+            <Setter Property="Padding" Value="3"/>
+        </Style>
+
+        <!-- a tag chip that filters: Glass, 11 muted; on = indigo 20% under an indigo ring -->
+        <Style x:Key="TagToggle" TargetType="CheckBox">
+            <Setter Property="Foreground" Value="{StaticResource OnSurfaceMuted}"/>
+            <Setter Property="FontSize" Value="{StaticResource LabelSm}"/>
+            <Setter Property="Margin" Value="0,0,4,4"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Border x:Name="Bd" Background="{StaticResource Glass}" BorderBrush="Transparent" BorderThickness="1"
+                                theme:Motion.Ease="Select"
+                                CornerRadius="{StaticResource RadiusFull}" Padding="8,1" SnapsToDevicePixels="True">
+                            <ContentPresenter VerticalAlignment="Center">
+                                <ContentPresenter.Resources>
+                                    <Style TargetType="TextBlock"/>
+                                </ContentPresenter.Resources>
+                            </ContentPresenter>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="{StaticResource OnSurface}"/>
+                            </Trigger>
+                            <!-- TM14 (Dillon 12-06 16:48: "Can we color these instead?"): a chip's words are its tag family's colour (set where the chip is
+                                 made); picked, its tint fills it under a ring of the same colour -->
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{Binding Family, Converter={x:Static local:TagColours.Back}}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{Binding Family, Converter={x:Static local:TagColours.Ring}}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- a small chip that only shows (a tag, a level): Glass, 11 muted -->
+        <Style x:Key="SmallChip" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource Glass}"/>
+            <Setter Property="CornerRadius" Value="{StaticResource RadiusFull}"/>
+            <Setter Property="Padding" Value="8,1"/>
+            <Setter Property="Margin" Value="0,0,4,4"/>
+        </Style>
+        <Style x:Key="SmallChipText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="{StaticResource LabelSm}"/>
+            <Setter Property="Foreground" Value="{StaticResource OnSurfaceMuted}"/>
+        </Style>
+        <!-- the prefix chip (indigo 15% / AccentIndigo), the suffix chip (teal 15% / AccentTeal), any other generation's (Glass / muted) -->
+        <Style x:Key="SideChip" TargetType="Border" BasedOn="{StaticResource SmallChip}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Side}" Value="prefix"><Setter Property="Background" Value="{StaticResource IndigoSoft}"/></DataTrigger>
+                <DataTrigger Binding="{Binding Side}" Value="suffix"><Setter Property="Background" Value="{StaticResource TealSoft}"/></DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="SideChipText" TargetType="TextBlock" BasedOn="{StaticResource SmallChipText}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Side}" Value="prefix"><Setter Property="Foreground" Value="{StaticResource AccentIndigo}"/></DataTrigger>
+                <DataTrigger Binding="{Binding Side}" Value="suffix"><Setter Property="Foreground" Value="{StaticResource AccentTeal}"/></DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <!-- Dillon 12-11 15:51 UTC: "if it was new, can we put like a new icon in the top right of them? Or if they were just changed, put like a
+             different icon on them."
+             CLAUDE-CHOICE(compendium-new-changed-badge): a small chip in a card's top right - NEW ringed and written in the theme's Live green, CHANGED in
+             its VerdictEven gold; its tooltip says what is new, or what changed since 0.5 | IMPLIES: a card that is neither shows nothing; no new colours. -->
+        <Style x:Key="MarkChip" TargetType="Border" BasedOn="{StaticResource SmallChip}">
+            <Setter Property="Background" Value="{StaticResource Field}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="BorderBrush" Value="{StaticResource VerdictEven}"/>
+            <Setter Property="Margin" Value="6,0,0,0"/>
+            <Setter Property="VerticalAlignment" Value="Top"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Mark}" Value="NEW"><Setter Property="BorderBrush" Value="{StaticResource Live}"/></DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="MarkChipText" TargetType="TextBlock" BasedOn="{StaticResource SmallChipText}">
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{StaticResource VerdictEven}"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Mark}" Value="NEW"><Setter Property="Foreground" Value="{StaticResource Live}"/></DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- a list's rows: the shared bubble (ListBoxItem's own style), the design's 12,6 and 5 apart -->
+        <Style x:Key="Row" TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+            <Setter Property="Padding" Value="12,6"/>
+            <Setter Property="Margin" Value="0,0,0,5"/>
+        </Style>
+        <Style x:Key="RowLoose" TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+            <Setter Property="Padding" Value="12,8"/>
+            <Setter Property="Margin" Value="0,0,6,5"/>
+        </Style>
+        <!-- a long list: virtualized, scrolled by pixels (rows differ in height) -->
+        <Style x:Key="LongList" TargetType="ListBox" BasedOn="{StaticResource {x:Type ListBox}}">
+            <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True"/>
+            <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling"/>
+            <Setter Property="VirtualizingPanel.ScrollUnit" Value="Pixel"/>
+            <Setter Property="ScrollViewer.CanContentScroll" Value="True"/>
+            <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
+        </Style>
+
+        <!-- a fact: a title 11 muted, the value 13, a note 11 faint, in a bubble -->
+        <DataTemplate x:Key="FactTemplate">
+            <Border Style="{StaticResource Bubble}" Padding="12,8" Margin="0,0,8,0">
+                <StackPanel>
+                    <TextBlock Text="{Binding Label}" Style="{StaticResource SmallText}"/>
+                    <TextBlock Text="{Binding Value}" FontSize="{StaticResource LabelMd}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Value}"/>
+                    <TextBlock Text="{Binding Sub}" FontSize="{StaticResource LabelSm}" Foreground="{StaticResource OnSurfaceFaint}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Sub}"/>
+                </StackPanel>
+            </Border>
+        </DataTemplate>
+        <!-- a keyword in a side window's KEYWORDS (Dillon 12-11 15:20 UTC: "if there are keywords being used inside of any of these, can we have it display
+             like in the little side window?"): its word 13 semi-bold, its definition 13 muted under it -->
+        <DataTemplate x:Key="KeywordTemplate">
+            <StackPanel Margin="0,0,0,8">
+                <TextBlock Text="{Binding Term}" FontSize="{StaticResource LabelMd}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                <!-- Dillon 12-11 16:01 UTC: "the other keywords are underlined, then if you click them, it takes you to the other keyword" (KeywordText.cs) -->
+                <TextBlock local:KeywordText.Parts="{Binding Parts}" FontSize="{StaticResource LabelMd}" Foreground="{StaticResource OnSurfaceMuted}" TextWrapping="Wrap"
+                           Visibility="{Binding HasParts, Converter={x:Static local:Converters.TrueVisible}}"/>
+                <TextBlock Text="{Binding DefinitionShown}" FontSize="{StaticResource LabelMd}" Foreground="{StaticResource OnSurfaceMuted}" TextWrapping="Wrap"
+                           Visibility="{Binding HasParts, Converter={x:Static local:Converters.FalseVisible}}"/>
+            </StackPanel>
+        </DataTemplate>
+        <!-- a keyword's card on the Keywords sub-tab (15:21 UTC: "like keywords with keyword definition, maybe we can make a keywords compendium tab as
+             well"): its word, how many modifiers name it, its definition, a few of those lines -->
+        <DataTemplate x:Key="KeywordCardTemplate">
+            <Border Style="{StaticResource Bubble}" Padding="14,10" ToolTip="{Binding Id}">
+                <StackPanel>
+                    <DockPanel>
+                        <Border DockPanel.Dock="Right" Style="{StaticResource MarkChip}" ToolTip="{Binding MarkTip}" Visibility="{Binding HasMark, Converter={x:Static local:Converters.TrueVisible}}">
+                            <TextBlock Text="{Binding Mark}" Style="{StaticResource MarkChipText}"/>
+                        </Border>
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding UsedText}" Style="{StaticResource SmallText}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                        <TextBlock Text="{Binding Term}" FontSize="{StaticResource TitleSm}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                    </DockPanel>
+                    <TextBlock local:KeywordText.Parts="{Binding Parts}" FontSize="{StaticResource LabelMd}" Foreground="{StaticResource OnSurfaceMuted}" TextWrapping="Wrap" Margin="0,4,0,0"
+                               Visibility="{Binding HasParts, Converter={x:Static local:Converters.TrueVisible}}"/>
+                    <TextBlock Text="{Binding DefinitionShown}" FontSize="{StaticResource LabelMd}" Foreground="{StaticResource OnSurfaceMuted}" TextWrapping="Wrap" Margin="0,4,0,0"
+                               Visibility="{Binding HasParts, Converter={x:Static local:Converters.FalseVisible}}"/>
+                    <TextBlock Text="{Binding ExamplesText}" FontSize="{StaticResource LabelSm}" Foreground="{StaticResource Mod}" TextWrapping="Wrap" Margin="0,6,0,0"
+                               Visibility="{Binding HasExamples, Converter={x:Static local:Converters.TrueVisible}}"/>
+                </StackPanel>
+            </Border>
+        </DataTemplate>
+        <DataTemplate x:Key="TagChip">
+            <Border Style="{StaticResource SmallChip}">
+                <TextBlock Text="{Binding}" Style="{StaticResource SmallChipText}"/>
+            </Border>
+        </DataTemplate>
+        <ItemsPanelTemplate x:Key="WrapItems">
+            <WrapPanel/>
+        </ItemsPanelTemplate>
+        <!-- a coloured tag chip (TM14, Dillon 12-06 16:48: "Can we color these instead?"): its words in its family's colour on a 16% tint of it
+             (TagColours: one token colour per family; the plain Glass chip when it has none) -->
+        <DataTemplate x:Key="ColourChip">
+            <!-- an Abyssal Lord's chip (UCM2) carries a ring of his colour (TagColours.Edge, compendium-lord-colours); every chip has the 1 px edge, the
+                 padding one less, so a chip keeps its size -->
+            <Border Style="{StaticResource SmallChip}" Background="{Binding Family, Converter={x:Static local:TagColours.Back}}" Padding="7,0"
+                    BorderThickness="1" BorderBrush="{Binding Family, Converter={x:Static local:TagColours.Edge}}">
+                <TextBlock Text="{Binding Text}" Style="{StaticResource SmallChipText}" Foreground="{Binding Family, Converter={x:Static local:TagColours.Fore}}"/>
+            </Border>
+        </DataTemplate>
+
+        <!-- a gem's icon frame: its colour's ring round the skill's icon from the game's files (CompendiumView.Art.cs), its first letter until the icon comes -->
+        <Style x:Key="GemRing" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource Field}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource OutlineStrong}"/>
+            <Setter Property="BorderThickness" Value="2"/>
+            <Setter Property="CornerRadius" Value="{StaticResource RadiusMd}"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Colour}" Value="str"><Setter Property="BorderBrush" Value="{StaticResource VerdictWorse}"/></DataTrigger>
+                <DataTrigger Binding="{Binding Colour}" Value="dex"><Setter Property="BorderBrush" Value="{StaticResource VerdictBetter}"/></DataTrigger>
+                <DataTrigger Binding="{Binding Colour}" Value="int"><Setter Property="BorderBrush" Value="{StaticResource AccentIndigo}"/></DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- a unique's card: a bubble, the picked one indigo -->
+        <Style x:Key="UniqueCard" TargetType="Border">
+            <Setter Property="theme:Motion.Ease" Value="Select"/>
+            <Setter Property="Background" Value="{StaticResource BubbleFill}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource BubbleRing}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="{StaticResource RadiusMd}"/>
+            <Setter Property="Padding" Value="12"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{StaticResource Glass}"/>
+                    <Setter Property="BorderBrush" Value="{StaticResource OutlineStrong}"/>
+                </Trigger>
+                <DataTrigger Binding="{Binding IsPicked}" Value="True">
+                    <Setter Property="Background" Value="{StaticResource PickedFill}"/>
+                    <Setter Property="BorderBrush" Value="{StaticResource AccentIndigo}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <!-- the Regex sub-tab (the owner 12-11: "can we build something for the compendium to hold regex statements then a clicking then would copy that
+             regex. it would also need notes and a title.")
+             CLAUDE-CHOICE(compendium-regex-font): the regex is set in Cascadia Mono (Consolas, then Courier New where it is missing) - the theme has no
+             fixed-width font | IMPLIES: a regex's characters line up and look as typed, in the card and the editor; every other text keeps AppFont. -->
+        <FontFamily x:Key="RegexFont">Cascadia Mono, Consolas, Courier New</FontFamily>
+        <!-- a saved regex's card: its title (bold), its length and the pencil on the right, the regex in the fixed-width font on the field's dark fill
+             (long ones wrap), its notes muted under it. A left click on the card copies the regex; the pencil opens the editor and does not copy.
+             CLAUDE-CHOICE(compendium-regex-card-look): the unique cards' style (UniqueCard: a bubble, its hover, indigo while picked), the regex in
+             OnSurface on the Field fill as a text box's inside | IMPLIES: the card being edited shows picked; no new colours. -->
+        <DataTemplate x:Key="RegexCardTemplate">
+            <Border Style="{StaticResource UniqueCard}" MouseLeftButtonUp="RegexCard_Click" ToolTip="A click copies this regex">
+                <StackPanel>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="28" Height="28" Content="&#xE70F;" VerticalAlignment="Top"
+                                Margin="8,-4,-4,0" Click="RegexEdit_Click" ToolTip="Edit this regex"/>
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding LengthText}" Style="{StaticResource SmallText}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                        <TextBlock Text="{Binding Title}" FontSize="{StaticResource TitleSm}" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <Border Background="{StaticResource Field}" CornerRadius="{StaticResource RadiusSm}" Padding="10,6" Margin="0,6,0,0">
+                        <TextBlock Text="{Binding Regex}" FontFamily="{StaticResource RegexFont}" FontSize="{StaticResource LabelMd}" Foreground="{StaticResource OnSurface}"
+                                   TextWrapping="Wrap"/>
+                    </Border>
+                    <TextBlock Text="{Binding Notes}" FontSize="{StaticResource LabelMd}" Foreground="{StaticResource OnSurfaceMuted}" TextWrapping="Wrap" Margin="0,6,0,0"
+                               Visibility="{Binding Notes, Converter={x:Static local:Converters.EmptyCollapsed}}"/>
+                </StackPanel>
+            </Border>
+        </DataTemplate>
+        <DataTemplate x:Key="UniqueCardTemplate">
+            <Border Style="{StaticResource UniqueCard}" MouseLeftButtonUp="UniqueCard_Click">
+                <DockPanel>
+                    <!-- the art's frame, ringed RarityUnique: the unique's art from the game's files (CompendiumView.Art.cs), the empty frame until it comes -->
+                    <Border DockPanel.Dock="Left" Width="56" Height="56" CornerRadius="{StaticResource RadiusMd}" Background="{StaticResource Field}"
+                            BorderBrush="{StaticResource RarityUnique}" BorderThickness="2" Margin="0,0,12,0">
+                        <Image Stretch="Uniform" Margin="4" RenderOptions.BitmapScalingMode="HighQuality"
+                               Loaded="UniqueArt_Loaded" IsVisibleChanged="UniqueArt_Changed" DataContextChanged="UniqueArt_Changed"/>
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <DockPanel>
+                            <Border DockPanel.Dock="Right" Style="{StaticResource MarkChip}" ToolTip="{Binding MarkTip}" Visibility="{Binding HasMark, Converter={x:Static local:Converters.TrueVisible}}">
+                                <TextBlock Text="{Binding Mark}" Style="{StaticResource MarkChipText}"/>
+                            </Border>
+                            <TextBlock Text="{Binding Name}" FontSize="{StaticResource TitleSm}" FontWeight="SemiBold" Foreground="{StaticResource RarityUnique}" TextTrimming="CharacterEllipsis"/>
+                        </DockPanel>
+                        <TextBlock Text="{Binding Sub}" Style="{StaticResource SmallText}" TextTrimming="CharacterEllipsis"/>
+                        <!-- a unique with a page for what the card cannot show (D-88, Grip of Kulemak): its link, opening his browser -->
+                        <TextBlock FontSize="{StaticResource LabelSm}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"
+                                   Visibility="{Binding HasLink, Converter={x:Static local:Converters.TrueVisible}}">
+                            <Hyperlink Click="UniqueLink_Click" Foreground="{StaticResource AccentIndigo}" ToolTip="{Binding Link.Url}">
+                                <Run Text="{Binding Link.Text, Mode=OneWay}"/>
+                            </Hyperlink>
+                        </TextBlock>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+        </DataTemplate>
+
+        <!-- ===== the grids of cards (TM15 / TM17, Dillon 12-06 16:48: "like a five-by-5 table" / "like a bunch of like rectangles, maybe like a 5x5
+             grid for both the skills and the support gems rather than a table"): rows of cards cut to the grid's width (CompendiumView.Grid.cs), a
+             header over each group, virtualized row by row ===== -->
+        <Style x:Key="CardGrid" TargetType="ItemsControl">
+            <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True"/>
+            <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling"/>
+            <Setter Property="VirtualizingPanel.ScrollUnit" Value="Pixel"/>
+            <Setter Property="ScrollViewer.CanContentScroll" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ItemsControl">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" CanContentScroll="True" Focusable="False">
+                            <ItemsPresenter/>
+                        </ScrollViewer>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="ItemsPanel">
+                <Setter.Value>
+                    <ItemsPanelTemplate>
+                        <VirtualizingStackPanel/>
+                    </ItemsPanelTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- a section's heading band (UCM1, Dillon 12-06 21:47 UTC: "Can we have sections for like base modifiers and like all the different kinds of sections
+             we have for the modifiers? ... It's just like a wall of text."): the price check's listing group band (MainWindow.PriceCheck.cs ListingGroupHead) -
+             the opaque Surface under a 12% wash, a 35% ring, radius 12, a 4 px bar at the left, the name at 16 SemiBold, the count in a pill, the note on
+             the right at 12; a click folds it (CompendiumView.Grid.cs SectionBand_Click).
+             CLAUDE-CHOICE(compendium-section-band-colour): every section's band in the indigo accent (the listings' bands take their verdict colours; a
+             modifier section has no verdict) | IMPLIES: the bands read as one family of headings; the cards' prefix / suffix chips keep their own colours. -->
+        <SolidColorBrush x:Key="BandWash" Color="{StaticResource AccentIndigoColor}" Opacity="0.12"/>
+        <SolidColorBrush x:Key="BandRing" Color="{StaticResource AccentIndigoColor}" Opacity="0.35"/>
+        <SolidColorBrush x:Key="BandPill" Color="{StaticResource AccentIndigoColor}" Opacity="0.2"/>
+        <SolidColorBrush x:Key="BandPillRing" Color="{StaticResource AccentIndigoColor}" Opacity="0.5"/>
+        <DataTemplate DataType="{x:Type local:SectionBand}">
+            <Border Background="{StaticResource Surface}" CornerRadius="12" Margin="0,14,6,10" Cursor="Hand" MouseLeftButtonUp="SectionBand_Click"
+                    ToolTip="A click folds or opens this section">
+                <Border Background="{StaticResource BandWash}" BorderBrush="{StaticResource BandRing}" BorderThickness="1" CornerRadius="12" Padding="10,9,14,9">
+                    <DockPanel LastChildFill="True">
+                        <Border DockPanel.Dock="Left" Width="4" CornerRadius="2" Background="{StaticResource AccentIndigo}" Margin="0,0,12,0"/>
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding Note}" FontSize="12" FontWeight="Medium" Foreground="{StaticResource OnSurfaceMuted}"
+                                   VerticalAlignment="Center" Margin="12,0,0,0"/>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Chevron}" FontFamily="{StaticResource IconFont}" FontSize="12" Foreground="{StaticResource AccentIndigo}"
+                                       VerticalAlignment="Center" Margin="0,0,10,0"/>
+                            <TextBlock Text="{Binding Name}" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource OnSurface}" VerticalAlignment="Center"/>
+                            <Border Background="{StaticResource BandPill}" BorderBrush="{StaticResource BandPillRing}" BorderThickness="1" CornerRadius="999"
+                                    Padding="9,1,9,2" Margin="10,0,0,0" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding CountText}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource AccentIndigo}"/>
+                            </Border>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+            </Border>
+        </DataTemplate>
+        <!-- a sub-section inside a section (his groupings inside "Base modifiers": Common, Uncommon ... Not sorted yet): 14 SemiBold beside a 3 px indigo
+             bar, its count, its prefixes / suffixes on the right - between the band (16) and the Prefixes / Suffixes sub-heading (12) -->
+        <DataTemplate DataType="{x:Type local:SubSectionHead}">
+            <DockPanel Margin="8,6,6,8">
+                <Border DockPanel.Dock="Left" Width="3" CornerRadius="1.5" Background="{StaticResource AccentIndigo}" Opacity="0.7" Margin="0,1,10,1"/>
+                <TextBlock DockPanel.Dock="Right" Text="{Binding Note}" FontSize="12" Foreground="{StaticResource OnSurfaceFaint}" VerticalAlignment="Center"/>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource OnSurface}" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding CountText}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource AccentIndigo}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                </StackPanel>
+            </DockPanel>
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type local:GridHeader}">
+            <!-- a group under a section (Prefixes / Suffixes / Other): a sub-heading, smaller than the band and set in from its left -->
+            <StackPanel Orientation="Horizontal" Margin="16,4,0,8">
+                <TextBlock Text="{Binding Title}" Style="{StaticResource SmallText}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource OnSurface}"/>
+                <TextBlock Text="{Binding CountText}" Style="{StaticResource SmallText}" Foreground="{StaticResource OnSurfaceFaint}" Margin="8,0,0,0"/>
+            </StackPanel>
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type local:CardRow}">
+            <ItemsControl ItemsSource="{Binding Cards}" Margin="0,0,6,0">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <UniformGrid Columns="{Binding Columns}" Rows="1"/>
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+            </ItemsControl>
+        </DataTemplate>
+
+        <!-- round 79 (T152 design 1): a base's tile in the Modifiers base strip - 54 px square, the faint bubble; picked, indigo under an indigo ring and a
+             soft glow (the selection's aurora only) -->
+        <Style x:Key="BaseTileBox" TargetType="Border">
+            <Setter Property="Width" Value="54"/>
+            <Setter Property="Height" Value="54"/>
+            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="Background" Value="{StaticResource BubbleFill}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource BubbleRing}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{StaticResource Glass}"/>
+                </Trigger>
+                <DataTrigger Binding="{Binding IsPicked}" Value="True">
+                    <Setter Property="Background" Value="{StaticResource PickedFill}"/>
+                    <Setter Property="BorderBrush" Value="{StaticResource IndigoRing}"/>
+                    <Setter Property="Effect">
+                        <Setter.Value>
+                            <DropShadowEffect Color="{StaticResource AccentIndigoColor}" BlurRadius="16" ShadowDepth="0" Opacity="0.45"/>
+                        </Setter.Value>
+                    </Setter>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <!-- the item level range's two number boxes: no frame of their own (the segmented frame round them), 12 SemiBold, centred -->
+        <Style x:Key="LevelBox" TargetType="TextBox">
+            <Setter Property="Width" Value="32"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{StaticResource OnSurface}"/>
+            <Setter Property="CaretBrush" Value="{StaticResource OnSurface}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="TextAlignment" Value="Center"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="MaxLength" Value="3"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <ScrollViewer x:Name="PART_ContentHost" Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"
+                                      Background="Transparent"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- a gem's icon frame: SQUARE, as the game draws its icons (TM17, Dillon 12-06 16:48: "the actual icons are like squares, but we've created
+             circles for them, which is a bit odd"), ringed in the gem's colour; its first letter until the icon comes -->
+        <Style x:Key="GemSquare" TargetType="Border" BasedOn="{StaticResource GemRing}">
+            <Setter Property="CornerRadius" Value="4"/>
+            <Setter Property="BorderThickness" Value="1.5"/>
+        </Style>
+        <!-- a gem's card (TM17): its icon, its name, what it is, its tags in colour, and its source -->
+        <DataTemplate DataType="{x:Type local:GemRow}">
+            <Border Style="{StaticResource UniqueCard}" Height="132" Margin="0,0,8,8" MouseLeftButtonUp="GemCard_Click">
+                <DockPanel>
+                    <Border DockPanel.Dock="Left" Width="56" Height="56" VerticalAlignment="Top" Style="{StaticResource GemSquare}" Margin="0,0,12,0">
+                        <Grid>
+                            <TextBlock Text="{Binding Initial}" FontSize="{StaticResource TitleMd}" FontWeight="SemiBold" Foreground="{StaticResource OnSurfaceMuted}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Visibility="{Binding Source, ElementName=GemIcon, Converter={x:Static local:Converters.NullVisible}}"/>
+                            <Image x:Name="GemIcon" Stretch="Uniform" Margin="2" RenderOptions.BitmapScalingMode="HighQuality"
+                                   Loaded="GemArt_Loaded" IsVisibleChanged="GemArt_Changed" DataContextChanged="GemArt_Changed"/>
+                        </Grid>
+                    </Border>
+                    <TextBlock DockPanel.Dock="Bottom" Text="{Binding Source}" FontSize="{StaticResource LabelSm}" Foreground="{StaticResource OnSurfaceMuted}"
+                               TextTrimming="CharacterEllipsis" ToolTip="{Binding Source}" Margin="0,4,0,0"/>
+                    <StackPanel>
+                        <DockPanel>
+                            <Border DockPanel.Dock="Right" Style="{StaticResource MarkChip}" ToolTip="{Binding MarkTip}" Visibility="{Binding HasMark, Converter={x:Static local:Converters.TrueVisible}}">
+                                <TextBlock Text="{Binding Mark}" Style="{StaticResource MarkChipText}"/>
+                            </Border>
+                            <TextBlock Text="{Binding Name}" FontSize="{StaticResource TitleSm}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+                        </DockPanel>
+                        <TextBlock Text="{Binding Sub}" Style="{StaticResource SmallText}" TextTrimming="CharacterEllipsis" Margin="0,1,0,5"/>
+                        <ItemsControl ItemsSource="{Binding TagChips}" ItemsPanel="{StaticResource WrapItems}" ItemTemplate="{StaticResource ColourChip}"
+                                      MaxHeight="22" ClipToBounds="True"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <Border x:Name="Card" Style="{StaticResource GlassCard}" Margin="0,8,0,0">
+        <DockPanel>
+            <!-- the head row: the title, the sub-tabs, the search, where the data came from -->
+            <Grid DockPanel.Dock="Top" Margin="0,0,0,16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="HeadTitle" Text="Compendium" Style="{StaticResource Headline}" VerticalAlignment="Center" Margin="0,0,16,0"/>
+                <Border x:Name="SubTabs" Grid.Column="1" Style="{StaticResource Segmented}" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="TabCampaign" GroupName="CompendiumSub" Content="Campaign" Style="{StaticResource PillTab}" Checked="SubTab_Checked"/>
+                        <RadioButton x:Name="TabModifiers" GroupName="CompendiumSub" Content="Modifiers" Style="{StaticResource PillTab}" Checked="SubTab_Checked"/>
+                        <RadioButton x:Name="TabUniques" GroupName="CompendiumSub" Content="Uniques" Style="{StaticResource PillTab}" Checked="SubTab_Checked"/>
+                        <RadioButton x:Name="TabSkills" GroupName="CompendiumSub" Content="Skills" Style="{StaticResource PillTab}" Checked="SubTab_Checked"/>
+                        <!-- Dillon 12-11 15:21 UTC: "maybe we can make a keywords compendium tab as well" -->
+                        <RadioButton x:Name="TabKeywords" GroupName="CompendiumSub" Content="Keywords" Style="{StaticResource PillTab}" Checked="SubTab_Checked"/>
+                        <!-- the owner 12-11: "can we build something for the compendium to hold regex statements then a clicking then would copy that regex" -->
+                        <RadioButton x:Name="TabRegex" GroupName="CompendiumSub" Content="Regex" Style="{StaticResource PillTab}" Checked="SubTab_Checked"/>
+                        <!-- Dillon 12-20 00:59 UTC: "let's just start on the overlay in the map page. You can throw the map page in the compendium." -->
+                        <RadioButton x:Name="TabCastles" GroupName="CompendiumSub" Content="Castle war" Style="{StaticResource PillTab}" Checked="SubTab_Checked"/>
+                        <!-- T94 / T95 (round 18): the Skill tree and FilterBlade, each a web page taking the pane's whole width -->
+                        <RadioButton x:Name="TabTree" GroupName="CompendiumSub" Content="Skill tree" Style="{StaticResource PillTab}" Checked="SubTab_Checked"/>
+                        <RadioButton x:Name="TabFilterBlade" GroupName="CompendiumSub" Content="FilterBlade" Style="{StaticResource PillTab}" Checked="SubTab_Checked"/>
+                    </StackPanel>
+                </Border>
+                <!-- Round 29: the search takes up to 420 px at the right of its column and narrows when the head row is short of room (the tick boxes
+                     beside it made a fixed 420 px search lose its icon and first letter at 1920 px) - the second column's large share fills first, up to
+                     its 420 px cap. -->
+                <Grid Grid.Column="2" VerticalAlignment="Center" Margin="16,0,24,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1*"/>
+                    <ColumnDefinition Width="1000*" MaxWidth="420"/>
+                </Grid.ColumnDefinitions>
+                <Grid x:Name="SearchArea" Grid.Column="1" VerticalAlignment="Center">
+                    <TextBox x:Name="SearchBox" TextChanged="SearchBox_TextChanged" Padding="38,8,14,8"
+                             ToolTip="Every word typed must be in the row: its name, its lines, its tags"/>
+                    <TextBlock Text="&#xE721;" FontFamily="{StaticResource IconFont}" FontSize="12" Foreground="{StaticResource OnSurfaceFaint}"
+                               VerticalAlignment="Center" Margin="16,0,0,0" IsHitTestVisible="False"/>
+                    <TextBlock x:Name="SearchHint" Text="Search the modifiers" Foreground="{StaticResource OnSurfaceFaint}" FontSize="{StaticResource BodyMd}"
+                               VerticalAlignment="Center" Margin="39,0,0,0" IsHitTestVisible="False"/>
+                </Grid>
+                </Grid>
+                <!-- Dillon 12-11 16:01 UTC: "I'd love like a new in 1.0 and like checkbox sort of thing, and then same thing with like the changes."
+                     CLAUDE-CHOICE(compendium-new-changed-boxes-place): two small tick boxes between the search and where the data came from, one under the
+                     other; each sub-tab keeps its own ticks, as it keeps its own search; ticked, the tab shows only what is new in 1.0 / changed since 0.5
+                     (both ticked: either) | IMPLIES: hidden on Campaign, the two web pages and full screen; on Keywords only "New in 1.0" works (the kept
+                     0.5 data has no keyword list to compare a definition with). -->
+                <StackPanel x:Name="MarkBoxes" Grid.Column="3" VerticalAlignment="Center" Margin="0,0,16,0" Visibility="Collapsed">
+                    <CheckBox x:Name="OnlyNew" Content="New in 1.0" FontSize="{StaticResource LabelSm}" Margin="0,0,0,3"
+                              Checked="MarkBox_Changed" Unchecked="MarkBox_Changed"/>
+                    <CheckBox x:Name="OnlyChanged" Content="Changed in 1.0" FontSize="{StaticResource LabelSm}"
+                              Checked="MarkBox_Changed" Unchecked="MarkBox_Changed"/>
+                </StackPanel>
+                <TextBlock x:Name="SourceText" Grid.Column="4" FontSize="{StaticResource LabelSm}" Foreground="{StaticResource OnSurfaceMuted}"
+                           TextAlignment="Right" VerticalAlignment="Center" LineHeight="15"/>
+                <!-- T97: the expander - the sub-tab shown fills the whole window (his 12-10 06:0x correction: not literal full screen); again (or Esc) shows the rest again -->
+                <Button x:Name="ExpandButton" Grid.Column="5" Content="&#xE740;" FontFamily="{StaticResource IconFont}" Padding="10,6" Margin="16,0,0,0"
+                        VerticalAlignment="Center" ToolTip="Expand: this fills the whole window (Esc or this button again to go back)" Click="ExpandButton_Click"/>
+            </Grid>
+
+            <Grid>
+                <!-- while the data loads (the first load builds data/game from the game's files, 5-6 s) -->
+                <StackPanel x:Name="LoadingPanel" VerticalAlignment="Center" HorizontalAlignment="Center" Width="520">
+                    <TextBlock x:Name="LoadingText" Text="The Compendium's data loads when the tab is opened." Style="{StaticResource MutedText}" TextAlignment="Center"/>
+                    <ProgressBar x:Name="LoadingBar" IsIndeterminate="True" Height="4" Margin="0,12,0,0"/>
+                </StackPanel>
+
+                <!-- ===== Modifiers (round 79: T152 design 1 on T151's layout - Dillon 12-19 17:51 UTC: "I think the first one's the best one for T152"; 17:04
+                     UTC: "It's just too hard to actually go view like items and their bases and the modifiers that can even apply to them"): the item classes
+                     under their headings on the left; the class's name, its bases as tiles, the item level range, the filters and the section tabs over the
+                     sections, each section's prefixes and suffixes side by side in faint bubbles; a click opens a modifier's tiers under it (no detail beside
+                     the rows - T151's option A replaced it) ===== -->
+                <Grid x:Name="ModifiersPane" Visibility="Collapsed" SizeChanged="ModifiersPane_SizeChanged">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition x:Name="ModsLeftColumn" Width="236"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Border Style="{StaticResource Section}" Margin="0,0,16,0">
+                        <!-- CLAUDE-CHOICE(compendium-class-headings): T151's picture's - the classes under small headings (One-handed ... Other), "Every modifier"
+                             first with none | IMPLIES: the list reads by kind of item, not A to Z. -->
+                        <ListBox x:Name="ClassList" Style="{StaticResource LongList}" ItemContainerStyle="{StaticResource Row}" SelectionChanged="ClassList_SelectionChanged"
+                                 VirtualizingPanel.IsVirtualizingWhenGrouping="True">
+                            <ListBox.GroupStyle>
+                                <GroupStyle>
+                                    <GroupStyle.HeaderTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Name}" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource OnSurfaceFaint}" Margin="10,12,0,5"
+                                                       Visibility="{Binding Name, Converter={x:Static local:Converters.EmptyCollapsed}}"/>
+                                        </DataTemplate>
+                                    </GroupStyle.HeaderTemplate>
+                                </GroupStyle>
+                            </ListBox.GroupStyle>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding CountShort}" ToolTip="{Binding CountText}" Style="{StaticResource SmallText}" VerticalAlignment="Center"
+                                                   Margin="8,0,0,0"/>
+                                        <TextBlock Text="{Binding Name}" FontSize="{StaticResource LabelMd}" TextTrimming="CharacterEllipsis"/>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Border>
+                    <Border Grid.Column="1" Style="{StaticResource Section}">
+                        <DockPanel>
+                            <!-- the class: its name, its bases and what the rows are; the counts on the right -->
+                            <DockPanel DockPanel.Dock="Top" Margin="2,0,0,12">
+                                <TextBlock x:Name="FamilyCount" DockPanel.Dock="Right" Style="{StaticResource SmallText}" VerticalAlignment="Bottom" Margin="12,0,0,3"/>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock x:Name="FamilyTitle" FontSize="22" FontWeight="SemiBold" Foreground="{StaticResource OnSurface}" VerticalAlignment="Bottom"/>
+                                    <TextBlock x:Name="FamilySubtitle" FontSize="12" Foreground="{StaticResource OnSurfaceMuted}" VerticalAlignment="Bottom" Margin="10,0,0,4"/>
+                                    <Border Background="{StaticResource IndigoTag}" BorderBrush="{StaticResource IndigoRing}" BorderThickness="1"
+                                            CornerRadius="999" Padding="9,0,9,1" Margin="10,0,0,2" VerticalAlignment="Bottom"
+                                            Visibility="{Binding Visibility, ElementName=BaseNote}">
+                                        <TextBlock x:Name="BaseNote" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource OnSurface}" Visibility="Collapsed"/>
+                                    </Border>
+                                </StackPanel>
+                            </DockPanel>
+                            <!-- the class's bases by drop level (T151: "the base strip shows each base with its drop level and, when clicked, narrows the rows
+                                 to what that base can roll"); the wheel scrolls it sideways -->
+                            <DockPanel x:Name="BaseStripRow" DockPanel.Dock="Top" Margin="0,0,0,12">
+                                <Border x:Name="AllBasesTile" DockPanel.Dock="Left" Style="{StaticResource BaseTileBox}" Width="Auto" MinWidth="100" Padding="14,0" Margin="0,0,10,0"
+                                        MouseLeftButtonUp="BaseTile_Click" ToolTip="{Binding Tip}">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                        <TextBlock Text="All bases" FontSize="{StaticResource LabelMd}" FontWeight="SemiBold" Foreground="{StaticResource OnSurface}"/>
+                                        <TextBlock x:Name="AllBasesCount" FontSize="{StaticResource LabelMd}" Foreground="{StaticResource OnSurfaceMuted}" Margin="6,0,0,0"/>
+                                    </StackPanel>
+                                </Border>
+                                <Button x:Name="BaseRight" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="30" Height="30" Content="&#xE76C;" Margin="8,0,0,0"
+                                        VerticalAlignment="Center" Click="BaseRight_Click" ToolTip="More bases"/>
+                                <Button x:Name="BaseLeft" DockPanel.Dock="Left" Style="{StaticResource IconButton}" Width="30" Height="30" Content="&#xE76B;" Margin="0,0,8,0"
+                                        VerticalAlignment="Center" Click="BaseLeft_Click" ToolTip="Earlier bases"/>
+                                <ScrollViewer x:Name="BaseScroll" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" Focusable="False"
+                                              PreviewMouseWheel="BaseScroll_PreviewMouseWheel" ScrollChanged="BaseScroll_ScrollChanged">
+                                    <ItemsControl x:Name="BaseStrip">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel Orientation="Horizontal"/>
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Style="{StaticResource BaseTileBox}" Margin="0,0,8,0" MouseLeftButtonUp="BaseTile_Click" ToolTip="{Binding Tip}">
+                                                    <Grid>
+                                                        <Image Margin="7,4,7,11" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                                                               Loaded="BaseArt_Loaded" DataContextChanged="BaseArt_Changed" IsVisibleChanged="BaseArt_Changed"/>
+                                                        <TextBlock Text="{Binding LevelText}" FontSize="10.5" Foreground="{StaticResource OnSurfaceMuted}" HorizontalAlignment="Right"
+                                                                   VerticalAlignment="Bottom" Margin="0,0,6,3"/>
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                            </DockPanel>
+                            <!-- the item level range (his 17:04 words: "you can set like minimum eye level and maximum eye level") and Both / Prefixes / Suffixes / Other -->
+                            <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                                <StackPanel Orientation="Horizontal" Margin="2,0,22,6" VerticalAlignment="Center">
+                                    <TextBlock Text="Item level" FontSize="12" Foreground="{StaticResource OnSurfaceMuted}" VerticalAlignment="Center"/>
+                                    <local:LevelRangeSlider x:Name="LevelRange" Width="240" Margin="12,0,12,0" VerticalAlignment="Center" Changed="LevelRange_Changed"
+                                                            ToolTip="Drag a knob: the rows show the tiers that need an item level inside the range"/>
+                                    <Border Style="{StaticResource Segmented}" Padding="6,2" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBox x:Name="LevelLowBox" Style="{StaticResource LevelBox}" KeyDown="LevelBox_KeyDown" LostFocus="LevelBox_LostFocus"
+                                                     ToolTip="The lowest item level (Enter to set it)"/>
+                                            <TextBlock Text="–" FontSize="12" Foreground="{StaticResource OnSurfaceFaint}" Margin="4,0" VerticalAlignment="Center"/>
+                                            <TextBox x:Name="LevelHighBox" Style="{StaticResource LevelBox}" KeyDown="LevelBox_KeyDown" LostFocus="LevelBox_LostFocus"
+                                                     ToolTip="The highest item level (Enter to set it)"/>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                                <Border Style="{StaticResource Segmented}" Margin="0,0,8,6" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton x:Name="SideAll" GroupName="ModSide" Content="Both" IsChecked="True" Style="{StaticResource PillTabSmall}" Checked="Side_Checked"/>
+                                        <RadioButton x:Name="SidePrefix" GroupName="ModSide" Content="Prefixes" Style="{StaticResource PillTabSmall}" Checked="Side_Checked"/>
+                                        <RadioButton x:Name="SideSuffix" GroupName="ModSide" Content="Suffixes" Style="{StaticResource PillTabSmall}" Checked="Side_Checked"/>
+                                        <RadioButton x:Name="SideOther" GroupName="ModSide" Content="Other" Style="{StaticResource PillTabSmall}" Checked="Side_Checked"
+                                                     ToolTip="Every other generation: unique, corrupted, essence ..."/>
+                                    </StackPanel>
+                                </Border>
+                            </WrapPanel>
+                            <ItemsControl x:Name="TagFilters" DockPanel.Dock="Top" ItemsPanel="{StaticResource WrapItems}" Margin="0,0,0,6">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <CheckBox Content="{Binding Text}" IsChecked="{Binding IsOn}" Style="{StaticResource TagToggle}"
+                                                  Foreground="{Binding Family, Converter={x:Static local:TagColours.Fore}}"
+                                                  ToolTip="Only the modifiers with this tag"/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <!-- CLAUDE-CHOICE(compendium-credit-once-over-grid): the credit to poe2db stands once over the rows, not on every row | IMPLIES: the rows
+                                 keep their room; the credit is in sight wherever the weights are. -->
+                            <TextBlock x:Name="WeightCreditText" DockPanel.Dock="Top" FontSize="{StaticResource LabelSm}" Foreground="{StaticResource OnSurfaceFaint}"
+                                       TextWrapping="Wrap" Margin="2,0,0,8" Visibility="Collapsed"/>
+                            <!-- the section tabs (CompendiumView.ModRows.cs compendium-section-tabs): a click brings that section to the top.
+                                 CLAUDE-CHOICE(compendium-section-tabs-one-line): one line that the wheel and the arrows scroll sideways, like the base strip,
+                                 never wrapped | IMPLIES: the rows keep their room (Every modifier's 36 sections took four lines at 1920 wide); the tab of the
+                                 section at the top of the rows is scrolled into sight. -->
+                            <Border x:Name="SectionTabsBar" DockPanel.Dock="Top" BorderBrush="{StaticResource Outline}" BorderThickness="0,0,0,1" Margin="0,0,6,2" Visibility="Collapsed">
+                              <DockPanel>
+                                <Button x:Name="SectionRight" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="26" Height="26" Content="&#xE76C;" Margin="6,0,0,2"
+                                        VerticalAlignment="Center" Click="SectionRight_Click" ToolTip="More sections" Visibility="Collapsed"/>
+                                <Button x:Name="SectionLeft" DockPanel.Dock="Left" Style="{StaticResource IconButton}" Width="26" Height="26" Content="&#xE76B;" Margin="0,0,6,2"
+                                        VerticalAlignment="Center" Click="SectionLeft_Click" ToolTip="Earlier sections" Visibility="Collapsed"/>
+                                <ScrollViewer x:Name="SectionScroll" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" Focusable="False"
+                                              PreviewMouseWheel="SectionScroll_PreviewMouseWheel" ScrollChanged="SectionScroll_ScrollChanged">
+                                <ItemsControl x:Name="SectionTabs">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Orientation="Horizontal"/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="2,0,22,0" Cursor="Hand" Background="Transparent" MouseLeftButtonUp="SectionTab_Click" ToolTip="Go to this section">
+                                                <StackPanel Orientation="Horizontal" Margin="2,6,2,9">
+                                                    <TextBlock x:Name="TabName" Text="{Binding Name}" FontSize="12.5" Foreground="{StaticResource OnSurfaceMuted}"/>
+                                                    <TextBlock Text="{Binding CountText}" FontSize="11" Foreground="{StaticResource OnSurfaceFaint}" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                                <Border x:Name="TabLine" Height="2" CornerRadius="1" VerticalAlignment="Bottom" Background="{StaticResource AccentLine}"
+                                                        Visibility="Hidden" Margin="0,0,0,-1"/>
+                                            </Grid>
+                                            <DataTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                                    <Setter TargetName="TabName" Property="Foreground" Value="{StaticResource OnSurface}"/>
+                                                    <Setter TargetName="TabName" Property="FontWeight" Value="SemiBold"/>
+                                                    <Setter TargetName="TabLine" Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                            </DataTemplate.Triggers>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                </ScrollViewer>
+                              </DockPanel>
+                            </Border>
+                            <Grid>
+                                <Grid.Resources>
+                                    <!-- round 79's rows (T152 design 1). These templates hold for the Modifiers rows and their pinned band only (the Skills grid keeps
+                                         its own band and headings). A section is one card: its band the top, its rows the middle, its foot the bottom. -->
+                                    <Style x:Key="SecRow" TargetType="Border">
+                                        <Setter Property="Background" Value="{StaticResource SurfaceRaised}"/>
+                                        <Setter Property="BorderBrush" Value="{StaticResource BubbleRing}"/>
+                                        <Setter Property="BorderThickness" Value="1,0,1,0"/>
+                                        <Setter Property="Margin" Value="0,0,6,0"/>
+                                        <Setter Property="Padding" Value="20,0,20,0"/>
+                                    </Style>
+                                    <DataTemplate DataType="{x:Type local:SectionBand}">
+                                        <Border Margin="0,14,6,0" Cursor="Hand" MouseLeftButtonUp="SectionBand_Click" ToolTip="A click folds or opens this section">
+                                            <Border x:Name="Card" Background="{StaticResource SurfaceRaised}" BorderBrush="{StaticResource BubbleRing}" BorderThickness="1,1,1,0"
+                                                    CornerRadius="20,20,0,0" Padding="20,13,20,8">
+                                                <DockPanel>
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Note}" FontSize="11.5" Foreground="{StaticResource OnSurfaceMuted}" VerticalAlignment="Center"
+                                                               Margin="12,0,0,0" TextTrimming="CharacterEllipsis"/>
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Chevron}" FontFamily="{StaticResource IconFont}" FontSize="11" Foreground="{StaticResource OnSurfaceMuted}"
+                                                                   VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                                        <TextBlock Text="{Binding Name}" FontSize="{StaticResource TitleSm}" FontWeight="SemiBold" Foreground="{StaticResource OnSurface}" VerticalAlignment="Center"/>
+                                                        <Border Background="{StaticResource Glass}" CornerRadius="999" Padding="8,0,8,1" Margin="10,0,0,0" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding CountText}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource OnSurfaceMuted}"/>
+                                                        </Border>
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </Border>
+                                        </Border>
+                                        <DataTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding Folded}" Value="True">
+                                                <Setter TargetName="Card" Property="CornerRadius" Value="20"/>
+                                                <Setter TargetName="Card" Property="BorderThickness" Value="1"/>
+                                                <Setter TargetName="Card" Property="Padding" Value="20,13,20,13"/>
+                                            </DataTrigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                    <DataTemplate DataType="{x:Type local:SectionFoot}">
+                                        <Border Background="{StaticResource SurfaceRaised}" BorderBrush="{StaticResource BubbleRing}" BorderThickness="1,0,1,1" CornerRadius="0,0,20,20"
+                                                Height="16" Margin="0,0,6,0"/>
+                                    </DataTemplate>
+                                    <!-- "PREFIXES 8" over the left column, "SUFFIXES 18" over the right -->
+                                    <DataTemplate DataType="{x:Type local:ColumnsHead}">
+                                        <Border Style="{StaticResource SecRow}" Padding="22,6,22,4">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition/>
+                                                    <ColumnDefinition Width="20"/>
+                                                    <ColumnDefinition/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding LeftTitle}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource OnSurfaceMuted}"/>
+                                                    <TextBlock Text="{Binding LeftCount}" FontSize="11" Foreground="{StaticResource OnSurfaceFaint}" Margin="6,0,0,0"/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="2" Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding RightTitle}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource OnSurfaceMuted}"/>
+                                                    <TextBlock Text="{Binding RightCount}" FontSize="11" Foreground="{StaticResource OnSurfaceFaint}" Margin="6,0,0,0"/>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                    <DataTemplate DataType="{x:Type local:GridHeader}">
+                                        <Border Style="{StaticResource SecRow}" Padding="22,6,22,4">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding Title}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource OnSurfaceMuted}"/>
+                                                <TextBlock Text="{Binding CountText}" FontSize="11" Foreground="{StaticResource OnSurfaceFaint}" Margin="6,0,0,0"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                    <!-- his groupings (Common, Uncommon ... Not sorted yet) at the head of each column -->
+                                    <DataTemplate DataType="{x:Type local:GroupPair}">
+                                        <Border Style="{StaticResource SecRow}" Padding="22,4,22,4">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition/>
+                                                    <ColumnDefinition Width="20"/>
+                                                    <ColumnDefinition/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Orientation="Horizontal" Visibility="{Binding HasLeft, Converter={x:Static local:Converters.TrueVisible}}">
+                                                    <TextBlock Text="{Binding LeftName}" FontSize="11.5" Foreground="{StaticResource OnSurfaceMuted}"/>
+                                                    <TextBlock Text="{Binding LeftCount}" FontSize="11" Foreground="{StaticResource OnSurfaceFaint}" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="2" Orientation="Horizontal" Visibility="{Binding HasRight, Converter={x:Static local:Converters.TrueVisible}}">
+                                                    <TextBlock Text="{Binding RightName}" FontSize="11.5" Foreground="{StaticResource OnSurfaceMuted}"/>
+                                                    <TextBlock Text="{Binding RightCount}" FontSize="11" Foreground="{StaticResource OnSurfaceFaint}" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                    <DataTemplate DataType="{x:Type local:GroupHead}">
+                                        <Border Style="{StaticResource SecRow}" Padding="22,4,22,4">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding Name}" FontSize="11.5" Foreground="{StaticResource OnSurfaceMuted}"/>
+                                                <TextBlock Text="{Binding CountText}" FontSize="11" Foreground="{StaticResource OnSurfaceFaint}" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                    <!-- a row of the two columns: a prefix's bubble beside a suffix's (PairPanel: one height, but while one is open) -->
+                                    <DataTemplate DataType="{x:Type local:PairRow}">
+                                        <Border Style="{StaticResource SecRow}">
+                                            <local:PairPanel Gap="20">
+                                                <ContentPresenter Content="{Binding Left}"/>
+                                                <ContentPresenter Content="{Binding Right}"/>
+                                            </local:PairPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                    <!-- a tier's dot: out of the range faint, inside it teal to indigo, the tier the row shows white with a violet glow -->
+                                    <LinearGradientBrush x:Key="DotLit" StartPoint="0,0" EndPoint="1,1">
+                                        <GradientStop Color="{StaticResource AccentTealColor}" Offset="0"/>
+                                        <GradientStop Color="{StaticResource AccentIndigoColor}" Offset="1"/>
+                                    </LinearGradientBrush>
+                                    <DataTemplate DataType="{x:Type local:TierDot}">
+                                        <Ellipse x:Name="Dot" Width="7" Height="7" Margin="1.5,0" Fill="#1AFFFFFF" ToolTip="{Binding Tip}"/>
+                                        <DataTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding InRange}" Value="True">
+                                                <Setter TargetName="Dot" Property="Fill" Value="{StaticResource DotLit}"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Shown}" Value="True">
+                                                <Setter TargetName="Dot" Property="Fill" Value="White"/>
+                                                <Setter TargetName="Dot" Property="Effect">
+                                                    <Setter.Value>
+                                                        <DropShadowEffect Color="{StaticResource AccentVioletColor}" BlurRadius="8" ShadowDepth="0" Opacity="0.9"/>
+                                                    </Setter.Value>
+                                                </Setter>
+                                            </DataTrigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                    <!-- a tier's row in an opened modifier: its tier, its name, its lines, poe2db's weight as a bar and a number, the item level it needs -->
+                                    <SolidColorBrush x:Key="TierShownFill" Color="{StaticResource AccentIndigoColor}" Opacity="0.18"/>
+                                    <SolidColorBrush x:Key="TierShownRing" Color="#8B96FF" Opacity="0.55"/>
+                                    <DataTemplate DataType="{x:Type local:TierView}">
+                                        <Border x:Name="TierRowBox" CornerRadius="999" Padding="10,3" Margin="0,1" Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
+                                                ToolTip="{Binding Tip}">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="32"/>
+                                                    <ColumnDefinition Width="92"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="54"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Border Background="{StaticResource Glass}" CornerRadius="6" Padding="5,0,5,1" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding TierText}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource OnSurface}"/>
+                                                </Border>
+                                                <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="12" Foreground="{StaticResource OnSurfaceMuted}" TextTrimming="CharacterEllipsis"
+                                                           VerticalAlignment="Center" Margin="2,0,8,0"/>
+                                                <TextBlock Grid.Column="2" local:ModText.Text="{Binding Lines}" FontSize="12" Foreground="{StaticResource Mod}" TextWrapping="Wrap"
+                                                           VerticalAlignment="Center"/>
+                                                <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0" ToolTip="{Binding WeightTip}">
+                                                    <Grid Width="120" Height="5" VerticalAlignment="Center">
+                                                        <Border Background="#14FFFFFF" CornerRadius="2.5"/>
+                                                        <Border Background="{StaticResource ProgressFill}" CornerRadius="2.5" HorizontalAlignment="Left" Width="{Binding BarWidth}"/>
+                                                    </Grid>
+                                                    <TextBlock Text="{Binding WeightShort}" FontSize="12" Foreground="{StaticResource OnSurface}" Width="60" TextAlignment="Right"
+                                                               TextTrimming="CharacterEllipsis"/>
+                                                </StackPanel>
+                                                <TextBlock Grid.Column="4" Text="{Binding LevelText}" FontSize="12" Foreground="{StaticResource OnSurfaceMuted}" TextAlignment="Right"
+                                                           VerticalAlignment="Center"/>
+                                            </Grid>
+                                        </Border>
+                                        <DataTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding InRange}" Value="False">
+                                                <Setter TargetName="TierRowBox" Property="Opacity" Value="0.36"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Shown}" Value="True">
+                                                <Setter TargetName="TierRowBox" Property="Background" Value="{StaticResource TierShownFill}"/>
+                                                <Setter TargetName="TierRowBox" Property="BorderBrush" Value="{StaticResource TierShownRing}"/>
+                                            </DataTrigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                    <!-- a modifier's bubble (T152 design 1; his 12-06 words: "if we could do like a faint bubbling around them ... because some things are
+                                         multiple lines"): its star, its lines (the numbers set apart), its tags as named chips, the tier it shows, a dot per tier, its
+                                         poe2db weight; a click on it opens its tiers under it, where it rolls, its facts and its keywords; again closes them.
+                                         CLAUDE-CHOICE(compendium-row-open-in-place): the opened modifier is lit (indigo 14% under an indigo ring and a soft glow) and the
+                                         other column's bubble beside it keeps its own height | IMPLIES: the tiers read under the line they belong to; the row beside an
+                                         opened one has empty room under it. -->
+                                    <SolidColorBrush x:Key="ModLit" Color="{StaticResource AccentIndigoColor}" Opacity="0.14"/>
+                                    <SolidColorBrush x:Key="ModLitRing" Color="#8B96FF" Opacity="0.55"/>
+                                    <DataTemplate DataType="{x:Type local:FamilyRow}">
+                                        <Grid Margin="0,0,0,5">
+                                            <Border x:Name="Glow" CornerRadius="14" BorderBrush="{StaticResource ModLitRing}" BorderThickness="1" Visibility="Collapsed">
+                                                <Border.Effect>
+                                                    <DropShadowEffect Color="{StaticResource AccentIndigoColor}" BlurRadius="22" ShadowDepth="0" Opacity="0.55"/>
+                                                </Border.Effect>
+                                            </Border>
+                                            <Border x:Name="Bubble" CornerRadius="14" Background="{StaticResource BubbleFill}" BorderBrush="{StaticResource BubbleRing}" BorderThickness="1"
+                                                    Padding="10,6,12,6">
+                                                <DockPanel>
+                                                    <DockPanel x:Name="Head" DockPanel.Dock="Top" Background="Transparent" Cursor="Hand" MouseLeftButtonUp="FamilyCard_Click"
+                                                               ToolTip="{Binding Text}">
+                                                        <!-- T89: the price check's own star button (CompendiumView.Modifiers.cs CardStar_*); empty on a row that cannot have one -->
+                                                        <ContentControl DockPanel.Dock="Left" Tag="card-star" Focusable="False" IsTabStop="False" VerticalAlignment="Center" Margin="-6,-6,0,-6"
+                                                                        Loaded="CardStar_Loaded" DataContextChanged="CardStar_DataContextChanged"/>
+                                                        <TextBlock DockPanel.Dock="Right" Text="{Binding ShownWeight}" ToolTip="{Binding ShownWeightTip}" Width="44" TextAlignment="Right"
+                                                                   FontSize="12" Foreground="{StaticResource OnSurfaceMuted}" VerticalAlignment="Center"/>
+                                                        <Border DockPanel.Dock="Right" MinWidth="96" Margin="10,0,0,0" VerticalAlignment="Center" Background="Transparent"
+                                                                ToolTip="{Binding LadderTip}">
+                                                            <ItemsControl ItemsSource="{Binding Dots}" HorizontalAlignment="Right" Focusable="False">
+                                                                <ItemsControl.ItemsPanel>
+                                                                    <ItemsPanelTemplate>
+                                                                        <StackPanel Orientation="Horizontal"/>
+                                                                    </ItemsPanelTemplate>
+                                                                </ItemsControl.ItemsPanel>
+                                                            </ItemsControl>
+                                                        </Border>
+                                                        <Border x:Name="TierPill" DockPanel.Dock="Right" Background="{StaticResource Glass}" CornerRadius="999" Padding="7,1,7,2" MinWidth="30"
+                                                                Margin="10,0,0,0" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding ShownTierText}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource OnSurface}" HorizontalAlignment="Center"/>
+                                                        </Border>
+                                                        <!-- Round 90 (Dillon 12-20 05:48 UTC: "Not optional to show all the tags. We have to show all the tags."):
+                                                             every tag of the modifier, wrapping onto as many lines as they need - no "+N" chip.
+                                                             CLAUDE-CHOICE(row-tags-wrap): the tags keep their 230-wide column and wrap under each other | IMPLIES: a
+                                                             modifier with many tags ("to all Elemental Resistances", 9) makes its bubble taller; its lines keep their width. -->
+                                                        <ItemsControl DockPanel.Dock="Right" ItemsSource="{Binding CardChips}" ItemTemplate="{StaticResource ColourChip}" MaxWidth="230"
+                                                                      VerticalAlignment="Center" Margin="10,4,0,0" Focusable="False">
+                                                            <ItemsControl.ItemsPanel>
+                                                                <ItemsPanelTemplate>
+                                                                    <local:ChipRowsPanel MaxRows="1000"/>
+                                                                </ItemsPanelTemplate>
+                                                            </ItemsControl.ItemsPanel>
+                                                            <ItemsControl.ItemContainerStyle>
+                                                                <Style TargetType="ContentPresenter">
+                                                                    <Setter Property="ToolTip" Value="{Binding Tip}"/>
+                                                                </Style>
+                                                            </ItemsControl.ItemContainerStyle>
+                                                        </ItemsControl>
+                                                        <Border x:Name="Kind" DockPanel.Dock="Right" Style="{StaticResource SideChip}" Margin="8,4,0,0" VerticalAlignment="Center" Visibility="Collapsed">
+                                                            <TextBlock Text="{Binding KindText}" Style="{StaticResource SideChipText}"/>
+                                                        </Border>
+                                                        <Border DockPanel.Dock="Right" Style="{StaticResource MarkChip}" VerticalAlignment="Center" ToolTip="{Binding MarkTip}"
+                                                                Visibility="{Binding HasMark, Converter={x:Static local:Converters.TrueVisible}}">
+                                                            <TextBlock Text="{Binding Mark}" Style="{StaticResource MarkChipText}"/>
+                                                        </Border>
+                                                        <TextBlock local:ModText.Text="{Binding ShownLines}" FontSize="{StaticResource LabelMd}" Foreground="{StaticResource Mod}" TextWrapping="Wrap"
+                                                                   LineHeight="18" VerticalAlignment="Center" Margin="2,0,0,0"/>
+                                                    </DockPanel>
+                                                    <StackPanel x:Name="Open" Visibility="Collapsed" Margin="0,8,0,2">
+                                                        <ItemsControl x:Name="Table" Focusable="False"/>
+                                                        <TextBlock Text="{Binding RollsOn}" FontSize="{StaticResource LabelSm}" Foreground="{StaticResource OnSurfaceMuted}" TextWrapping="Wrap" Margin="10,8,10,0"/>
+                                                        <TextBlock Text="{Binding StarText}" FontSize="{StaticResource LabelSm}" FontWeight="SemiBold" Foreground="{StaticResource BaseGold}" Margin="10,4,10,0"
+                                                                   Visibility="{Binding StarText, Converter={x:Static local:Converters.EmptyCollapsed}}"/>
+                                                        <ItemsControl ItemsSource="{Binding Facts}" ItemTemplate="{StaticResource FactTemplate}" Margin="6,10,-2,0" Focusable="False">
+                                                            <ItemsControl.ItemsPanel>
+                                                                <ItemsPanelTemplate>
+                                                                    <UniformGrid Rows="1"/>
+                                                                </ItemsPanelTemplate>
+                                                            </ItemsControl.ItemsPanel>
+                                                        </ItemsControl>
+                                                        <StackPanel Margin="10,10,10,0" Visibility="{Binding HasKeywords, Converter={x:Static local:Converters.TrueVisible}}">
+                                                            <TextBlock Text="KEYWORDS" Style="{StaticResource SmallText}" Margin="0,0,0,5"/>
+                                                            <ItemsControl ItemsSource="{Binding Keywords}" ItemTemplate="{StaticResource KeywordTemplate}" Focusable="False"/>
+                                                        </StackPanel>
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </Border>
+                                        </Grid>
+                                        <DataTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding Side}" Value="other">
+                                                <Setter TargetName="Kind" Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding HasShownTier}" Value="False">
+                                                <Setter TargetName="TierPill" Property="Visibility" Value="Hidden"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsDim}" Value="True">
+                                                <Setter TargetName="Bubble" Property="Opacity" Value="0.38"/>
+                                            </DataTrigger>
+                                            <Trigger SourceName="Bubble" Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Bubble" Property="Background" Value="{StaticResource Glass}"/>
+                                            </Trigger>
+                                            <DataTrigger Binding="{Binding IsPicked}" Value="True">
+                                                <Setter TargetName="Open" Property="Visibility" Value="Visible"/>
+                                                <Setter TargetName="Table" Property="ItemsSource" Value="{Binding TableRows}"/>
+                                                <Setter TargetName="Glow" Property="Visibility" Value="Visible"/>
+                                                <Setter TargetName="Bubble" Property="Background" Value="{StaticResource ModLit}"/>
+                                                <Setter TargetName="Bubble" Property="BorderBrush" Value="{StaticResource ModLitRing}"/>
+                                                <Setter TargetName="Bubble" Property="Opacity" Value="1"/>
+                                            </DataTrigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                </Grid.Resources>
+                                <ItemsControl x:Name="FamilyGrid" Style="{StaticResource CardGrid}" SizeChanged="Grid_SizeChanged" Focusable="True"
+                                              PreviewKeyDown="Grid_KeyDown" FocusVisualStyle="{x:Null}"/>
+                                <!-- the band of the section at the grid's top, pinned while it scrolls (compendium-section-sticky, CompendiumView.Grid.cs) -->
+                                <ContentControl x:Name="FamilyStickyBand" VerticalAlignment="Top" HorizontalAlignment="Left" Margin="0,-14,0,0"
+                                                Visibility="Collapsed" Focusable="False" IsTabStop="False">
+                                    <ContentControl.RenderTransform>
+                                        <TranslateTransform/>
+                                    </ContentControl.RenderTransform>
+                                </ContentControl>
+                                <TextBlock x:Name="FamilyEmpty" Text="No modifier matches." Style="{StaticResource MutedText}" Visibility="Collapsed"
+                                           HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,24,0,0"/>
+                            </Grid>
+                        </DockPanel>
+                    </Border>
+                </Grid>
+
+                <!-- ===== Campaign (14b): columns 300 / 1.35 / 1 ===== -->
+                <Grid x:Name="CampaignPane" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="300"/>
+                        <ColumnDefinition Width="1.35*"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Border Style="{StaticResource Section}" Margin="0,0,16,0">
+                        <DockPanel>
+                            <Border DockPanel.Dock="Top" Style="{StaticResource Segmented}" Margin="0,0,0,10">
+                                <!-- CLAUDE-CHOICE(compendium-act-pills-wrap): the act pills wrap (Act 1-4 on the first row, the interlude below) | IMPLIES: every act the
+                                     game files hold gets a readable pill, not five squeezed into the 268 px row. -->
+                                <ItemsControl x:Name="ActPills" ItemsPanel="{StaticResource WrapItems}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <RadioButton GroupName="CompendiumAct" Content="{Binding Title}" IsChecked="{Binding IsPicked}" Style="{StaticResource PillTab}" Padding="12,6" Checked="Act_Checked"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Border>
+                            <ListBox x:Name="ZoneList" Style="{StaticResource LongList}" ItemContainerStyle="{StaticResource Row}" SelectionChanged="ZoneList_SelectionChanged">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel ToolTip="{Binding Area.Id}">
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding LevelText}" Style="{StaticResource SmallText}" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{Binding Name}" FontSize="{StaticResource LabelMd}" TextTrimming="CharacterEllipsis"/>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </DockPanel>
+                    </Border>
+                    <Border Grid.Column="1" Style="{StaticResource Section}" Margin="0,0,16,0">
+                        <DockPanel>
+                            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                                <TextBlock x:Name="ZonePictureCount" DockPanel.Dock="Right" Style="{StaticResource SmallText}"/>
+                                <TextBlock x:Name="ZoneTitle" Style="{StaticResource SmallText}"/>
+                                <TextBlock x:Name="ZoneSub" FontSize="{StaticResource LabelSm}" FontWeight="SemiBold" Margin="10,0,0,0"/>
+                            </DockPanel>
+                            <Grid>
+                                <!-- CLAUDE-CHOICE(compendium-picture-height): each layout picture in a frame 300 high, stacked, the column scrolling past two | IMPLIES: two
+                                     pictures fill the column as in 14b; a zone with more is scrolled, never shrunk. -->
+                                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <ItemsControl x:Name="ZonePictures">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Background="{StaticResource Field}" BorderBrush="{StaticResource Outline}" BorderThickness="1"
+                                                    CornerRadius="{StaticResource RadiusLg}" Margin="0,0,0,8" ClipToBounds="True" Height="300">
+                                                <Grid>
+                                                    <Image Source="{Binding Image}" Stretch="Uniform" Margin="10"/>
+                                                    <TextBlock Text="{Binding Status}" Style="{StaticResource MutedText}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                               TextAlignment="Center" Margin="24"/>
+                                                    <Border Style="{StaticResource SmallChip}" Background="{StaticResource Surface}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12">
+                                                        <TextBlock Text="{Binding Caption}" FontSize="{StaticResource LabelSm}" FontWeight="SemiBold"/>
+                                                    </Border>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                </ScrollViewer>
+                                <Border x:Name="NoPictures" Background="{StaticResource Field}" BorderBrush="{StaticResource Outline}" BorderThickness="1"
+                                        CornerRadius="{StaticResource RadiusLg}" Visibility="Collapsed">
+                                    <TextBlock x:Name="NoPicturesText" Style="{StaticResource MutedText}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               TextAlignment="Center" Margin="32"/>
+                                </Border>
+                            </Grid>
+                        </DockPanel>
+                    </Border>
+                    <Border Grid.Column="2" Style="{StaticResource Section}">
+                        <DockPanel>
+                            <DockPanel DockPanel.Dock="Top">
+                                <TextBlock x:Name="GuideState" DockPanel.Dock="Right" Style="{StaticResource SmallText}"/>
+                                <TextBlock Text="THE GUIDE'S NOTES" Style="{StaticResource SectionLabel}"/>
+                            </DockPanel>
+                            <TextBlock DockPanel.Dock="Bottom" FontSize="{StaticResource LabelSm}" Foreground="{StaticResource OnSurfaceFaint}" TextWrapping="Wrap" Margin="0,10,0,0"
+                                       Text="Mobalytics' campaign layout guides by Lolcohol (Campaign Codex Discord), shown as their page holds them; nothing of theirs is copied into the tool's files."/>
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <StackPanel>
+                                    <TextBlock x:Name="NotesEmpty" Style="{StaticResource MutedText}" Visibility="Collapsed" Margin="0,4,0,0"/>
+                                    <ItemsControl x:Name="ZoneNotes">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Margin="0,0,0,10">
+                                                    <TextBlock Text="{Binding Title}" Style="{StaticResource SmallText}" Margin="0,0,0,5"/>
+                                                    <ItemsControl ItemsSource="{Binding Lines}">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <Border Style="{StaticResource Bubble}" Padding="12,6">
+                                                                    <TextBlock Text="{Binding Converter={x:Static local:Converters.Grouped}}" FontSize="{StaticResource LabelMd}" TextWrapping="Wrap"/>
+                                                                </Border>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </DockPanel>
+                    </Border>
+                </Grid>
+
+                <!-- ===== Uniques (14c): columns 260 / 1.3 / 1 ===== -->
+                <Grid x:Name="UniquesPane" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="260"/>
+                        <ColumnDefinition Width="1.3*"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Border Style="{StaticResource Section}" Margin="0,0,16,0">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Top" Text="ITEM CLASS" Style="{StaticResource SectionLabel}"/>
+                            <ListBox x:Name="UniqueGroupList" Style="{StaticResource LongList}" ItemContainerStyle="{StaticResource Row}" SelectionChanged="UniqueGroupList_SelectionChanged">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel>
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding CountText}" Style="{StaticResource SmallText}" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{Binding Name}" FontSize="{StaticResource LabelMd}"/>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </DockPanel>
+                    </Border>
+                    <Border Grid.Column="1" Style="{StaticResource Section}" Margin="0,0,16,0">
+                        <DockPanel>
+                            <DockPanel DockPanel.Dock="Top">
+                                <TextBlock x:Name="UniqueCount" DockPanel.Dock="Right" Style="{StaticResource SmallText}"/>
+                                <TextBlock x:Name="UniqueTitle" Style="{StaticResource SectionLabel}"/>
+                            </DockPanel>
+                            <Grid>
+                                <ItemsControl x:Name="UniquePairs" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                                              VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.CanContentScroll="True">
+                                    <ItemsControl.Template>
+                                        <ControlTemplate TargetType="ItemsControl">
+                                            <ScrollViewer VerticalScrollBarVisibility="Auto" CanContentScroll="True" Focusable="False">
+                                                <ItemsPresenter/>
+                                            </ScrollViewer>
+                                        </ControlTemplate>
+                                    </ItemsControl.Template>
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <VirtualizingStackPanel/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,0,6,8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="8"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <ContentPresenter Content="{Binding Left}" ContentTemplate="{StaticResource UniqueCardTemplate}"/>
+                                                <ContentPresenter Grid.Column="2" Content="{Binding Right}" ContentTemplate="{StaticResource UniqueCardTemplate}">
+                                                    <ContentPresenter.Visibility>
+                                                        <Binding Path="Content" RelativeSource="{RelativeSource Self}" Converter="{x:Static local:Converters.NullCollapsed}"/>
+                                                    </ContentPresenter.Visibility>
+                                                </ContentPresenter>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock x:Name="UniqueEmpty" Text="No unique matches." Style="{StaticResource MutedText}" Visibility="Collapsed"
+                                           HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,24,0,0"/>
+                            </Grid>
+                        </DockPanel>
+                    </Border>
+                    <Border Grid.Column="2" Style="{StaticResource Section}">
+                        <ScrollViewer x:Name="UniqueDetail" VerticalScrollBarVisibility="Auto">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,14">
+                                    <Border DockPanel.Dock="Left" Width="64" Height="96" CornerRadius="{StaticResource RadiusMd}" Background="{StaticResource Field}"
+                                            BorderBrush="{StaticResource RarityUnique}" BorderThickness="2" Margin="0,0,14,0" ToolTip="{Binding Info.Art}">
+                                        <Image Stretch="Uniform" Margin="4" RenderOptions.BitmapScalingMode="HighQuality"
+                                               Loaded="UniqueArt_Loaded" IsVisibleChanged="UniqueArt_Changed" DataContextChanged="UniqueArt_Changed"/>
+                                    </Border>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Name}" FontSize="{StaticResource HeadlineMd}" Foreground="{StaticResource RarityUnique}" TextWrapping="Wrap"/>
+                                        <TextBlock Text="{Binding Sub}" Style="{StaticResource MutedText}"/>
+                                    </StackPanel>
+                                </DockPanel>
+                                <TextBlock Text="ITS LINES" Style="{StaticResource SmallText}" Margin="0,0,0,5"/>
+                                <!-- TM16 (Dillon 12-06 16:48: "We need to see what the modifiers are on these unique items"): its base, required level, implicits and
+                                     lines (CompendiumIndex.UniqueLines - the variant Path of Building shows first), then the other variants by name -->
+                                <Border Style="{StaticResource Bubble}" Padding="12,8">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Base}" FontSize="{StaticResource LabelMd}" FontWeight="SemiBold" TextAlignment="Center"
+                                                   Visibility="{Binding Base, Converter={x:Static local:Converters.EmptyCollapsed}}"/>
+                                        <TextBlock Text="{Binding LevelText}" FontSize="{StaticResource LabelSm}" Foreground="{StaticResource OnSurfaceMuted}" TextAlignment="Center"
+                                                   Margin="0,2,0,0" Visibility="{Binding LevelText, Converter={x:Static local:Converters.EmptyCollapsed}}"/>
+                                        <TextBlock Text="{Binding VariantText}" FontSize="{StaticResource LabelSm}" Foreground="{StaticResource OnSurfaceFaint}" TextAlignment="Center"
+                                                   Margin="0,2,0,0" TextWrapping="Wrap" Visibility="{Binding VariantText, Converter={x:Static local:Converters.EmptyCollapsed}}"/>
+                                        <Border Height="1" Background="{StaticResource Outline}" Margin="0,6"
+                                                Visibility="{Binding Base, Converter={x:Static local:Converters.EmptyCollapsed}}"/>
+                                        <ItemsControl ItemsSource="{Binding ImplicitLines}" Visibility="{Binding HasImplicits, Converter={x:Static local:Converters.TrueVisible}}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding Converter={x:Static local:Converters.Grouped}}" FontSize="{StaticResource LabelMd}" Foreground="{StaticResource Mod}" TextWrapping="Wrap" TextAlignment="Center"/>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <Border Height="1" Background="{StaticResource Outline}" Margin="0,6"
+                                                Visibility="{Binding HasImplicits, Converter={x:Static local:Converters.TrueVisible}}"/>
+                                        <!-- D-88: a unique with a link shows it in place of its mod lines -->
+                                        <TextBlock FontSize="{StaticResource LabelMd}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,2"
+                                                   Visibility="{Binding HasLink, Converter={x:Static local:Converters.TrueVisible}}">
+                                            <Hyperlink Click="UniqueLink_Click" Foreground="{StaticResource AccentIndigo}" ToolTip="{Binding Link.Url}">
+                                                <Run Text="{Binding Link.Text, Mode=OneWay}"/>
+                                            </Hyperlink>
+                                        </TextBlock>
+                                        <ItemsControl ItemsSource="{Binding ModLines}" Visibility="{Binding ShowsModLines, Converter={x:Static local:Converters.TrueVisible}}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding Converter={x:Static local:Converters.Grouped}}" FontSize="{StaticResource LabelMd}" Foreground="{StaticResource Mod}" TextWrapping="Wrap" TextAlignment="Center"/>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <TextBlock Text="No lines for this unique in the game-file data." FontSize="{StaticResource LabelMd}" Foreground="{StaticResource OnSurfaceMuted}"
+                                                   TextWrapping="Wrap" Visibility="{Binding ShowsNoLines, Converter={x:Static local:Converters.TrueVisible}}"/>
+                                        <TextBlock Text="{Binding LinesFrom}" FontSize="{StaticResource LabelSm}" Foreground="{StaticResource OnSurfaceFaint}" TextWrapping="Wrap"
+                                                   TextAlignment="Center" Margin="0,8,0,0" Visibility="{Binding LinesFrom, Converter={x:Static local:Converters.EmptyCollapsed}}"/>
+                                    </StackPanel>
+                                </Border>
+                                <!-- the game's keywords its lines name, with their definitions (Dillon 12-11 15:20 UTC: "This goes for both like the items as well
+                                     as the modifiers.") -->
+                                <StackPanel Visibility="{Binding HasKeywords, Converter={x:Static local:Converters.TrueVisible}}">
+                                    <TextBlock Text="KEYWORDS" Style="{StaticResource SmallText}" Margin="0,10,0,5"/>
+                                    <Border Style="{StaticResource Bubble}" Padding="12,8,12,0">
+                                        <ItemsControl ItemsSource="{Binding Keywords}" ItemTemplate="{StaticResource KeywordTemplate}"/>
+                                    </Border>
+                                </StackPanel>
+                                <!-- the other variants, each by name with the lines only it has -->
+                                <StackPanel Visibility="{Binding HasOtherVariants, Converter={x:Static local:Converters.TrueVisible}}">
+                                    <TextBlock Text="OTHER VARIANTS" Style="{StaticResource SmallText}" Margin="0,10,0,5"/>
+                                    <ItemsControl ItemsSource="{Binding OtherVariants}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Style="{StaticResource Bubble}" Padding="12,8">
+                                                    <StackPanel>
+                                                        <TextBlock Text="{Binding Name}" FontSize="{StaticResource LabelSm}" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                                        <ItemsControl ItemsSource="{Binding Lines}">
+                                                            <ItemsControl.ItemTemplate>
+                                                                <DataTemplate>
+                                                                    <TextBlock Text="{Binding Converter={x:Static local:Converters.Grouped}}" FontSize="{StaticResource LabelMd}" Foreground="{StaticResource Mod}" TextWrapping="Wrap"/>
+                                                                </DataTemplate>
+                                                            </ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                                <StackPanel Margin="0,10,0,0">
+                                    <StackPanel.Visibility>
+                                        <Binding Path="HasFlavour" Converter="{x:Static local:Converters.TrueVisible}"/>
+                                    </StackPanel.Visibility>
+                                    <TextBlock Text="FLAVOUR" Style="{StaticResource SmallText}" Margin="0,0,0,5"/>
+                                    <Border Style="{StaticResource Bubble}" Padding="12,8">
+                                        <TextBlock Text="{Binding Flavour}" FontSize="{StaticResource LabelMd}" FontStyle="Italic" Foreground="{StaticResource BaseGold}" TextWrapping="Wrap"/>
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock Text="FROM THE GAME'S FILES" Style="{StaticResource SmallText}" Margin="0,10,0,5"/>
+                                <ItemsControl ItemsSource="{Binding Facts}" ItemTemplate="{StaticResource FactTemplate}" Margin="0,0,-8,0">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <UniformGrid Columns="2"/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                </ItemsControl>
+                                <TextBlock Text="{Binding Note}" FontSize="{StaticResource LabelSm}" Foreground="{StaticResource OnSurfaceFaint}" TextWrapping="Wrap" Margin="0,8,0,0"/>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Border>
+                </Grid>
+
+                <!-- ===== Keywords (Dillon 12-11 15:21 UTC): the game's keywords (KeywordPopups) A to Z, two cards a row ===== -->
+                <Border x:Name="KeywordsPane" Style="{StaticResource Section}" Visibility="Collapsed">
+                    <DockPanel>
+                        <DockPanel DockPanel.Dock="Top">
+                            <TextBlock x:Name="KeywordCount" DockPanel.Dock="Right" Style="{StaticResource SmallText}"/>
+                            <TextBlock Text="KEYWORDS" Style="{StaticResource SectionLabel}"/>
+                        </DockPanel>
+                        <TextBlock DockPanel.Dock="Top" FontSize="{StaticResource LabelSm}" Foreground="{StaticResource OnSurfaceFaint}" TextWrapping="Wrap" Margin="2,0,0,8"
+                                   Text="The game's own keyword pop-ups (KeywordPopups) - the words the game underlines on items, skills and the passive tree, with the definition it shows. The lines under each are modifiers that name it."/>
+                        <Grid>
+                            <ItemsControl x:Name="KeywordPairs" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                                          VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.CanContentScroll="True">
+                                <ItemsControl.Template>
+                                    <ControlTemplate TargetType="ItemsControl">
+                                        <ScrollViewer VerticalScrollBarVisibility="Auto" CanContentScroll="True" Focusable="False">
+                                            <ItemsPresenter/>
+                                        </ScrollViewer>
+                                    </ControlTemplate>
+                                </ItemsControl.Template>
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <VirtualizingStackPanel/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,0,6,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="8"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <ContentPresenter Content="{Binding Left}" ContentTemplate="{StaticResource KeywordCardTemplate}"/>
+                                            <ContentPresenter Grid.Column="2" Content="{Binding Right}" ContentTemplate="{StaticResource KeywordCardTemplate}">
+                                                <ContentPresenter.Visibility>
+                                                    <Binding Path="Content" RelativeSource="{RelativeSource Self}" Converter="{x:Static local:Converters.NullCollapsed}"/>
+                                                </ContentPresenter.Visibility>
+                                            </ContentPresenter>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock x:Name="KeywordEmpty" Text="No keyword matches." Style="{StaticResource MutedText}" Visibility="Collapsed"
+                                       HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,24,0,0"/>
+                        </Grid>
+                    </DockPanel>
+                </Border>
+
+                <!-- ===== Regex (the owner 12-11: "can we build something for the compendium to hold regex statements then a clicking then would copy that
+                     regex. it would also need notes and a title."): his own regexes (config\regexes.json, RegexLibrary), two cards a row; a click on a card
+                     copies its regex; the editor (Title, Regex, Notes) on the right, as the Skills tab's detail (CompendiumView.Regex.cs) ===== -->
+                <Grid x:Name="RegexPane" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Border Style="{StaticResource Section}">
+                        <DockPanel>
+                            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                                <Button x:Name="RegexNewButton" DockPanel.Dock="Right" Content="+ New regex" Style="{StaticResource CompactButton}" Click="RegexNew_Click"
+                                        VerticalAlignment="Center" ToolTip="Add a regex: its title, the regex and notes"/>
+                                <Button x:Name="WaystoneRegexButton" DockPanel.Dock="Right" Content="Waystone regex" Style="{StaticResource CompactButton}" Click="WaystoneRegexOpen_Click"
+                                        VerticalAlignment="Center" Margin="0,0,8,0" ToolTip="Make a regex that finds Waystones by their numbers, tier and rarity"/>
+                                <TextBlock x:Name="RegexCount" DockPanel.Dock="Right" Style="{StaticResource SmallText}" VerticalAlignment="Center" Margin="12,0,12,0"/>
+                                <TextBlock x:Name="RegexNotice" DockPanel.Dock="Right" FontSize="{StaticResource LabelSm}" FontWeight="SemiBold" Foreground="{StaticResource Live}"
+                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="420"/>
+                                <TextBlock Text="REGEX" Style="{StaticResource SectionLabel}" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <TextBlock DockPanel.Dock="Top" FontSize="{StaticResource LabelSm}" Foreground="{StaticResource OnSurfaceFaint}" TextWrapping="Wrap" Margin="2,0,0,8"
+                                       Text="Your own regexes for the game's search boxes (the stash, a vendor), kept in config\regexes.json. A click on a card copies its regex; the pencil edits it."/>
+                            <Border x:Name="RegexReadError" DockPanel.Dock="Top" Style="{StaticResource Bubble}" Padding="12,8" Margin="0,0,0,8" BorderBrush="{StaticResource VerdictWorse}"
+                                    BorderThickness="1" Visibility="Collapsed">
+                                <TextBlock x:Name="RegexReadErrorText" FontSize="{StaticResource LabelMd}" Foreground="{StaticResource VerdictWorse}" TextWrapping="Wrap"/>
+                            </Border>
+                            <Grid>
+                                <ItemsControl x:Name="RegexPairs" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                                              VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.CanContentScroll="True">
+                                    <ItemsControl.Template>
+                                        <ControlTemplate TargetType="ItemsControl">
+                                            <ScrollViewer VerticalScrollBarVisibility="Auto" CanContentScroll="True" Focusable="False">
+                                                <ItemsPresenter/>
+                                            </ScrollViewer>
+                                        </ControlTemplate>
+                                    </ItemsControl.Template>
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <VirtualizingStackPanel/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,0,6,8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="8"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <ContentPresenter Content="{Binding Left}" ContentTemplate="{StaticResource RegexCardTemplate}"/>
+                                                <ContentPresenter Grid.Column="2" Content="{Binding Right}" ContentTemplate="{StaticResource RegexCardTemplate}">
+                                                    <ContentPresenter.Visibility>
+                                                        <Binding Path="Content" RelativeSource="{RelativeSource Self}" Converter="{x:Static local:Converters.NullCollapsed}"/>
+                                                    </ContentPresenter.Visibility>
+                                                </ContentPresenter>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock x:Name="RegexEmpty" Text="No regex matches." Style="{StaticResource MutedText}" Visibility="Collapsed"
+                                           HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,24,0,0"/>
+                            </Grid>
+                        </DockPanel>
+                    </Border>
+                    <!-- the editor: Title, Regex (fixed-width, more than one line allowed, its length counted live under it), Notes; Save, Cancel, Delete
+                         (Delete asks first, in the panel) -->
+                    <Border x:Name="RegexEditorPanel" Grid.Column="1" Style="{StaticResource Section}" Width="480" Margin="16,0,0,0" Visibility="Collapsed">
+                        <DockPanel>
+                            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                                <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="28" Height="28" Content="&#xE711;" VerticalAlignment="Top"
+                                        Margin="8,0,0,0" Click="RegexCancel_Click" ToolTip="Close without saving"/>
+                                <TextBlock x:Name="RegexEditorTitle" Text="New regex" Style="{StaticResource Headline}" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+                                <TextBlock x:Name="RegexEditorNote" FontSize="{StaticResource LabelMd}" Foreground="{StaticResource VerdictWorse}" TextWrapping="Wrap"
+                                           Margin="0,0,0,8" Visibility="Collapsed"/>
+                                <Border x:Name="RegexDeleteConfirm" Style="{StaticResource Bubble}" Padding="12,8" Margin="0,0,0,8" Visibility="Collapsed">
+                                    <StackPanel>
+                                        <TextBlock x:Name="RegexDeleteConfirmText" FontSize="{StaticResource LabelMd}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                            <Button Content="Keep it" Click="RegexDeleteKeep_Click" Margin="0,0,8,0"/>
+                                            <Button Content="Delete" Foreground="{StaticResource VerdictWorse}" Click="RegexDeleteYes_Click"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                                <DockPanel>
+                                    <Button x:Name="RegexDeleteButton" DockPanel.Dock="Left" Content="Delete" Click="RegexDelete_Click" ToolTip="Delete this regex (it asks first)"/>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                        <Button Content="Cancel" Click="RegexCancel_Click" Margin="0,0,8,0"/>
+                                        <Button x:Name="RegexSaveButton" Content="Save" Style="{StaticResource PrimaryButton}" Padding="20,6" Click="RegexSave_Click"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </StackPanel>
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <StackPanel Margin="0,0,4,0">
+                                    <TextBlock Text="TITLE" Style="{StaticResource SmallText}" Margin="0,0,0,5"/>
+                                    <TextBox x:Name="RegexTitleBox"/>
+                                    <TextBlock Text="REGEX" Style="{StaticResource SmallText}" Margin="0,12,0,5"/>
+                                    <TextBox x:Name="RegexTextBox" FontFamily="{StaticResource RegexFont}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="96" MaxHeight="240"
+                                             VerticalContentAlignment="Top" TextChanged="RegexTextBox_TextChanged"/>
+                                    <TextBlock x:Name="RegexLengthText" Style="{StaticResource SmallText}" Margin="4,4,0,0"/>
+                                    <TextBlock Text="NOTES" Style="{StaticResource SmallText}" Margin="0,12,0,5"/>
+                                    <TextBox x:Name="RegexNotesBox" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="120" MaxHeight="320" VerticalContentAlignment="Top"/>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </DockPanel>
+                    </Border>
+                    <!-- the Waystone regex builder (Dillon 12-18 15:21 UTC: "you just set like how much item rarity, how much efficiency, all of these, or
+                         effectiveness, or whatever it's called. Like you set all of those, and then it just gives you a regex you can copy and paste"): the numbers a
+                         Waystone has at least, its tier, its rarity, corrupted or not; the regex made as he types, with its length (the game's box takes 250); Copy,
+                         and Save as a card (the editor, filled) - CompendiumView.WaystoneRegex.cs, WaystoneRegex -->
+                    <Border x:Name="WaystoneRegexPanel" Grid.Column="1" Style="{StaticResource Section}" Width="480" Margin="16,0,0,0" Visibility="Collapsed">
+                        <DockPanel>
+                            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                                <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="28" Height="28" Content="&#xE711;" VerticalAlignment="Top"
+                                        Margin="8,0,0,0" Click="WaystoneRegexClose_Click" ToolTip="Close"/>
+                                <TextBlock Text="Waystone regex" Style="{StaticResource Headline}" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <TextBlock DockPanel.Dock="Top" FontSize="{StaticResource LabelSm}" Foreground="{StaticResource OnSurfaceFaint}" TextWrapping="Wrap" Margin="2,0,0,12"
+                                       Text="Set what a Waystone needs. The regex keeps the Waystones that have all of it when you paste it in the game's search box (the stash, a vendor). A box left empty is any."/>
+                            <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+                                <TextBlock Text="REGEX" Style="{StaticResource SmallText}" Margin="0,0,0,5"/>
+                                <TextBox x:Name="WaystoneRegexText" IsReadOnly="True" FontFamily="{StaticResource RegexFont}" TextWrapping="Wrap" MinHeight="64"
+                                         VerticalContentAlignment="Top" ToolTip="The regex as it will be copied"/>
+                                <TextBlock x:Name="WaystoneRegexLength" Style="{StaticResource SmallText}" Margin="4,4,0,0" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="WaystoneRegexNotice" FontSize="{StaticResource LabelSm}" FontWeight="SemiBold" Foreground="{StaticResource Live}"
+                                           Margin="4,4,0,0" TextWrapping="Wrap"/>
+                                <DockPanel Margin="0,10,0,0">
+                                    <Button DockPanel.Dock="Left" Content="Clear" Click="WaystoneRegexClear_Click" ToolTip="Empty every box"/>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                        <Button x:Name="WaystoneRegexSaveButton" Content="Save as a card" Click="WaystoneRegexSave_Click" Margin="0,0,8,0"
+                                                ToolTip="Opens the editor with this regex and a title, to keep it with your regexes"/>
+                                        <Button x:Name="WaystoneRegexCopyButton" Content="Copy" Style="{StaticResource PrimaryButton}" Padding="20,6" Click="WaystoneRegexCopy_Click"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </StackPanel>
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <StackPanel Margin="0,0,4,0">
+                                    <TextBlock Text="AT LEAST" Style="{StaticResource SmallText}" Margin="0,0,0,6"/>
+                                    <DockPanel Margin="0,0,0,6">
+                                        <TextBlock DockPanel.Dock="Right" Text="%" Style="{StaticResource SmallText}" VerticalAlignment="Center" Margin="6,0,0,0" Width="12"/>
+                                        <TextBox x:Name="WsItemRarity" DockPanel.Dock="Right" Width="80" Style="{StaticResource NumberBox}" MaxLength="3"
+                                                 TextChanged="WaystoneRegexBox_Changed" PreviewTextInput="WaystoneRegexDigits_PreviewTextInput"/>
+                                        <TextBlock Text="Item Rarity" Style="{StaticResource BodyText}" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,0,0,6">
+                                        <TextBlock DockPanel.Dock="Right" Text="%" Style="{StaticResource SmallText}" VerticalAlignment="Center" Margin="6,0,0,0" Width="12"/>
+                                        <TextBox x:Name="WsMonsterRarity" DockPanel.Dock="Right" Width="80" Style="{StaticResource NumberBox}" MaxLength="3"
+                                                 TextChanged="WaystoneRegexBox_Changed" PreviewTextInput="WaystoneRegexDigits_PreviewTextInput"/>
+                                        <TextBlock Text="Monster Rarity" Style="{StaticResource BodyText}" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,0,0,6">
+                                        <TextBlock DockPanel.Dock="Right" Text="%" Style="{StaticResource SmallText}" VerticalAlignment="Center" Margin="6,0,0,0" Width="12"/>
+                                        <TextBox x:Name="WsEffectiveness" DockPanel.Dock="Right" Width="80" Style="{StaticResource NumberBox}" MaxLength="3"
+                                                 TextChanged="WaystoneRegexBox_Changed" PreviewTextInput="WaystoneRegexDigits_PreviewTextInput"/>
+                                        <TextBlock Text="Monster Effectiveness" Style="{StaticResource BodyText}" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,0,0,6">
+                                        <TextBlock DockPanel.Dock="Right" Text="%" Style="{StaticResource SmallText}" VerticalAlignment="Center" Margin="6,0,0,0" Width="12"/>
+                                        <TextBox x:Name="WsPackSize" DockPanel.Dock="Right" Width="80" Style="{StaticResource NumberBox}" MaxLength="3"
+                                                 TextChanged="WaystoneRegexBox_Changed" PreviewTextInput="WaystoneRegexDigits_PreviewTextInput"/>
+                                        <TextBlock Text="Pack Size" Style="{StaticResource BodyText}" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,0,0,6">
+                                        <TextBlock DockPanel.Dock="Right" Text="%" Style="{StaticResource SmallText}" VerticalAlignment="Center" Margin="6,0,0,0" Width="12"/>
+                                        <TextBox x:Name="WsDropChance" DockPanel.Dock="Right" Width="80" Style="{StaticResource NumberBox}" MaxLength="3"
+                                                 TextChanged="WaystoneRegexBox_Changed" PreviewTextInput="WaystoneRegexDigits_PreviewTextInput"/>
+                                        <TextBlock Text="Waystone Drop Chance" Style="{StaticResource BodyText}" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                    <TextBlock Text="TIER" Style="{StaticResource SmallText}" Margin="0,10,0,6"/>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="from" Style="{StaticResource BodyText}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <TextBox x:Name="WsTierFrom" Width="64" Style="{StaticResource NumberBox}" MaxLength="2"
+                                                 TextChanged="WaystoneRegexBox_Changed" PreviewTextInput="WaystoneRegexDigits_PreviewTextInput"/>
+                                        <TextBlock Text="to" Style="{StaticResource BodyText}" VerticalAlignment="Center" Margin="12,0,8,0"/>
+                                        <TextBox x:Name="WsTierTo" Width="64" Style="{StaticResource NumberBox}" MaxLength="2"
+                                                 TextChanged="WaystoneRegexBox_Changed" PreviewTextInput="WaystoneRegexDigits_PreviewTextInput"/>
+                                    </StackPanel>
+                                    <TextBlock Text="RARITY" Style="{StaticResource SmallText}" Margin="0,12,0,6"/>
+                                    <Border Style="{StaticResource Segmented}" HorizontalAlignment="Left">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton x:Name="WsRarityAny" GroupName="WsRarity" Content="Any" IsChecked="True" Style="{StaticResource PillTabSmall}" Checked="WaystoneRegexPick_Checked"/>
+                                            <RadioButton x:Name="WsRarityNormal" GroupName="WsRarity" Content="Normal" Style="{StaticResource PillTabSmall}" Checked="WaystoneRegexPick_Checked"/>
+                                            <RadioButton x:Name="WsRarityMagic" GroupName="WsRarity" Content="Magic" Style="{StaticResource PillTabSmall}" Checked="WaystoneRegexPick_Checked"/>
+                                            <RadioButton x:Name="WsRarityRare" GroupName="WsRarity" Content="Rare" Style="{StaticResource PillTabSmall}" Checked="WaystoneRegexPick_Checked"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <TextBlock Text="CORRUPTED" Style="{StaticResource SmallText}" Margin="0,12,0,6"/>
+                                    <Border Style="{StaticResource Segmented}" HorizontalAlignment="Left">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton x:Name="WsCorruptEither" GroupName="WsCorrupt" Content="Either" IsChecked="True" Style="{StaticResource PillTabSmall}" Checked="WaystoneRegexPick_Checked"/>
+                                            <RadioButton x:Name="WsCorruptYes" GroupName="WsCorrupt" Content="Corrupted" Style="{StaticResource PillTabSmall}" Checked="WaystoneRegexPick_Checked"/>
+                                            <RadioButton x:Name="WsCorruptNo" GroupName="WsCorrupt" Content="Not corrupted" Style="{StaticResource PillTabSmall}" Checked="WaystoneRegexPick_Checked"/>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </DockPanel>
+                    </Border>
+                </Grid>
+
+                <!-- ===== Skills (14d, the middle list a grid of rectangles - TM17): columns 260 (the kinds and the second menu) / the grid / the detail
+                     (560, shown on a card's click) ===== -->
+                <Grid x:Name="SkillsPane" Visibility="Collapsed" SizeChanged="SkillsPane_SizeChanged">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition x:Name="SkillsLeftColumn" Width="260"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Border Style="{StaticResource Section}" Margin="0,0,16,0">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Top" Text="KIND" Style="{StaticResource SectionLabel}"/>
+                            <ListBox x:Name="GemKindList" DockPanel.Dock="Top" ItemContainerStyle="{StaticResource Row}" SelectionChanged="GemKindList_SelectionChanged">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel>
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding CountText}" Style="{StaticResource SmallText}" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{Binding Name}" FontSize="{StaticResource LabelMd}"/>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            <!-- the second menu (TM17, Dillon 12-06 16:48: "on the left, there needs to be a second menu here that says, like, under skill gems, for
+                                 example, it shows something like the weapon type" / "support gems ... what level of support gem can make them, and that's how they
+                                 should be grouped") -->
+                            <DockPanel x:Name="GemGroupPanel" Margin="0,14,0,0" Visibility="Collapsed">
+                                <TextBlock x:Name="GemGroupTitle" DockPanel.Dock="Top" Style="{StaticResource SectionLabel}"/>
+                                <TextBlock x:Name="GemGroupNote" DockPanel.Dock="Bottom" FontSize="{StaticResource LabelSm}" Foreground="{StaticResource OnSurfaceFaint}"
+                                           TextWrapping="Wrap" Margin="0,8,0,0"/>
+                                <ListBox x:Name="GemGroupList" Style="{StaticResource LongList}" ItemContainerStyle="{StaticResource Row}" SelectionChanged="GemGroupList_SelectionChanged">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <DockPanel>
+                                                <TextBlock DockPanel.Dock="Right" Text="{Binding CountText}" Style="{StaticResource SmallText}" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                                <TextBlock Text="{Binding Short}" FontSize="{StaticResource LabelMd}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+                                            </DockPanel>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </DockPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border Grid.Column="1" Style="{StaticResource Section}">
+                        <DockPanel>
+                            <DockPanel DockPanel.Dock="Top">
+                                <TextBlock x:Name="GemCount" DockPanel.Dock="Right" Style="{StaticResource SmallText}" VerticalAlignment="Center"/>
+                                <!-- T117 (Dillon 12-10 18:43 UTC: "Maybe we could add buttons at the top as like sort by gem cutting level and then sort by name") -->
+                                <Border DockPanel.Dock="Right" Style="{StaticResource Segmented}" Margin="0,0,12,6">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton x:Name="GemSortLevel" GroupName="GemSort" Content="Cutting level" IsChecked="True" Style="{StaticResource PillTabSmall}"
+                                                     Checked="GemSort_Checked" ToolTip="A header per uncut gem level, level 1 up; gems not cut from a gem last"/>
+                                        <RadioButton x:Name="GemSortName" GroupName="GemSort" Content="Name" Style="{StaticResource PillTabSmall}"
+                                                     Checked="GemSort_Checked" ToolTip="One A to Z list"/>
+                                    </StackPanel>
+                                </Border>
+                                <TextBlock x:Name="GemTitle" Style="{StaticResource SectionLabel}" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <Grid>
+                                <ItemsControl x:Name="GemGrid" Style="{StaticResource CardGrid}" SizeChanged="Grid_SizeChanged" Focusable="True"
+                                              PreviewKeyDown="Grid_KeyDown" FocusVisualStyle="{x:Null}"/>
+                                <TextBlock x:Name="GemEmpty" Text="No gem matches." Style="{StaticResource MutedText}" Visibility="Collapsed"
+                                           HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,24,0,0"/>
+                            </Grid>
+                        </DockPanel>
+                    </Border>
+                    <Border x:Name="GemDetailPanel" Grid.Column="2" Style="{StaticResource Section}" Width="560" Margin="16,0,0,0" Visibility="Collapsed">
+                        <DockPanel x:Name="GemDetail">
+                            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                                <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="28" Height="28" Content="&#xE711;" VerticalAlignment="Top"
+                                        Margin="8,0,0,0" Click="GemDetailClose_Click" ToolTip="Close the detail"/>
+                                <Border DockPanel.Dock="Left" Width="64" Height="64" Style="{StaticResource GemSquare}" Margin="0,0,14,0">
+                                    <Grid>
+                                        <TextBlock Text="{Binding Initial}" FontSize="{StaticResource HeadlineMd}" FontWeight="SemiBold" Foreground="{StaticResource OnSurfaceMuted}"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                   Visibility="{Binding Source, ElementName=GemDetailIcon, Converter={x:Static local:Converters.NullVisible}}"/>
+                                        <Image x:Name="GemDetailIcon" Stretch="Uniform" Margin="2" RenderOptions.BitmapScalingMode="HighQuality"
+                                               Loaded="GemArt_Loaded" IsVisibleChanged="GemArt_Changed" DataContextChanged="GemArt_Changed"/>
+                                    </Grid>
+                                </Border>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Name}" Style="{StaticResource Headline}" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{Binding Sub}" Style="{StaticResource SmallText}" Margin="0,2,0,0"/>
+                                    <ItemsControl ItemsSource="{Binding TagChips}" ItemsPanel="{StaticResource WrapItems}" ItemTemplate="{StaticResource ColourChip}" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </DockPanel>
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <StackPanel Margin="0,0,4,0">
+                                    <Border Style="{StaticResource Bubble}" Padding="12,10">
+                                        <TextBlock Text="{Binding Description}" FontSize="{StaticResource LabelMd}" Foreground="{StaticResource OnSurfaceMuted}" TextWrapping="Wrap" LineHeight="18"/>
+                                    </Border>
+                                    <Border Style="{StaticResource Bubble}" Padding="12,8">
+                                        <Border.Visibility>
+                                            <Binding Path="HasFlavour" Converter="{x:Static local:Converters.TrueVisible}"/>
+                                        </Border.Visibility>
+                                        <TextBlock Text="{Binding Flavour}" FontSize="{StaticResource LabelMd}" FontStyle="Italic" Foreground="{StaticResource BaseGold}" TextWrapping="Wrap"/>
+                                    </Border>
+                                    <!-- where it comes from (TM17, Dillon 12-06 16:48: "we need to say where their source is from"): skills.json's Sources, one line each -->
+                                    <TextBlock Text="SOURCE" Style="{StaticResource SmallText}" Margin="0,8,0,5"/>
+                                    <Border Style="{StaticResource Bubble}" Padding="12,8">
+                                        <ItemsControl ItemsSource="{Binding SourceLines}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding}" FontSize="{StaticResource LabelMd}" TextWrapping="Wrap" Margin="0,1"/>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </Border>
+                                    <TextBlock Text="REQUIREMENTS AND FACTS" Style="{StaticResource SmallText}" Margin="0,8,0,5"
+                                               Visibility="{Binding HasFacts, Converter={x:Static local:Converters.TrueVisible}}"/>
+                                    <ItemsControl ItemsSource="{Binding Facts}" ItemTemplate="{StaticResource FactTemplate}" Margin="0,0,-8,0">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <UniformGrid Columns="2"/>
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                    </ItemsControl>
+                                    <!-- the tooltip per level (TM17, Dillon 12-06 16:48: "show like the detail of the skills, like their damage and like what their tooltip
+                                         says"): skills.json's Levels - the pills pick the level (level 1 first, the top level last) -->
+                                    <StackPanel Visibility="{Binding HasLevelViews, Converter={x:Static local:Converters.TrueVisible}}">
+                                        <TextBlock Text="AT LEVEL" Style="{StaticResource SmallText}" Margin="0,8,0,5"/>
+                                        <ListBox x:Name="GemLevelPills" ItemsSource="{Binding LevelViews}" Background="Transparent" BorderThickness="0" Padding="0"
+                                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                            <ListBox.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <WrapPanel/>
+                                                </ItemsPanelTemplate>
+                                            </ListBox.ItemsPanel>
+                                            <ListBox.ItemContainerStyle>
+                                                <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                                    <Setter Property="Padding" Value="8,3"/>
+                                                    <Setter Property="Margin" Value="0,0,4,4"/>
+                                                    <Setter Property="MinWidth" Value="32"/>
+                                                    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+                                                </Style>
+                                            </ListBox.ItemContainerStyle>
+                                            <ListBox.ItemTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding Pill}" FontSize="{StaticResource LabelSm}"/>
+                                                </DataTemplate>
+                                            </ListBox.ItemTemplate>
+                                        </ListBox>
+                                        <Border Style="{StaticResource Bubble}" Padding="12,10" Margin="0,4,0,5" DataContext="{Binding SelectedItem, ElementName=GemLevelPills}">
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Title}" FontSize="{StaticResource LabelMd}" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                                <ItemsControl ItemsSource="{Binding Props}">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <TextBlock Text="{Binding Converter={x:Static local:Converters.Grouped}}" FontSize="{StaticResource LabelMd}" Foreground="{StaticResource OnSurfaceMuted}" TextWrapping="Wrap"/>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                                <ItemsControl ItemsSource="{Binding Lines}" Margin="0,6,0,0">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <TextBlock Text="{Binding Converter={x:Static local:Converters.Grouped}}" FontSize="{StaticResource LabelMd}" Foreground="{StaticResource Mod}" TextWrapping="Wrap"/>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                                <ItemsControl ItemsSource="{Binding Sets}">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <StackPanel Margin="0,10,0,0">
+                                                                <TextBlock Text="{Binding Label}" FontSize="{StaticResource LabelMd}" FontWeight="SemiBold"
+                                                                           Visibility="{Binding HasLabel, Converter={x:Static local:Converters.TrueVisible}}"/>
+                                                                <ItemsControl ItemsSource="{Binding Props}">
+                                                                    <ItemsControl.ItemTemplate>
+                                                                        <DataTemplate>
+                                                                            <TextBlock Text="{Binding Converter={x:Static local:Converters.Grouped}}" FontSize="{StaticResource LabelMd}" Foreground="{StaticResource OnSurfaceMuted}" TextWrapping="Wrap"/>
+                                                                        </DataTemplate>
+                                                                    </ItemsControl.ItemTemplate>
+                                                                </ItemsControl>
+                                                                <ItemsControl ItemsSource="{Binding Lines}">
+                                                                    <ItemsControl.ItemTemplate>
+                                                                        <DataTemplate>
+                                                                            <TextBlock Text="{Binding Converter={x:Static local:Converters.Grouped}}" FontSize="{StaticResource LabelMd}" Foreground="{StaticResource Mod}" TextWrapping="Wrap"/>
+                                                                        </DataTemplate>
+                                                                    </ItemsControl.ItemTemplate>
+                                                                </ItemsControl>
+                                                            </StackPanel>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+                                    <!-- an older data set without the tooltip per level: the levels' requirement and cost, as before -->
+                                    <StackPanel Visibility="{Binding HasLevelViews, Converter={x:Static local:Converters.FalseVisible}}">
+                                        <TextBlock Text="BY LEVEL" Style="{StaticResource SmallText}" Margin="0,8,0,5"/>
+                                        <ItemsControl ItemsSource="{Binding Levels}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Style="{StaticResource Bubble}" Padding="12,4">
+                                                        <Grid>
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*"/>
+                                                                <ColumnDefinition Width="2*"/>
+                                                                <ColumnDefinition Width="2*"/>
+                                                            </Grid.ColumnDefinitions>
+                                                            <TextBlock Text="{Binding Level}" FontSize="{StaticResource LabelMd}"/>
+                                                            <TextBlock Grid.Column="1" Text="{Binding Requires}" FontSize="{StaticResource LabelMd}" Foreground="{StaticResource OnSurfaceMuted}"/>
+                                                            <TextBlock Grid.Column="2" Text="{Binding Cost}" FontSize="{StaticResource LabelMd}" Foreground="{StaticResource OnSurfaceMuted}"/>
+                                                        </Grid>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </DockPanel>
+                    </Border>
+                </Grid>
+
+                <!-- ===== Castle war (Dillon 12-20 00:59 UTC: "let's just start on the overlay in the map page. You can throw the map page in the compendium";
+                     00:59: "I also want to see the relative strength of what I'm pathing towards, so that I know what I'm doing."): GGG's castles drawn the
+                     way his Atlas shows them (x to the right, y up - his T157 checks, picture A), each in its faction's colour, sized by its commanders,
+                     with their links; the picked castle's card, the way there and the nearest castles of the other factions on the right
+                     (CompendiumView.Castles.cs). The switch at the top turns the arrows over the Atlas on (Overlay/MainWindow.CastleOverlay.cs). ===== -->
+                <Grid x:Name="CastlePane" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="380"/>
+                    </Grid.ColumnDefinitions>
+                    <Border Style="{StaticResource Section}">
+                        <DockPanel>
+                            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                                <Button x:Name="CastleOverlayButton" DockPanel.Dock="Right" Content="Arrows over the Atlas: off" Style="{StaticResource CompactButton}"
+                                        Click="CastleOverlay_Click" Margin="8,0,0,0" VerticalAlignment="Center"
+                                        ToolTip="Marks on the castles and arrows to the ones off screen, drawn over the game's Atlas. You mark your castle once on the game's screen."/>
+                                <Button x:Name="CastleRefreshButton" DockPanel.Dock="Right" Content="Read again" Style="{StaticResource CompactButton}" Click="CastleRefresh_Click"
+                                        Margin="8,0,0,0" VerticalAlignment="Center" ToolTip="Read GGG's list of castles again (GGG refreshes it about every 3 minutes)"/>
+                                <Button DockPanel.Dock="Right" Content="Your castle" Style="{StaticResource CompactButton}" Click="CastleCentre_Click" Margin="8,0,0,0"
+                                        VerticalAlignment="Center" ToolTip="Put your castle in the middle"/>
+                                <Button DockPanel.Dock="Right" Content="Whole map" Style="{StaticResource CompactButton}" Click="CastleFit_Click" VerticalAlignment="Center"
+                                        ToolTip="Show every castle"/>
+                                <StackPanel x:Name="CastleLegend" Orientation="Horizontal" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <TextBlock x:Name="CastleFoot" DockPanel.Dock="Bottom" Style="{StaticResource SmallText}" TextWrapping="Wrap" Margin="2,8,0,0"/>
+                            <Border CornerRadius="12" Background="#F00A0B0F" BorderBrush="{StaticResource Outline}" BorderThickness="1" ClipToBounds="True">
+                                <Grid>
+                                    <Canvas x:Name="CastleCanvas" ClipToBounds="True" Background="Transparent" Cursor="SizeAll"
+                                            MouseLeftButtonDown="CastleCanvas_Down" MouseMove="CastleCanvas_Move" MouseLeftButtonUp="CastleCanvas_Up"
+                                            MouseWheel="CastleCanvas_Wheel" SizeChanged="CastleCanvas_SizeChanged"/>
+                                    <TextBlock x:Name="CastleNote" Style="{StaticResource MutedText}" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="560"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                                </Grid>
+                            </Border>
+                        </DockPanel>
+                    </Border>
+                    <Border Grid.Column="1" Style="{StaticResource Section}" Margin="12,0,0,0">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel x:Name="CastleSide"/>
+                        </ScrollViewer>
+                    </Border>
+                </Grid>
+
+                <!-- ===== Skill tree (T94): GGG's passive tree, drawn by the page in SkillTreeweb on a browser of its own, the pane's whole width ===== -->
+                <Grid x:Name="TreePane" Visibility="Collapsed">
+                    <Border x:Name="TreeHost" CornerRadius="12" ClipToBounds="True"/>
+                    <TextBlock x:Name="TreeNote" Style="{StaticResource MutedText}" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="620"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" Text="Starting the skill tree..."/>
+                </Grid>
+
+                <!-- ===== FilterBlade (T95): filterblade.xyz in a browser sharing the Item search's profile, the pane's whole width ===== -->
+                <DockPanel x:Name="FilterBladePane" Visibility="Collapsed">
+                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,8">
+                        <Button x:Name="FilterBladeBack" Content="&#xE72B;" FontFamily="{StaticResource IconFont}" ToolTip="Back" Click="FilterBladeBack_Click" Padding="10,5" Margin="0,0,6,0" IsEnabled="False"/>
+                        <Button x:Name="FilterBladeForward" Content="&#xE72A;" FontFamily="{StaticResource IconFont}" ToolTip="Forward" Click="FilterBladeForward_Click" Padding="10,5" Margin="0,0,6,0" IsEnabled="False"/>
+                        <Button x:Name="FilterBladeReload" Content="&#xE72C;" FontFamily="{StaticResource IconFont}" ToolTip="Reload" Click="FilterBladeReload_Click" Padding="10,5" Margin="0,0,6,0"/>
+                        <Button x:Name="FilterBladeOpen" Content="Open in your browser" ToolTip="The page open here, in your own browser" Click="FilterBladeOpen_Click" Padding="10,5"/>
+                    </StackPanel>
+                    <Grid>
+                        <Border x:Name="FilterBladeHost" CornerRadius="12" ClipToBounds="True"/>
+                        <TextBlock x:Name="FilterBladeNote" Style="{StaticResource MutedText}" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="620"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" Text="Opening FilterBlade..."/>
+                    </Grid>
+                </DockPanel>
+            </Grid>
+        </DockPanel>
+    </Border>
+</UserControl>

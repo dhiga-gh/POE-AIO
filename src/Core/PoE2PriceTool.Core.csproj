@@ -1,0 +1,30 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>PoE2PriceTool</RootNamespace>
+  </PropertyGroup>
+
+  <!-- The game's own files (Dillon 12-06 07:43: "I'd prefer if we can to pull it from the game files on launch"): LibGGPK3 (AGPL-3.0, external/README.md)
+       reads Bundles2, oo2core.dll decompresses it; the community's schema (MIT, external/dat-schema) says how each table is laid out. All copied
+       beside the app, so the packaged folder he gives his friend has them. -->
+  <ItemGroup>
+    <Reference Include="LibBundle3"><HintPath>..\..\external\LibGGPK3-release-v2.7.5\win-x64\win-x64\LibBundle3.dll</HintPath></Reference>
+    <Reference Include="SystemExtensions"><HintPath>..\..\external\LibGGPK3-release-v2.7.5\win-x64\win-x64\SystemExtensions.dll</HintPath></Reference>
+    <None Include="..\..\external\LibGGPK3-release-v2.7.5\win-x64\win-x64\oo2core.dll" CopyToOutputDirectory="PreserveNewest" Link="oo2core.dll" />
+    <None Include="..\..\external\dat-schema\schema.min.json" CopyToOutputDirectory="PreserveNewest" Link="dat-schema\schema.min.json" />
+  </ItemGroup>
+
+  <!-- The loot filter page's list of bases (Dillon 12-17 03:03: "Especially if FilterBlade has its own GitHub. Let's go ahead and scrape it and make our
+       own."): NeverSink's public BaseTypes.csv (MIT, its licence beside it), and the licences, which go out with the app. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Filters\neversink\BaseTypes.csv" />
+    <!-- FilterBlade's own nine drop sounds (his 12-17 06:53: "Can we take those so that we have them?"; NeverSink's public files, MIT), and the list of all it offers. -->
+    <EmbeddedResource Include="Filters\neversink\sounds.txt" />
+    <None Include="Filters\neversink\sounds\*.mp3" CopyToOutputDirectory="PreserveNewest" Link="sounds\filter\%(Filename)%(Extension)" />
+    <None Include="Filters\neversink\LICENSE-*" CopyToOutputDirectory="PreserveNewest" Link="licenses\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

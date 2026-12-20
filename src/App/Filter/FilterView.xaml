@@ -1,0 +1,690 @@
+<!-- THE LOOT FILTER PAGE (T134, Dillon 12-17 03:03 UTC: "I'd love us to build our own into the system"). The approved drawings: design/mockups/62_filter_1 (the
+     shelves) and 62_filter_3 (click to add); the gear table follows his 03:42 words instead of 62_filter_2 ("I think I'm already a bit overwhelmed looking at it").
+     What he sets, what that makes of the file and what goes in the game: PoE2PriceTool.Filters.FilterEditor. The code: FilterView.xaml.cs and its parts (.Shelves,
+     .Gear, .Look, .Picker). -->
+<UserControl x:Class="PoE2PriceTool.App.Filter.FilterView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:theme="clr-namespace:PoE2PriceTool.App.Theme"
+             xmlns:local="clr-namespace:PoE2PriceTool.App.Filter">
+    <UserControl.Resources>
+        <SolidColorBrush x:Key="PickedRim" Color="{StaticResource AccentIndigoColor}" Opacity="0.7"/>
+        <SolidColorBrush x:Key="OverFill" Color="{StaticResource AccentIndigoColor}" Opacity="0.14"/>
+
+        <!-- a row of the kinds on the left; the picked one wears the aurora -->
+        <Style x:Key="KindItem" TargetType="ListBoxItem">
+            <Setter Property="Foreground" Value="#C5C7D3"/>
+            <Setter Property="FontSize" Value="13.5"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Bd" Height="27" Padding="12,0" CornerRadius="11" Background="Transparent" BorderThickness="1" BorderBrush="Transparent" theme:Motion.Ease="Select">
+                            <ContentPresenter VerticalAlignment="Center">
+                                <ContentPresenter.Resources><Style TargetType="TextBlock"/></ContentPresenter.Resources>
+                            </ContentPresenter>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="{StaticResource Glass}"/></Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource PickedFill}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource PickedRim}"/>
+                                <Setter Property="Foreground" Value="{StaticResource OnSurface}"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                            <DataTrigger Binding="{Binding IsHeader}" Value="True">
+                                <Setter Property="IsHitTestVisible" Value="False"/>
+                                <Setter Property="Focusable" Value="False"/>
+                                <Setter Property="Foreground" Value="{StaticResource OnSurfaceFaint}"/>
+                                <Setter Property="FontSize" Value="11.5"/>
+                                <Setter TargetName="Bd" Property="Height" Value="24"/>
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- one side of a switch, and a class of gear: picked white with dark text -->
+        <Style x:Key="SegmentPill" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{StaticResource OnSurfaceMuted}"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="13,0"/>
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bd" CornerRadius="{StaticResource RadiusFull}" Background="Transparent" Padding="{TemplateBinding Padding}" theme:Motion.Ease="Select">
+                            <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center">
+                                <ContentPresenter.Resources><Style TargetType="TextBlock"/></ContentPresenter.Resources>
+                            </ContentPresenter>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="#1CFFFFFF"/></Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource Primary}"/>
+                                <Setter Property="Foreground" Value="{StaticResource OnPrimary}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- a chip of the base pop-up (his T142 = A, the drawing 72_base_popup): outlined, lit indigo when picked; a RadioButton or a ToggleButton -->
+        <Style x:Key="ChipToggle" TargetType="ToggleButton">
+            <Setter Property="Foreground" Value="{StaticResource OnSurfaceMuted}"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="11,0"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="MinWidth" Value="36"/>
+            <Setter Property="Margin" Value="0,0,5,4"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="Bd" CornerRadius="8" Background="{StaticResource BubbleFill}" BorderBrush="{StaticResource OutlineStrong}" BorderThickness="1" Padding="{TemplateBinding Padding}" theme:Motion.Ease="Select">
+                            <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center">
+                                <ContentPresenter.Resources><Style TargetType="TextBlock"/></ContentPresenter.Resources>
+                            </ContentPresenter>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="#1CFFFFFF"/></Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#336F7CFF"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentIndigo}"/>
+                                <Setter Property="Foreground" Value="{StaticResource OnSurface}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.35"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- the one red square X of a pop-up -->
+        <Style x:Key="PopClose" TargetType="Button">
+            <Setter Property="Width" Value="30"/>
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="VerticalAlignment" Value="Top"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" CornerRadius="7" Background="#D9453D" theme:Motion.Ease="Hover">
+                            <TextBlock Text="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="#F2716B"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="SwitchPill" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource BubbleFill}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource Outline}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="{StaticResource RadiusFull}"/>
+            <Setter Property="Padding" Value="3"/>
+        </Style>
+
+        <!-- a box with no face of its own, inside a pill -->
+        <Style x:Key="BareBox" TargetType="TextBox">
+            <Setter Property="Foreground" Value="{StaticResource OnSurface}"/>
+            <Setter Property="CaretBrush" Value="{StaticResource OnSurface}"/>
+            <Setter Property="SelectionBrush" Value="{StaticResource AccentIndigo}"/>
+            <Setter Property="FontSize" Value="{StaticResource BodyMd}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox"><ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" Background="Transparent"/></ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="BarFill" TargetType="RepeatButton">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RepeatButton"><Grid Background="Transparent"><Border Height="6" CornerRadius="3" VerticalAlignment="Center" Background="{StaticResource ProgressFill}"/></Grid></ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="BarRest" TargetType="RepeatButton">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RepeatButton"><Grid Background="Transparent"/></ControlTemplate></Setter.Value></Setter>
+        </Style>
+        <Style x:Key="Bar" TargetType="Slider">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+            <Setter Property="IsMoveToPointEnabled" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Grid Height="22" Background="Transparent">
+                            <Border Height="6" CornerRadius="3" VerticalAlignment="Center" Background="#B30B0C10"/>
+                            <Track x:Name="PART_Track">
+                                <Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource BarFill}" Command="Slider.DecreaseLarge"/></Track.DecreaseRepeatButton>
+                                <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource BarRest}" Command="Slider.IncreaseLarge"/></Track.IncreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Width="16" Height="16"><Thumb.Template><ControlTemplate TargetType="Thumb"><Ellipse Fill="White"/></ControlTemplate></Thumb.Template></Thumb>
+                                </Track.Thumb>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- a wand, sceptre or staff on a shelf: its name, the skill it grants, and which of its white, magic and rare ones show -->
+        <DataTemplate DataType="{x:Type local:BaseTile}">
+            <Border x:Name="Tile" Width="190" Height="50" Margin="0,0,6,6" CornerRadius="11" Padding="8,0,11,0" Background="{StaticResource BubbleFill}" BorderBrush="{StaticResource Outline}" BorderThickness="1" Cursor="Hand"
+                    ToolTip="{Binding Tip}" MouseLeftButtonDown="Tile_Down" MouseRightButtonUp="Tile_Right" Opacity="{Binding Fade}" theme:Motion.Ease="Hover">
+                <Grid>
+                    <DockPanel>
+                        <Image DockPanel.Dock="Left" Width="30" Height="42" RenderOptions.BitmapScalingMode="HighQuality" Loaded="Art_Loaded" IsVisibleChanged="Art_Changed" DataContextChanged="Art_Changed"/>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="7,0,0,0" Visibility="{Binding DotsShown}">
+                            <Ellipse Width="7" Height="7" Fill="{StaticResource RarityNormal}" Opacity="{Binding White}"/>
+                            <Ellipse Width="7" Height="7" Fill="{StaticResource RarityMagic}" Opacity="{Binding Magic}" Margin="3,0,0,0"/>
+                            <Ellipse Width="7" Height="7" Fill="{StaticResource RarityRare}" Opacity="{Binding Rare}" Margin="3,0,0,0"/>
+                        </StackPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding Limit}" Style="{StaticResource SmallText}" FontSize="11.5" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                        <StackPanel VerticalAlignment="Center" Margin="8,0,0,1">
+                            <TextBlock Text="{Binding Name}" Style="{StaticResource LabelText}" FontSize="12.5" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{Binding Line}" Style="{StaticResource SmallText}" FontSize="11" FontWeight="Normal" Foreground="{StaticResource OnSurfaceFaint}" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                    </DockPanel>
+                    <Ellipse x:Name="Mine" Width="6" Height="6" Fill="{StaticResource AccentIndigo}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,-4,0" Visibility="Collapsed"/>
+                    <!-- the red dot: hidden in maps and worth over 5 chaos (Dillon 12-17 21:58 UTC: "a little red dot if you're hiding something that has over like 5 chaos in value") -->
+                    <Ellipse x:Name="Dot" Width="7" Height="7" Fill="{StaticResource VerdictWorse}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-4,6,0,0" Visibility="Collapsed"/>
+                </Grid>
+            </Border>
+            <DataTemplate.Triggers>
+                <Trigger SourceName="Tile" Property="IsMouseOver" Value="True"><Setter TargetName="Tile" Property="BorderBrush" Value="{StaticResource OutlineStrong}"/><Setter TargetName="Tile" Property="Opacity" Value="1"/></Trigger>
+                <DataTrigger Binding="{Binding Mine}" Value="True"><Setter TargetName="Mine" Property="Visibility" Value="Visible"/></DataTrigger>
+                <DataTrigger Binding="{Binding Dot}" Value="True"><Setter TargetName="Dot" Property="Visibility" Value="Visible"/></DataTrigger>
+                <DataTrigger Binding="{Binding Picked}" Value="True">
+                    <Setter TargetName="Tile" Property="Background" Value="{StaticResource PickedFill}"/>
+                    <Setter TargetName="Tile" Property="BorderBrush" Value="{StaticResource PickedRim}"/>
+                    <Setter TargetName="Tile" Property="Opacity" Value="1"/>
+                </DataTrigger>
+                <!-- CLAUDE-CHOICE(priced-tile-wider): a tile with base prices grows to fit them, up to 300 wide | IMPLIES: a shelf of priced wands holds fewer tiles a row -->
+                <DataTrigger Binding="{Binding Priced}" Value="True"><Setter TargetName="Tile" Property="Width" Value="Auto"/><Setter TargetName="Tile" Property="MinWidth" Value="190"/><Setter TargetName="Tile" Property="MaxWidth" Value="300"/></DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- an item on a shelf: its picture and its price -->
+        <DataTemplate DataType="{x:Type local:LootTile}">
+            <Border x:Name="Tile" Width="50" Height="50" Margin="0,0,5,5" CornerRadius="9" Background="{StaticResource BubbleFill}" BorderBrush="{StaticResource Outline}" BorderThickness="1" Cursor="Hand"
+                    ToolTip="{Binding Tip}" MouseLeftButtonDown="Tile_Down" MouseRightButtonUp="Tile_Right" Opacity="{Binding Fade}" theme:Motion.Ease="Hover">
+                <Grid>
+                    <Image x:Name="Pic" Width="33" Height="33" VerticalAlignment="Top" Margin="0,1,0,0" RenderOptions.BitmapScalingMode="HighQuality" Loaded="Art_Loaded" IsVisibleChanged="Art_Changed" DataContextChanged="Art_Changed"/>
+                    <TextBlock Text="{Binding Price}" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource OnSurfaceMuted}" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,1"/>
+                    <Ellipse x:Name="Mine" Width="6" Height="6" Fill="{StaticResource AccentIndigo}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,4,0" Visibility="Collapsed"/>
+                    <!-- the red dot: hidden in maps and worth over 5 chaos (Dillon 12-17 21:58 UTC: "a little red dot if you're hiding something that has over like 5 chaos in value") -->
+                    <Ellipse x:Name="Dot" Width="7" Height="7" Fill="{StaticResource VerdictWorse}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="4,4,0,0" Visibility="Collapsed"/>
+                </Grid>
+            </Border>
+            <DataTemplate.Triggers>
+                <Trigger SourceName="Tile" Property="IsMouseOver" Value="True"><Setter TargetName="Tile" Property="BorderBrush" Value="{StaticResource OutlineStrong}"/><Setter TargetName="Tile" Property="Opacity" Value="1"/></Trigger>
+                <DataTrigger Binding="{Binding Price}" Value=""><Setter TargetName="Pic" Property="VerticalAlignment" Value="Center"/><Setter TargetName="Pic" Property="Width" Value="38"/><Setter TargetName="Pic" Property="Height" Value="38"/></DataTrigger>
+                <DataTrigger Binding="{Binding Mine}" Value="True"><Setter TargetName="Mine" Property="Visibility" Value="Visible"/></DataTrigger>
+                <DataTrigger Binding="{Binding Dot}" Value="True"><Setter TargetName="Dot" Property="Visibility" Value="Visible"/></DataTrigger>
+                <DataTrigger Binding="{Binding Picked}" Value="True">
+                    <Setter TargetName="Tile" Property="Background" Value="{StaticResource PickedFill}"/>
+                    <Setter TargetName="Tile" Property="BorderBrush" Value="{StaticResource PickedRim}"/>
+                    <Setter TargetName="Tile" Property="Opacity" Value="1"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- the eye on a bracket: hides everything in it, or shows it again -->
+        <Style x:Key="Eye" TargetType="Button">
+            <Setter Property="Width" Value="30"/>
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="{StaticResource OnSurfaceMuted}"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="Transparent" CornerRadius="9" theme:Motion.Ease="Hover">
+                            <TextBlock Text="{TemplateBinding Content}" FontFamily="{StaticResource IconFont}" FontSize="15" Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="{StaticResource Glass}"/><Setter Property="Foreground" Value="{StaticResource OnSurface}"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers><DataTrigger Binding="{Binding Off}" Value="True"><Setter Property="Foreground" Value="{StaticResource OnSurface}"/></DataTrigger></Style.Triggers>
+        </Style>
+
+        <!-- a shelf (bracket): its name, its look - clicked to change it - and its items -->
+        <DataTemplate x:Key="Shelf">
+            <Border x:Name="Bd" CornerRadius="{StaticResource RadiusMd}" Background="{StaticResource BubbleFill}" BorderBrush="{StaticResource BubbleRing}" BorderThickness="1" Margin="0,0,0,7" Padding="14,10,9,5" theme:Motion.Ease="Hover">
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="178"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <StackPanel VerticalAlignment="Top" Margin="0,1,12,5">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource Eye}" Content="{Binding EyeIcon}" ToolTip="{Binding EyeTip}" Visibility="{Binding EyeShown}" Click="Eye_Click" Margin="0,-2,0,-2"/>
+                            <StackPanel Orientation="Horizontal" Opacity="{Binding Dim}">
+                                <TextBlock Text="{Binding Name}" Style="{StaticResource TitleSmText}"/>
+                                <TextBlock Text="{Binding Count}" Style="{StaticResource SmallText}" VerticalAlignment="Center" Margin="8,2,0,0"/>
+                            </StackPanel>
+                        </DockPanel>
+                        <Button x:Name="LookButton" Click="ShelfLook_Click" Margin="0,5,0,0" HorizontalAlignment="Left" ToolTip="Change how this bracket looks and sounds" Cursor="Hand" Focusable="True">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <StackPanel Background="Transparent">
+                                        <local:DropLabel Look="{Binding Look}" Words="{Binding Sample}" Rarity="{Binding Rarity}" MaxWidth="160" Opacity="{Binding Dim}"/>
+                                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                            <TextBlock x:Name="W" Text="{Binding Words}" Style="{StaticResource SmallText}" Foreground="{StaticResource OnSurfaceFaint}" MaxWidth="148" TextTrimming="CharacterEllipsis" ToolTip="{Binding Words}"/>
+                                            <TextBlock x:Name="Pen" Text="&#xE70F;" FontFamily="{StaticResource IconFont}" FontSize="10" Foreground="{StaticResource OnSurfaceFaint}" VerticalAlignment="Center" Margin="6,1,0,0"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="W" Property="Foreground" Value="{StaticResource OnSurface}"/><Setter TargetName="Pen" Property="Foreground" Value="{StaticResource OnSurface}"/>
+                                        </Trigger>
+                                        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Pen" Property="Visibility" Value="Collapsed"/></Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+                        <Button x:Name="PlaceNew" Style="{StaticResource CompactButton}" Content="{Binding Offer}" Click="PlaceNew_Click" HorizontalAlignment="Left" Margin="0,6,0,0" Visibility="Collapsed"/>
+                    </StackPanel>
+                    <ItemsControl Grid.Column="1" ItemsSource="{Binding Tiles}" MinHeight="55" Background="Transparent">
+                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                        <ItemsControl.Template>
+                            <ControlTemplate TargetType="ItemsControl">
+                                <DockPanel LastChildFill="True">
+                                    <Button DockPanel.Dock="Right" VerticalAlignment="Top" Style="{StaticResource DashedButton}" Width="50" Height="50" Margin="4,0,0,5" Padding="0" Content="+" FontSize="19" Click="ShelfAdd_Click"
+                                            ToolTip="Add items to this bracket" Visibility="{Binding AddShown}"/>
+                                    <ItemsPresenter/>
+                                </DockPanel>
+                            </ControlTemplate>
+                        </ItemsControl.Template>
+                    </ItemsControl>
+                </Grid>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Over}" Value="True">
+                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource OverFill}"/><Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource PickedRim}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding LookFixed}" Value="True"><Setter TargetName="LookButton" Property="IsEnabled" Value="False"/></DataTrigger>
+                <DataTrigger Binding="{Binding HasOffer}" Value="True"><Setter TargetName="PlaceNew" Property="Visibility" Value="Visible"/></DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- a base of gear: one calm line, its four bars -->
+        <DataTemplate x:Key="GearRow">
+            <Border x:Name="Bd" CornerRadius="11" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" Padding="8,0" MinHeight="46" MouseLeftButtonDown="GearRow_Down" MouseRightButtonUp="GearRow_Right" theme:Motion.Ease="Hover">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="44"/><ColumnDefinition Width="*" MinWidth="130"/><ColumnDefinition Width="74"/>
+                        <ColumnDefinition Width="{Binding Wide.Bar}"/><ColumnDefinition Width="{Binding Wide.Bar}"/><ColumnDefinition Width="{Binding Wide.Bar}"/><ColumnDefinition Width="{Binding Wide.Unique}"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions><RowDefinition Height="46"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <!-- its parts (FilterPart, his T142 = A): one line under the row; a click opens the base's pop-up -->
+                    <TextBlock x:Name="PartsLine" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="6" Text="{Binding PartsLine}" Style="{StaticResource SmallText}" FontWeight="Normal" Foreground="{StaticResource AccentViolet}"
+                               Margin="0,-6,0,7" TextTrimming="CharacterEllipsis" Cursor="Hand" Visibility="Collapsed" MouseLeftButtonUp="PartsLine_Click" ToolTip="Parts split out of this base: click to see or change them"/>
+                    <!-- the base's minimum item level, white, magic and rare at once (Dillon 12-18 05:06 UTC: "add a column to the table that just says minimum eye level") -->
+                    <TextBox x:Name="FloorBox" Grid.Column="2" Style="{StaticResource NumberBox}" Width="52" MaxLength="5" HorizontalAlignment="Center" VerticalAlignment="Center" Text="{Binding Floor, Mode=OneWay}" ToolTip="{Binding FloorTip}"
+                             KeyDown="Floor_Key" LostKeyboardFocus="Floor_Lost"/>
+                    <Image Width="36" Height="36" HorizontalAlignment="Left" RenderOptions.BitmapScalingMode="HighQuality" Loaded="Art_Loaded" IsVisibleChanged="Art_Changed" DataContextChanged="Art_Changed"/>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding Name}" Style="{StaticResource LabelText}" TextTrimming="CharacterEllipsis"/>
+                            <Ellipse x:Name="Dot" Width="7" Height="7" Fill="{StaticResource VerdictWorse}" Margin="7,1,0,0" VerticalAlignment="Center" Visibility="Collapsed" ToolTip="{Binding PriceTip}"/>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource SmallText}" Foreground="{StaticResource OnSurfaceFaint}" FontWeight="Normal" TextTrimming="CharacterEllipsis" ToolTip="{Binding PriceTip}">
+                            <Run Text="{Binding Level, Mode=OneWay}"/><Run x:Name="PriceRun" Text="{Binding Price, Mode=OneWay}" Foreground="{StaticResource OnSurfaceMuted}" FontWeight="SemiBold"/>
+                        </TextBlock>
+                    </StackPanel>
+                    <local:GearBar Grid.Column="3" Margin="9,0" Cell="{Binding White}" MouseLeftButtonDown="Bar_Down" MouseRightButtonUp="Bar_Right"/>
+                    <local:GearBar Grid.Column="4" Margin="9,0" Cell="{Binding Magic}" MouseLeftButtonDown="Bar_Down" MouseRightButtonUp="Bar_Right"/>
+                    <local:GearBar Grid.Column="5" Margin="9,0" Cell="{Binding Rare}" MouseLeftButtonDown="Bar_Down" MouseRightButtonUp="Bar_Right"/>
+                    <local:GearBar Grid.Column="6" Margin="9,0,4,0" Cell="{Binding Unique}" MouseLeftButtonDown="Bar_Down" MouseRightButtonUp="Bar_Right"/>
+                </Grid>
+            </Border>
+            <DataTemplate.Triggers>
+                <Trigger SourceName="Bd" Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="{StaticResource BubbleFill}"/></Trigger>
+                <DataTrigger Binding="{Binding Picked}" Value="True">
+                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource PickedFill}"/><Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource PickedRim}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Dot}" Value="True"><Setter TargetName="Dot" Property="Visibility" Value="Visible"/></DataTrigger>
+                <DataTrigger Binding="{Binding HasParts}" Value="True"><Setter TargetName="PartsLine" Property="Visibility" Value="Visible"/></DataTrigger>
+                <DataTrigger Binding="{Binding CanFloor}" Value="False"><Setter TargetName="FloorBox" Property="Visibility" Value="Hidden"/></DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- a heading between the bases: a defence type, or whether monsters drop them; a quiet line, no card ("I'm already a bit overwhelmed looking at it").
+             CLAUDE-CHOICE(gear-section-look): the theme's SectionLabel (as "YOU ARE EDITING"), in the case given, over the base's picture, 16 above and 5 below,
+             2 above the first | IMPLIES: a heading takes about 34 px of the list. -->
+
+        <DataTemplate x:Key="GearSection">
+            <TextBlock x:Name="T" Text="{Binding Words}" Style="{StaticResource SectionLabel}" Margin="9,16,0,5"/>
+            <DataTemplate.Triggers><DataTrigger Binding="{Binding First}" Value="True"><Setter TargetName="T" Property="Margin" Value="9,2,0,5"/></DataTrigger></DataTemplate.Triggers>
+        </DataTemplate>
+        <local:GearTemplates x:Key="GearLines" Row="{StaticResource GearRow}" Section="{StaticResource GearSection}"/>
+
+        <!-- a change asked for in words: before and after -->
+        <DataTemplate x:Key="ProposalRow">
+            <Border Style="{StaticResource Bubble}" Padding="12,9">
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="50"/><ColumnDefinition Width="210"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Image Width="38" Height="38" HorizontalAlignment="Left" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality" Loaded="Art_Loaded" IsVisibleChanged="Art_Changed" DataContextChanged="Art_Changed"/>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Name}" Style="{StaticResource LabelText}" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding Level}" Style="{StaticResource SmallText}" FontWeight="Normal" Foreground="{StaticResource OnSurfaceFaint}"/>
+                    </StackPanel>
+                    <ItemsControl Grid.Column="2" ItemsSource="{Binding Lines}" VerticalAlignment="Center">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="0,2">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/><ColumnDefinition Width="26"/><ColumnDefinition Width="1.2*"/></Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding What}" Style="{StaticResource LabelText}" FontWeight="Normal" Foreground="{StaticResource OnSurfaceMuted}"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding Was}" Style="{StaticResource LabelText}" FontWeight="Normal" Foreground="{StaticResource OnSurfaceFaint}" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Grid.Column="2" Text="&#xE72A;" FontFamily="{StaticResource IconFont}" FontSize="10" Foreground="{StaticResource OnSurfaceFaint}" VerticalAlignment="Center"/>
+                                    <TextBlock Grid.Column="3" Text="{Binding Now}" Style="{StaticResource LabelText}" TextTrimming="CharacterEllipsis"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Grid>
+            </Border>
+        </DataTemplate>
+
+        <!-- the picker's card (design/mockups/62_filter_3_click_to_add.png) -->
+        <DataTemplate x:Key="PickCard">
+            <Border x:Name="Bd" Width="212" Height="54" Margin="0,0,8,8" CornerRadius="{StaticResource RadiusMd}" Background="{StaticResource BubbleFill}" BorderBrush="{StaticResource BubbleRing}" BorderThickness="1" Padding="9,0,11,0" Cursor="Hand"
+                    MouseLeftButtonDown="PickCard_Down" theme:Motion.Ease="Hover">
+                <DockPanel>
+                    <Image Width="36" Height="36" RenderOptions.BitmapScalingMode="HighQuality" Loaded="Art_Loaded" IsVisibleChanged="Art_Changed" DataContextChanged="Art_Changed"/>
+                    <StackPanel VerticalAlignment="Center" Margin="10,0,0,0">
+                        <TextBlock Text="{Binding Name}" Style="{StaticResource LabelText}" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding Level}" Style="{StaticResource SmallText}" FontWeight="Normal" Foreground="{StaticResource OnSurfaceFaint}"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <DataTemplate.Triggers>
+                <Trigger SourceName="Bd" Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource OutlineStrong}"/></Trigger>
+                <DataTrigger Binding="{Binding Picked}" Value="True">
+                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource PickedFill}"/><Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource PickedRim}"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <Grid x:Name="Page" Margin="0,0,0,8" Background="Transparent" SizeChanged="Page_Sized" PreviewMouseMove="Page_Move" PreviewMouseLeftButtonUp="Page_Up" LostMouseCapture="Page_LostCapture">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition x:Name="LeftColumn" Width="292"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/><ColumnDefinition x:Name="SideGap" Width="16"/><ColumnDefinition x:Name="SideColumn" Width="392"/>
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+
+        <!-- ===== left: his filter ===== -->
+        <Border Grid.RowSpan="2" Style="{StaticResource GlassCard}" Padding="16,18,16,16">
+            <DockPanel>
+                <!-- which filter this is. Dillon 12-17 06:53 UTC: "I don't know what filter you're editing right now for the game." -->
+                <StackPanel DockPanel.Dock="Top" Margin="8,0,4,10">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" x:Name="InGame" Background="Transparent">
+                            <Ellipse x:Name="InGameDot" Width="6" Height="6" VerticalAlignment="Center" Margin="0,1,6,0"/>
+                            <TextBlock x:Name="InGameWords" Style="{StaticResource SmallText}" FontWeight="Normal"/>
+                        </StackPanel>
+                        <TextBlock Text="YOU ARE EDITING" Style="{StaticResource SectionLabel}" Margin="0" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <Button x:Name="NameButton" Click="Name_Click" HorizontalAlignment="Stretch" Margin="0,4,0,0" ToolTip="Give it another name" Cursor="Hand">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <DockPanel Background="Transparent">
+                                    <TextBlock x:Name="Pen" DockPanel.Dock="Right" Text="&#xE70F;" FontFamily="{StaticResource IconFont}" FontSize="12" Foreground="{StaticResource OnSurfaceFaint}" VerticalAlignment="Top" Margin="8,5,2,0"/>
+                                    <TextBlock Text="{TemplateBinding Content}" Style="{StaticResource TitleSmText}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="46"/>
+                                </DockPanel>
+                                <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Pen" Property="Foreground" Value="{StaticResource OnSurface}"/></Trigger></ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+                    <TextBox x:Name="NameBox" Visibility="Collapsed" Margin="-6,3,0,0" Padding="13,6" MaxLength="80" KeyDown="NameBox_KeyDown" LostKeyboardFocus="NameBox_Left"/>
+                    <TextBlock x:Name="NameProblem" Style="{StaticResource SmallText}" Foreground="{StaticResource VerdictWorse}" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed"/>
+                    <TextBlock x:Name="MadeFrom" Style="{StaticResource SmallText}" FontSize="12" FontWeight="Normal" TextWrapping="Wrap" Margin="0,2,0,0" ToolTip="That file is never changed: yours is a file of its own beside it."/>
+                    <Button x:Name="FiltersButton" Style="{StaticResource CompactButton}" Click="Filters_Click" HorizontalAlignment="Left" Margin="-2,8,0,0" Padding="12,4">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Your filters, or a new one"/>
+                            <TextBlock Text="&#xE70D;" FontFamily="{StaticResource IconFont}" FontSize="8" VerticalAlignment="Center" Margin="8,1,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Popup x:Name="FiltersPopup" PlacementTarget="{Binding ElementName=FiltersButton}" Placement="Bottom" VerticalOffset="6" StaysOpen="False" AllowsTransparency="True">
+                        <Border x:Name="FiltersBox" Background="{StaticResource Surface}" BorderBrush="{StaticResource OutlineStrong}" BorderThickness="1" CornerRadius="{StaticResource RadiusMd}" Padding="10,8,10,10" Width="340">
+                            <StackPanel x:Name="FiltersPanel"/>
+                        </Border>
+                    </Popup>
+                </StackPanel>
+                <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+                    <!-- over the whole filter (Dillon 12-18 03:52 UTC: "scale the actual item box sizes, like globally ... scale the how small of a gold pile you're willing to see") -->
+                    <Border Style="{StaticResource Bubble}" Padding="12,9,10,10" Margin="0,0,0,10">
+                        <StackPanel>
+                            <DockPanel>
+                                <ComboBox x:Name="LabelSize" DockPanel.Dock="Right" Width="104" MinHeight="0" Height="28" SelectionChanged="LabelSize_Changed" ToolTip="Every label at this share of the size the filter gives it, from 18 to 45"/>
+                                <TextBlock Text="Label size" Style="{StaticResource LabelText}" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <TextBlock Text="Smallest gold pile shown" Style="{StaticResource LabelText}" Margin="0,9,0,4"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                <TextBlock Text="Maps" Style="{StaticResource SmallText}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <TextBox x:Name="GoldMaps" Grid.Column="1" MinHeight="0" Height="28" Padding="8,3" MaxLength="7" KeyDown="Gold_KeyDown" LostKeyboardFocus="Gold_Left"/>
+                                <TextBlock Grid.Column="3" Text="Campaign" Style="{StaticResource SmallText}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <TextBox x:Name="GoldCampaign" Grid.Column="4" MinHeight="0" Height="28" Padding="8,3" MaxLength="7" KeyDown="Gold_KeyDown" LostKeyboardFocus="Gold_Left"/>
+                            </Grid>
+                            <TextBlock x:Name="GoldOwn" Style="{StaticResource SmallText}" FontSize="12" FontWeight="Normal" Foreground="{StaticResource OnSurfaceFaint}" TextWrapping="Wrap" Margin="0,5,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <!-- "or how exactly the changes I'm doing work": the three steps, and where he is in them -->
+                    <Border Style="{StaticResource Bubble}" Padding="12,10,10,11" Margin="0,0,0,10"><StackPanel x:Name="StepsPanel"/></Border>
+                    <DockPanel>
+                        <Button x:Name="UndoButton" DockPanel.Dock="Right" Content="Undo" Click="Undo_Click" Margin="8,0,0,0" Padding="15,8"/>
+                        <Button x:Name="SaveButton" Style="{StaticResource PrimaryButton}" Content="Save to the game" Click="Save_Click" Margin="0" Padding="12,8"/>
+                    </DockPanel>
+                </StackPanel>
+                <ListBox x:Name="Kinds" Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource KindItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="Kinds_Changed">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Right" Text="{Binding Count}" FontSize="12" FontWeight="Normal" Foreground="{StaticResource OnSurfaceFaint}" VerticalAlignment="Center"/>
+                                <Ellipse DockPanel.Dock="Right" Width="6" Height="6" Fill="{StaticResource AccentIndigo}" Margin="0,0,8,0" Visibility="{Binding MineShown}" ToolTip="You changed something here"/>
+                                <Ellipse DockPanel.Dock="Right" Width="6" Height="6" Fill="{StaticResource VerdictWorse}" Margin="0,0,8,0" Visibility="{Binding DotShown}" ToolTip="Something here is hidden in maps and worth over 5 chaos"/>
+                                <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            </DockPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+        </Border>
+
+        <!-- ===== the ask bar ===== -->
+        <Border Grid.Column="2" Grid.ColumnSpan="3" Style="{StaticResource GlassCard}" Padding="20,9,10,9" Margin="0,0,0,14" CornerRadius="{StaticResource RadiusXl}">
+            <StackPanel>
+                <DockPanel>
+                    <TextBlock Text="&#xE720;" FontFamily="{StaticResource IconFont}" FontSize="16" Foreground="{StaticResource OnSurfaceMuted}" VerticalAlignment="Center" Margin="0,0,13,0"/>
+                    <Button x:Name="AskButton" DockPanel.Dock="Right" Content="Ask" Click="Ask_Click" Margin="12,0,0,0" Padding="18,8"/>
+                    <TextBlock x:Name="AskKey" DockPanel.Dock="Right" Text="or say it" Style="{StaticResource SmallText}" FontSize="12" VerticalAlignment="Center" Foreground="{StaticResource OnSurfaceFaint}"/>
+                    <Grid>
+                        <TextBlock x:Name="AskHint" Text="Say what you want to see or hide: &quot;two-handed swords from level 72, white ones only from item level 82, rares only tier 5&quot;" Style="{StaticResource BodyText}"
+                                   Foreground="{StaticResource OnSurfaceFaint}" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" Margin="2,0,12,0"/>
+                        <TextBox x:Name="AskBox" Style="{StaticResource BareBox}" MinHeight="36" TextChanged="AskBox_Changed" KeyDown="AskBox_KeyDown"/>
+                    </Grid>
+                </DockPanel>
+                <Border x:Name="AskAnswer" Style="{StaticResource Bubble}" Margin="0,6,10,4" Padding="14,9" Visibility="Collapsed">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE711;" Width="26" Height="26" FontSize="9" Margin="10,0,0,0" VerticalAlignment="Top" Click="AskClose_Click"/>
+                        <ScrollViewer MaxHeight="120" VerticalScrollBarVisibility="Auto"><TextBlock x:Name="AskWords" Style="{StaticResource BodyText}" FontSize="13.5" TextWrapping="Wrap"/></ScrollViewer>
+                    </DockPanel>
+                </Border>
+            </StackPanel>
+        </Border>
+
+        <!-- ===== middle: the kind on screen ===== -->
+        <Border Grid.Row="1" Grid.Column="2" Style="{StaticResource GlassCard}" Padding="20,17,14,12">
+            <Grid>
+                <DockPanel x:Name="Middle">
+                    <DockPanel DockPanel.Dock="Top" Margin="4,0,8,11">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                            <Border Style="{StaticResource SwitchPill}">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton x:Name="PlaceMaps" Style="{StaticResource SegmentPill}" Content="In maps" GroupName="FilterPlace" IsChecked="True" Checked="Place_Checked"/>
+                                    <RadioButton x:Name="PlaceCampaign" Style="{StaticResource SegmentPill}" Content="In the campaign" GroupName="FilterPlace" Checked="Place_Checked"/>
+                                </StackPanel>
+                            </Border>
+                            <Grid Width="180" Margin="10,0,0,0">
+                                <TextBox x:Name="FindBox" TextChanged="Find_Changed" Padding="14,7"/>
+                                <TextBlock x:Name="FindHint" Text="Find an item" Style="{StaticResource LabelText}" FontWeight="Normal" Foreground="{StaticResource OnSurfaceFaint}" Margin="17,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                            </Grid>
+                        </StackPanel>
+                        <StackPanel>
+                            <TextBlock x:Name="KindTitle" Style="{StaticResource TitleSmText}"/>
+                            <TextBlock x:Name="KindWords" Style="{StaticResource SmallText}" FontSize="12" FontWeight="Normal" Margin="0,2,12,0" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                    </DockPanel>
+                    <!-- gear: its classes, and from which level the table starts or which rarity the brackets set -->
+                    <DockPanel x:Name="GearTop" DockPanel.Dock="Top" Margin="0,0,8,8" Visibility="Collapsed">
+                        <StackPanel x:Name="LevelFrom" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                            <TextBlock Text="from level" Style="{StaticResource LabelText}" FontWeight="Normal" Foreground="{StaticResource OnSurfaceMuted}" VerticalAlignment="Center" Margin="10,0,8,0"/>
+                            <TextBox x:Name="LevelBox" Style="{StaticResource NumberBox}" Width="54" MaxLength="2" TextChanged="Level_Changed"/>
+                        </StackPanel>
+                        <!-- the bases' prices: only this button searches (Dillon 12-17 22:22 UTC: "add maybe something like a refresh base button or refresh costs button, which repulls
+                             them in. So that way you're not like every time you click this, it then runs all these searches.").
+                             CLAUDE-CHOICE(base-prices-button-place): beside the classes, left of the rarity switch and "from level", with when the prices are from to its left
+                             | IMPLIES: it shows on weapons and armour only (the kinds that have prices).
+                             Round 70: on the Uniques page the same bar prices the uniques hidden in maps (Dillon 12-18 03:07 UTC: "Can we also build a function to price
+                             check uniques that you've hidden to see if they're worth anything?"); the strip shows there with the bar alone. -->
+                        <StackPanel x:Name="PricesBar" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="10,0,0,0" Visibility="Collapsed">
+                            <TextBlock x:Name="PricesWhen" Style="{StaticResource SmallText}" FontWeight="Normal" Foreground="{StaticResource OnSurfaceFaint}" VerticalAlignment="Center" Margin="0,0,9,0"/>
+                            <Button x:Name="PricesButton" Style="{StaticResource CompactButton}" Content="Refresh base prices" Click="Prices_Click" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <Border x:Name="RarityPick" DockPanel.Dock="Right" Style="{StaticResource SwitchPill}" VerticalAlignment="Top" Margin="10,0,0,0">
+                            <StackPanel Orientation="Horizontal">
+                                <RadioButton Style="{StaticResource SegmentPill}" Height="26" Content="All" Tag="All" GroupName="FilterRarity" IsChecked="True" Checked="Rarity_Checked" ToolTip="White, magic and rare together"/>
+                                <RadioButton Style="{StaticResource SegmentPill}" Height="26" Content="White" Tag="Normal" GroupName="FilterRarity" Checked="Rarity_Checked"/>
+                                <RadioButton Style="{StaticResource SegmentPill}" Height="26" Content="Magic" Tag="Magic" GroupName="FilterRarity" Checked="Rarity_Checked"/>
+                                <RadioButton Style="{StaticResource SegmentPill}" Height="26" Content="Rare" Tag="Rare" GroupName="FilterRarity" Checked="Rarity_Checked"/>
+                            </StackPanel>
+                        </Border>
+                        <!-- the two views of a class of gear (Dillon 12-17: "can we add both views actually? ... is a button to swap between the two of them?") -->
+                        <Border x:Name="ViewPick" DockPanel.Dock="Right" Style="{StaticResource SwitchPill}" VerticalAlignment="Top" Margin="10,0,0,0" Visibility="Collapsed">
+                            <StackPanel Orientation="Horizontal">
+                                <RadioButton x:Name="ViewTable" Style="{StaticResource SegmentPill}" Height="26" Content="Table" GroupName="FilterView" Checked="View_Checked" ToolTip="From which item level and tier each base shows, set for many at once"/>
+                                <RadioButton x:Name="ViewBrackets" Style="{StaticResource SegmentPill}" Height="26" Content="Brackets" GroupName="FilterView" Checked="View_Checked" ToolTip="How each base shows: drag it between the brackets"/>
+                            </StackPanel>
+                        </Border>
+                        <WrapPanel x:Name="Classes" Margin="0,2,0,0"/>
+                    </DockPanel>
+                    <Grid>
+                        <ScrollViewer x:Name="ShelfScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,8,0">
+                            <ItemsControl x:Name="Shelves" ItemTemplate="{StaticResource Shelf}"/>
+                        </ScrollViewer>
+                        <DockPanel x:Name="GearPage" Visibility="Collapsed">
+                            <Border DockPanel.Dock="Top" Style="{StaticResource Bubble}" Padding="8,6,8,9" Margin="0,0,8,6">
+                                <Grid x:Name="GearHead">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="44"/><ColumnDefinition Width="*" MinWidth="130"/><ColumnDefinition Width="74"/><ColumnDefinition x:Name="Wide1"/><ColumnDefinition x:Name="Wide2"/><ColumnDefinition x:Name="Wide3"/><ColumnDefinition x:Name="Wide4"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                    <StackPanel Grid.ColumnSpan="2" Grid.RowSpan="2" VerticalAlignment="Center" Margin="4,0,0,0">
+                                        <TextBlock x:Name="GearAll" Style="{StaticResource LabelText}" FontWeight="SemiBold"/>
+                                        <TextBlock x:Name="GearHint" Text="lit is shown; click where it should start" Style="{StaticResource SmallText}" FontWeight="Normal" Foreground="{StaticResource OnSurfaceFaint}"/>
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="2" Margin="0,0,0,5" Style="{StaticResource SmallText}" Text="Min item level" TextAlignment="Center" TextWrapping="Wrap" HorizontalAlignment="Center" x:Name="HeadFloor"
+                                               ToolTip="None of a base's white, magic or rare ones below this item level shows; exceptional ones still do. Empty: no minimum."/>
+                                    <TextBox Grid.Row="1" Grid.Column="2" x:Name="FloorAll" Style="{StaticResource NumberBox}" Width="52" MaxLength="2" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                             KeyDown="Floor_Key" LostKeyboardFocus="Floor_Lost" ToolTip="Every base below at once: type a level and press Enter; empty takes the minimum away"/>
+                                    <TextBlock Grid.Column="3" Margin="10,0,0,5" Style="{StaticResource SmallText}" x:Name="HeadWhite"/>
+                                    <TextBlock Grid.Column="4" Margin="10,0,0,5" Style="{StaticResource SmallText}" x:Name="HeadMagic"/>
+                                    <TextBlock Grid.Column="5" Margin="10,0,0,5" Style="{StaticResource SmallText}" x:Name="HeadRare"/>
+                                    <TextBlock Grid.Column="6" Margin="10,0,0,5" Style="{StaticResource SmallText}" Text="Unique" x:Name="HeadUnique"/>
+                                    <local:GearBar Grid.Row="1" Grid.Column="3" x:Name="AllWhite" Margin="9,0" MouseLeftButtonDown="Bar_Down"/>
+                                    <local:GearBar Grid.Row="1" Grid.Column="4" x:Name="AllMagic" Margin="9,0" MouseLeftButtonDown="Bar_Down"/>
+                                    <local:GearBar Grid.Row="1" Grid.Column="5" x:Name="AllRare" Margin="9,0" MouseLeftButtonDown="Bar_Down"/>
+                                    <local:GearBar Grid.Row="1" Grid.Column="6" x:Name="AllUnique" Margin="9,0,4,0" MouseLeftButtonDown="Bar_Down"/>
+                                </Grid>
+                            </Border>
+                            <!-- what a border says, in maps: the item level; a click on one changes its colour -->
+                            <StackPanel x:Name="BorderLine" DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="6,9,8,0">
+                                <CheckBox x:Name="BordersOn" Content="Borders by item level" VerticalAlignment="Center" Click="BordersOn_Click" ToolTip="In maps, the border of white, magic and rare gear says its item level"/>
+                                <StackPanel x:Name="BorderChips" Orientation="Horizontal" Margin="14,0,0,0"/>
+                            </StackPanel>
+                            <ScrollViewer x:Name="GearScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,8,0" ScrollChanged="GearScroll_Changed" SizeChanged="GearScroll_Sized">
+                                <ItemsControl x:Name="GearRows" ItemTemplateSelector="{StaticResource GearLines}"/>
+                            </ScrollViewer>
+                        </DockPanel>
+                        <TextBlock x:Name="NoneFound" Text="No item here has those words in its name." Style="{StaticResource MutedText}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+                    </Grid>
+                </DockPanel>
+
+                <!-- what the agent was asked for, before it is done -->
+                <DockPanel x:Name="ProposalPage" Visibility="Collapsed">
+                    <StackPanel DockPanel.Dock="Top" Margin="4,0,8,12">
+                        <TextBlock x:Name="ProposalTitle" Style="{StaticResource TitleSmText}" TextWrapping="Wrap"/>
+                        <TextBlock Text="Nothing is changed yet. Before on the left, after on the right." Style="{StaticResource SmallText}" FontSize="12" FontWeight="Normal" Margin="0,2,0,0"/>
+                    </StackPanel>
+                    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,8,4">
+                        <Button Content="Not now" Click="ProposalNo_Click"/>
+                        <Button x:Name="ProposalYes" Style="{StaticResource PrimaryButton}" Click="ProposalYes_Click" Margin="0"/>
+                    </StackPanel>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,8,0"><ItemsControl x:Name="ProposalRows" ItemTemplate="{StaticResource ProposalRow}"/></ScrollViewer>
+                </DockPanel>
+
+                <StackPanel x:Name="Waiting" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="520">
+                    <TextBlock x:Name="WaitingWords" Text="Reading your filter..." Style="{StaticResource MutedText}" TextAlignment="Center"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ===== right: the picked item, or a bracket's look ===== -->
+        <Border x:Name="SideCard" Grid.Row="1" Grid.Column="4" Style="{StaticResource GlassCard}" Padding="20,18,12,14">
+            <Grid>
+                <StackPanel x:Name="EmptySide" VerticalAlignment="Center" Margin="14,0,20,0">
+                    <TextBlock x:Name="EmptyWords" Style="{StaticResource MutedText}" TextAlignment="Center"/>
+                </StackPanel>
+                <ScrollViewer x:Name="ChangesSide" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0" Visibility="Collapsed"><StackPanel x:Name="ChangesPanel"/></ScrollViewer>
+                <ScrollViewer x:Name="ItemSide" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0" Visibility="Collapsed"><StackPanel x:Name="ItemPanel"/></ScrollViewer>
+                <ScrollViewer x:Name="LookSide" VerticalScrollBarVisibility="Auto" Padding="0,0,8,0" Visibility="Collapsed"><StackPanel x:Name="LookPanel"/></ScrollViewer>
+            </Grid>
+        </Border>
+
+        <Canvas x:Name="DragLayer" Grid.ColumnSpan="5" Grid.RowSpan="2" IsHitTestVisible="False"/>
+
+        <!-- click to add; laid over the whole window once the page is in it (FilterView.Picker.cs) -->
+        <Grid x:Name="PickLayer" Grid.ColumnSpan="5" Grid.RowSpan="2" Background="#B30B0C10" Visibility="Collapsed" Focusable="True" FocusVisualStyle="{x:Null}" PreviewKeyDown="Pick_KeyDown" MouseLeftButtonDown="PickBack_Down">
+            <Border x:Name="PickCardBox" Background="{StaticResource Surface}" BorderBrush="{StaticResource GlassRim}" BorderThickness="1" CornerRadius="{StaticResource RadiusXl}" Padding="26,22,18,20" Width="940" Height="640"
+                    HorizontalAlignment="Center" VerticalAlignment="Center" MouseLeftButtonDown="PickBox_Down">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,8,14">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE711;" FontSize="11" Margin="12,0,0,0" VerticalAlignment="Top" Click="PickCancel_Click" ToolTip="Close"/>
+                        <Grid DockPanel.Dock="Right" Width="220" VerticalAlignment="Top">
+                            <TextBox x:Name="PickFind" TextChanged="PickFind_Changed"/>
+                            <TextBlock x:Name="PickFindHint" Text="Narrow the list" Style="{StaticResource LabelText}" FontWeight="Normal" Foreground="{StaticResource OnSurfaceFaint}" Margin="17,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                        </Grid>
+                        <StackPanel>
+                            <TextBlock x:Name="PickTitle" Style="{StaticResource Headline}"/>
+                            <TextBlock Text="Click what you want. An item in another bracket moves here, so it is never in two places." Style="{StaticResource MutedText}" Margin="0,3,16,0"/>
+                        </StackPanel>
+                    </DockPanel>
+                    <DockPanel DockPanel.Dock="Bottom" Margin="0,14,8,0">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button Content="Cancel" Click="PickCancel_Click"/>
+                            <Button x:Name="PickDone" Style="{StaticResource PrimaryButton}" Click="PickDone_Click" Margin="0"/>
+                        </StackPanel>
+                        <TextBlock x:Name="PickCount" Style="{StaticResource MutedText}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto"><ItemsControl x:Name="PickCards" ItemTemplate="{StaticResource PickCard}"><ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel></ItemsControl></ScrollViewer>
+                </DockPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

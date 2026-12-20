@@ -1,0 +1,109 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace PoE2PriceTool.CastleWar;
+
+/// <summary>
+/// config/castle-war.json, written by the app (the Castle war page and its overlay), never by hand: which castle is his, the castle he is heading for, the
+/// names he gave castles, whether the arrows over the Atlas are on, and how big a square is on his screen.
+/// Dillon 12-20 00:54 UTC: "is there an overlay in game that you can put in there to like direct me towards where the other keeps should be? And we can put
+/// like a setting, and then you can build the map in there."
+/// </summary>
+public sealed class CastleWarConfig
+{
+    public const string FileName = "castle-war.json";
+
+    /// <summary>His castle, picked on the page; null: the one his account holds (the newest taken), else none.</summary>
+    public int? Mine { get; set; }
+
+    /// <summary>The castle he is heading for: the overlay's big arrow points to it and the page draws the way there.</summary>
+    public int? Target { get; set; }
+
+    /// <summary>Names he typed for castles, by their number (over the names known from his own looks, <see cref="CastleNames.Seen"/>).</summary>
+    public Dictionary<int, string> Names { get; set; } = [];
+
+    /// <summary>The arrows over the Atlas are on (the page's switch).
+    /// CLAUDE-CHOICE(castle-overlay-default-off): off until he turns it on - it draws over the whole game | IMPLIES: nothing shows over the game from this
+    /// until the page's switch is pressed; once on, it is on again at the next start.</summary>
+    public bool Overlay { get; set; }
+
+    /// <summary>One square of the Atlas, as a share of the game window's width, once he has set it on the overlay ("Set the size"); null: <see cref="DefaultSquare"/>.</summary>
+    public double? Square { get; set; }
+
+    /// <summary>
+    /// CLAUDE-CHOICE(castle-square-default): 0.215 of the game's width - castle 55 lay about 1,300 px left of castle 26 (3 squares) on his 2,000 px wide
+    /// screenshot of 12-20, at the Atlas's widest zoom (his 00:2x words: "I can't zoom out more than this") | IMPLIES: HYPOTHESIS until he sets the size on
+    /// his own screen; zoomed in, the marks are too close together until the size is set again.
+    /// </summary>
+    public const double DefaultSquare = 0.215;
+
+    static readonly JsonSerializerOptions Options = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+        WriteIndented = true,
+        NumberHandling = JsonNumberHandling.AllowReadingFromString,
+    };
+
+    public const string Header =
+        "// The castle war (Conquerors of Wraeclast): written by the app's Castle war page (Compendium) and its arrows over the Atlas - not edited by hand.\n" +
+        "//   mine: your castle's number (none: the one your account holds); target: the castle you are heading for; names: names you gave castles;\n" +
+        "//   overlay: the arrows over the Atlas are on; square: one Atlas square as a share of the game window's width (set on the overlay).\n";
+
+    public static CastleWarConfig Load()
+    {
+        var path = Paths.Config(FileName);
+        try
+        {
+            if (!File.Exists(path)) return new CastleWarConfig();
+            return JsonSerializer.Deserialize<CastleWarConfig>(File.ReadAllText(path), Options) ?? new CastleWarConfig();
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            Log.Warn($"{FileName} was not read ({ex.Message}); the castle war starts with nothing picked.");
+            return new CastleWarConfig();
+        }
+    }
+
+    /// <summary>Writes the file whole. Never throws: a failure is logged and the choice lasts until the app closes.</summary>
+    public void Save()
+    {
+        var path = Paths.Config(FileName);
+        try
+        {
+            File.WriteAllText(path + ".tmp", Header + JsonSerializer.Serialize(this, Options) + "\n");
+            File.Move(path + ".tmp", path, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Warn($"{FileName} was not saved ({ex.Message}).");
+        }
+    }
+
+    /// <summary>His castle on this map: the one picked, else the newest his account holds.</summary>
+    public Castle? MineOn(CastleMap map) =>
+        Mine is { } m && map[m] is { } picked ? picked : map.His.OrderByDescending(c => c.Captured ?? DateTimeOffset.MinValue).FirstOrDefault();
+
+    /// <summary>The castle's name: his, else one seen, else null.</summary>
+    public string? NameOf(int index) => Names.TryGetValue(index, out var n) && n.Length > 0 ? n : CastleNames.Seen.GetValueOrDefault(index);
+}
+
+/// <summary>
+/// Castle names. GGG's list has none; a castle's name is two words of the game's Words table (the faction's word list 61 and the kind, list 62 - VERIFIED
+/// 12-20), shown only in the game. These four are the ones he read out in the game on 12-20 (00:2x-00:51 UTC), matched to the list by where they stand and
+/// their commanders; the spellings are the game's words (he said "Wayland", "Shaqiri"; the word list has Weylin, Shakari).
+/// CLAUDE-CHOICE(castle-names-stay): a castle keeps its name when another faction takes it | IMPLIES: HYPOTHESIS - Shakari, a Maraketh word, is on an
+/// Ezomyte castle (55) held since 12-14, so the name is not the holder's; if names change with the holder, these go wrong and he renames them.
+/// </summary>
+public static class CastleNames
+{
+    public static readonly IReadOnlyDictionary<int, string> Seen = new Dictionary<int, string>
+    {
+        [26] = "Weylin Stronghold",
+        [55] = "Shakari Acropolis",
+        [75] = "Garukhan Keep",
+        [48] = "Craiceann Refuge",
+    };
+}

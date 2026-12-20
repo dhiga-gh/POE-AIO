@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<!-- The Compendium's Skill tree sub-tab (T94): GGG's passive tree drawn on a canvas, served by the app's WebView2 from its own folder
+     (https://tree-app.poe2pt/) and the downloaded tree from data\skilltree (https://tree-data.poe2pt/<tag>/). Nothing here reaches the internet. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' https://tree-data.poe2pt; img-src 'self' https://tree-data.poe2pt; connect-src 'self' https://tree-data.poe2pt; style-src 'self'; script-src 'self'">
+<title>Skill tree</title>
+<link rel="stylesheet" href="tree.css">
+</head>
+<body class="notree">
+<header id="bar">
+    <div class="group">
+        <select id="cls" title="Your class"></select>
+        <select id="asc" title="Your ascendancy"></select>
+    </div>
+    <!-- T116: which tree (0.5 / 1.0; each keeps its own builds) and the inking of what changed from the older tree -->
+    <div class="group" id="verGroup" hidden>
+        <select id="ver" title="Which tree: each version keeps its own builds"></select>
+        <label id="changesLabel" class="pill check"><input id="showChanges" type="checkbox"> Show changes</label>
+        <span id="changeCount"></span>
+    </div>
+    <div class="group stats">
+        <span id="level" class="pill strong" title="Read from the game's log (logs\Client.txt) - the last level-up line">Level -</span>
+        <span id="points" class="pill" title="Points you have = (level - 1) + quest points from the game log + points granted by allocated nodes">Points: 0 spent of -</span>
+        <label class="pill wsbox" title="The Weapon Set Passive Skill Points each weapon set has - read from the game log when it has the quest rewards, or typed here">Weapon set points
+            <input id="wsp" type="number" min="0" max="99" step="1" value="0"><span id="wspFrom" class="from" hidden>from the game log</span></label>
+        <!-- a button per weapon set: its points, and a click highlights it (tree-highlight-sets) -->
+        <span id="wsPoints"></span>
+        <span id="ascPoints" class="pill" title="Ascendancy points spent of the 8 the game gives">Ascendancy 0 of 8</span>
+    </div>
+    <div class="group search">
+        <input id="search" type="search" placeholder="Search the tree" spellcheck="false" autocomplete="off">
+        <span id="matches"></span>
+    </div>
+    <div class="group">
+        <button id="fit" title="The whole tree">Whole tree</button>
+        <button id="goStart" title="Your class start">Class start</button>
+        <button id="goAsc" title="Your ascendancy">Ascendancy</button>
+        <button id="reset" title="Back to the class start: every point removed">Reset</button>
+    </div>
+    <div class="group builds">
+        <button id="importOpen" title="Bring in a build from Path of Building or a .build file, and put it in the game's Build Planner">Import a build...</button>
+        <select id="builds" title="The .build files in the game's build folder (Documents\My Games\Path of Exile 2\BuildPlanner)"><option value="">Load a .build...</option></select>
+        <button id="browse" title="Load a .build file from anywhere">Browse...</button>
+        <input id="buildName" type="text" placeholder="Build name" spellcheck="false" autocomplete="off" title="The name the .build is saved under">
+        <button id="saveBuild" title="Save this tree as a .build in the game's build folder, where the game finds it">Save .build</button>
+    </div>
+    <div class="group source">
+        <span id="source">No tree yet</span>
+        <button id="check" title="Ask GitHub for a newer tree from GGG now">Check now</button>
+    </div>
+</header>
+<main id="stage">
+    <canvas id="tree"></canvas>
+    <div id="tip" hidden></div>
+    <!-- T106: what a load or a save did, and the question before a file is written over -->
+    <div id="buildBar"><span id="buildNote" hidden></span><span id="confirm" hidden><span id="confirmText"></span> Write over it?
+        <button id="overwrite">Overwrite</button> <button id="cancelSave">Cancel</button></span></div>
+    <!-- T108: the weapon sets' colours and keys -->
+    <div id="legend"><span class="sw ws1"></span>Weapon set 1 <span class="sw ws2"></span>Weapon set 2 <span class="third"><span class="sw ws3"></span>Weapon set 3</span>
+        <span class="chg"><span class="sw new"></span>New <span class="sw changed"></span>Changed</span>
+        <span class="keys">Middle-click or Ctrl+click: set 1 · Alt+click: set 2<span class="third">· Shift+click: set 3</span> · Right-click: pick a version · Ctrl+Z / Ctrl+Y: undo / redo</span></div>
+    <!-- 1.0: a node's versions (Lessons in War, Formative Years, ...) - opened when it is taken, and by a right-click on it -->
+    <div id="picker" hidden></div>
+    <!-- Dillon 12-16: "I want to build a build importer to import your build directly into the game" (build-import.js) -->
+    <div id="importer" hidden>
+        <div class="impHead"><div><div class="impTitle">Import a build into the game</div>
+            <div class="impSub">A Path of Building code or link, a saved Path of Building build, or a .build file. It goes into the game's Build Planner folder.</div></div>
+            <button class="impClose" id="impClose" title="Close (Esc)">&#x2715;</button></div>
+        <div class="impBody">
+            <div class="impRow"><textarea id="impPaste" rows="1" spellcheck="false" autocomplete="off" placeholder="Paste a Path of Building code or a link (pobarchives.com, maxroll.gg, pobb.in, ...)"></textarea>
+                <button id="impRead">Read it</button></div>
+            <div class="impRow"><select id="impSaved" title="The builds Path of Building (PoE2) has saved on this PC"></select>
+                <button id="impBrowse" title="A .build, a Path of Building .xml, or a text file holding a code">Open a file...</button></div>
+            <div id="impNote" class="impNote" hidden></div>
+            <div id="impWho" class="impWho" hidden><span class="who" id="impWhoText"></span><span class="from" id="impFrom"></span>
+                <label class="impLabel" for="impName">Name in the game</label><input id="impName" type="text" maxlength="100" spellcheck="false" autocomplete="off"></div>
+            <div id="impTrees"></div>
+        </div>
+        <div class="impFoot"><span class="ask" id="impAsk" hidden></span><button id="impCancel" hidden>Cancel</button><button id="impGo" class="go" disabled>Put it in the game</button></div>
+    </div>
+    <!-- T98: the summary tray - a handle on the right edge; a click slides the tray across, another folds it. -->
+    <button id="trayHandle" title="A summary of everything you have taken">Summary</button>
+    <aside id="tray" aria-hidden="true">
+        <div class="trayHead"><span class="trayTitle">Summary</span><span id="trayCount"></span></div>
+        <div id="trayBody"></div>
+    </aside>
+    <div id="empty"><div id="emptyTitle">No skill tree yet</div><div id="emptyText">Looking for GGG's tree on GitHub...</div></div>
+</main>
+<script src="tree-logic.js"></script>
+<script src="tree.js"></script>
+<script src="build-import.js"></script>
+</body>
+</html>

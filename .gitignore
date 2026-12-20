@@ -1,0 +1,23 @@
+# POE AIO's repository holds only the program: src, external, the solution, the README, three shared lists in config and the setup notes in
+# tools/friend. Everything else in this folder is the user's own (settings, searches, crafting projects, caches, logs, notes, builds) and never
+# leaves the PC: it is ignored unless listed here.
+/*
+!/.gitignore
+!/.gitmodules
+!/LICENSE
+!/README.md
+!/PoE2PriceTool.slnx
+!/src/
+!/external/
+!/config/
+/config/*
+!/config/mod-categories.json
+!/config/notable-affixes.json
+!/config/unique-lines.json
+!/tools/
+/tools/*
+!/tools/friend/
+bin/
+obj/
+.vs/
+*.user

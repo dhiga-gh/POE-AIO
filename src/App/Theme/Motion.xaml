@@ -1,0 +1,46 @@
+<!-- THE MOTION FILE (the animation pass, his 12-06 18:11 UTC: "the app is very rigid because like switching between tabs doesn't have like animation sliding
+     things, like the little pop-ups that occur. Like when you hover over these, like click on things, it's very rigid because there's not animations built into
+     it. So we do want to do an animation pass just to make it look a bit more smooth."; the plan he approved, design/ANIMATION_PLAN_U.md, UAN1-UAN12).
+     Every duration and the one curve the app moves by, in one place. Theme/Motion.cs reads them (Motion.Times) and holds the shared pieces each screen turns
+     on in one line; Performance mode (Settings.PerformanceMode, through Aurora.Held) is the one switch that makes UAN1-UAN9 and UAN12 change at once
+     (his 19:20 UTC: "in performance mode, it should also like limit the animations as well"); UAN10 (waiting) keeps moving.
+     The design's motion line (design/stitch/DESIGN.md): "Fast and soft: hover brightens a glass pill's fill from 6% to 10%; the active tab's underline slides;
+     new rows (a live ping, a fresh listing) fade and rise 4px in; the live dot pulses slowly. No bounces, no spinning loaders longer than needed". -->
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
+
+    <!-- ===== How long each kind of motion takes, in milliseconds (the plan's table; the numbers are Claude's, approved with the list - board D-85) ===== -->
+    <!-- UAN1 / UAN12: a page or a view inside a page changes - the new one fades in, moving 10 px from the side it came from; the tab's underline slides -->
+    <sys:Double x:Key="MotionSwitchMs">180</sys:Double>
+    <sys:Double x:Key="MotionSwitchShift">10</sys:Double>
+    <!-- UAN2: a pop-up opens (fade + grow from 97%) and closes (a quicker fade); Settings' backdrop dims in -->
+    <sys:Double x:Key="MotionPopInMs">160</sys:Double>
+    <sys:Double x:Key="MotionPopOutMs">120</sys:Double>
+    <sys:Double x:Key="MotionPopScale">0.97</sys:Double>
+    <!-- UAN3: hover - the fill 6% to 10%, the rim lights -->
+    <sys:Double x:Key="MotionHoverMs">120</sys:Double>
+    <!-- UAN4: a press dips the button to 97% and back; a selection (a picked row, a tier, the Price / Per orb / Ratio switch) cross-fades -->
+    <sys:Double x:Key="MotionPressMs">80</sys:Double>
+    <sys:Double x:Key="MotionPressScale">0.97</sys:Double>
+    <sys:Double x:Key="MotionSelectMs">150</sys:Double>
+    <!-- UAN5: new rows fade and rise 4 px, each 20 ms after the one before -->
+    <sys:Double x:Key="MotionRiseMs">180</sys:Double>
+    <sys:Double x:Key="MotionRiseGapMs">20</sys:Double>
+    <sys:Double x:Key="MotionRiseShift">4</sys:Double>
+    <!-- UAN6: something opens in place - the space grows, the content fades in -->
+    <sys:Double x:Key="MotionExpandMs">160</sys:Double>
+    <!-- T111: the Compendium's expander - the window's header, page tabs and status line ease out and back in (his "a little animation as it expands") -->
+    <sys:Double x:Key="MotionExpanderMs">200</sys:Double>
+    <!-- UAN7: a price changes - the old number fades out as the new one fades in -->
+    <sys:Double x:Key="MotionNumberMs">250</sys:Double>
+    <!-- UAN8: a hover card or a tooltip fades in -->
+    <sys:Double x:Key="MotionTipMs">100</sys:Double>
+    <!-- UAN9: the value editor's handle glides to a typed number -->
+    <sys:Double x:Key="MotionGlideMs">150</sys:Double>
+    <!-- UAN10: the live dot's slow pulse - one way, then back (it keeps moving in Performance mode: it says a search is live) -->
+    <sys:Double x:Key="MotionPulseMs">1100</sys:Double>
+
+    <!-- ===== The one curve: ease-out (fast start, soft landing) - no bounce, no overshoot (DESIGN.md: "No bounces") ===== -->
+    <CubicEase x:Key="MotionEase" EasingMode="EaseOut"/>
+</ResourceDictionary>
