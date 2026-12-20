@@ -92,10 +92,15 @@ public sealed class CastleWarConfig
 
 /// <summary>
 /// Castle names. GGG's list has none; a castle's name is two words of the game's Words table (the faction's word list 61 and the kind, list 62 - VERIFIED
-/// 12-20), shown only in the game. These four are the ones he read out in the game on 12-20 (00:2x-00:51 UTC), matched to the list by where they stand and
-/// their commanders; the spellings are the game's words (he said "Wayland", "Shaqiri"; the word list has Weylin, Shakari).
-/// CLAUDE-CHOICE(castle-names-stay): a castle keeps its name when another faction takes it | IMPLIES: HYPOTHESIS - Shakari, a Maraketh word, is on an
-/// Ezomyte castle (55) held since 12-14, so the name is not the holder's; if names change with the holder, these go wrong and he renames them.
+/// 12-20), shown only in the game. The first four are the ones he read out in the game on 12-20 (00:2x-00:51 UTC), matched to the list by where they stand
+/// and their commanders; the spellings are the game's words (he said "Wayland", "Shaqiri"; the word list has Weylin, Shakari).
+/// The other 33 are the whole Ezomyte list from his two pictures of the game's castle list (12-20 21:40 UTC, "fill in names of castles pls"), matched to
+/// GGG's list read at 21:40 UTC by Power and the Protected count: the game's Power is 91,000 + 819,000 x GGG's relative strength (all 33 within 2,300 of
+/// his pictures, and every Protected count within 3 of GGG's commanders - VERIFIED 12-20 on all 33). Three pairs stood close
+/// (Craiceann Acropolis / Hrimnor Keep, Varashta Rampart / Lani Hua Palace, Skothe Garrison / Greatwolf Garrison); each went the way that keeps the
+/// pictures' order, which also fits the common drift of about 940 Power (HYPOTHESIS for the first pair: the other way is off by the same total).
+/// CLAUDE-CHOICE(castle-names-stay): a castle keeps its name when another faction takes it | IMPLIES: HYPOTHESIS - his Ezomyte list holds Karui and
+/// Maraketh words (Hinekora, Ngamahu, Varashta, Shakari), so the name is not the holder's; if names change with the holder, these go wrong and he renames them.
 /// </summary>
 public static class CastleNames
 {
@@ -105,5 +110,39 @@ public static class CastleNames
         [55] = "Shakari Acropolis",
         [75] = "Garukhan Keep",
         [48] = "Craiceann Refuge",
+        // His pictures of the Ezomyte list, 12-20 21:40 UTC (by castle number).
+        [0] = "Hinekora Hold",
+        [6] = "Khatal Bastion",
+        [7] = "Khatal Keep",
+        [8] = "Weylin Bastion",
+        [10] = "Hinekora Manor",
+        [14] = "Greatwolf Refuge",
+        [18] = "Valako Manor",
+        [19] = "Craiceann Acropolis",
+        [20] = "Varashta Manor",
+        [33] = "Varashta Rampart",
+        [34] = "Garukhan Hold",
+        [35] = "Greatwolf Stronghold",
+        [37] = "Ngamahu Stronghold",
+        [39] = "Rashi Manor",
+        [41] = "Skothe Garrison",
+        [44] = "Lani Hua Stronghold",
+        [46] = "Kitava Stronghold",
+        [49] = "Rigwald Fortress",
+        [54] = "Tawhoa Manor",
+        [56] = "Rigwald Bastion",
+        [60] = "Shakari Redoubt",
+        [65] = "Ngamahu Hold",
+        [69] = "Sione Manor",
+        [71] = "Lundara Refuge",
+        [72] = "Rongokurai Manor",
+        [73] = "Gull Keep",
+        [77] = "Ngamahu Manor",
+        [80] = "Weylin Refuge",
+        [86] = "Hrimnor Keep",
+        [90] = "Solerai Redoubt",
+        [93] = "Greatwolf Garrison",
+        [94] = "Lani Hua Palace",
+        [97] = "Khatal Redoubt",
     };
 }
