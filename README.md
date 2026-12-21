@@ -1,12 +1,19 @@
 # POE AIO
 
-**An all-in-one companion app for Path of Exile 2 on Windows.** Copy an item in the game and it is priced against live trade listings; your
-stash tabs are priced and lit up in the game; your loot filter, the trade site, a price monitor and a compendium of the game's own data sit in
-the same window beside the game.
+**An all-in-one companion app for Path of Exile 2 on Windows.** Copy an item in the game and it is priced against live trade listings.
+Your Waystones, tablets and stash tabs are read and priced, and the valuable ones are ringed over the game. A crafting planner, a loot
+filter editor, the Conquerors of Wraeclast castle map, a campaign guide, the trade site, a price monitor and a compendium of the game's own
+data sit in the same window - and you can ask it things out loud while you play.
 
 ![The price check: a copied unique priced against its listings, with Currency Exchange prices across the top](docs/readme/price-check.png)
 
 ## What it does
+
+- [Price check](#price-check---ctrlc-an-item-in-the-game) - [Waystones, tablets and your stash](#waystones-tablets-and-your-stash) -
+  [Crafting bases](#crafting-bases---plan-a-craft-and-what-it-costs) - [Prices across the top](#prices-across-the-top) -
+  [Loot filter](#loot-filter) - [Castle war](#castle-war---conquerors-of-wraeclast) - [Campaign](#campaign-mode) -
+  [Compendium](#compendium---read-from-the-games-own-files) - [Item search and the price monitor](#item-search-live-searches-and-the-price-monitor) -
+  [Overlays](#overlays-over-the-game) - [The assistant](#ask-it-while-you-play---the-assistant) - [Coming next](#coming-next) - [Credits](#credits-and-thanks)
 
 ### Price check - Ctrl+C an item in the game
 - The app reads the copied item (Ctrl+Alt+C adds each modifier's tier), searches the trade site for items like it and prices it.
@@ -29,28 +36,80 @@ the same window beside the game.
   </tr>
 </table>
 
-### Stash tabs and net worth
-- Reads your public stash tabs, prices every item and draws each tab as the game lays it out, notable items marked.
-- **Price brackets** (100+, 50-100, 20-50 chaos ...): pick one and the matching items are ringed over the game's own stash tab.
-- Waystones and precursor tablets are priced from a table of live listings; "Read the page open in game" prices the tab on your screen.
+### Waystones, tablets and your stash
+- **Read the page open in game**: open your Waystones, your tablets, a tab of your shop or an ordinary stash tab and press the button - in the
+  app, or on the small bar over the game. The app moves the pointer over each slot and copies it with Ctrl+C (no clicks, no other keys),
+  then prices every item on the page.
+- **Waystones are priced on their own**: a table of live listings by tier and by Monster Rarity, Monster Effectiveness, Item Rarity and Pack
+  Size is kept fresh in the background, a part at a time, so a page is priced the moment it is read.
+- **Tablets too**: each kind (Breach, Delirium, Ritual, Abyss, Overseer, Temple, Expedition, Irradiated) is priced by the lines that matter
+  on it, against listings with all their uses left.
+- **Ringed in the game**: the priced items are ringed over the game's own stash page; pick a price bracket and only those light up.
+- **Your shop**: a tab of your merchant is read the same way and every asking price is held against the market - the ones that are off are
+  listed and marked in the game.
+- **Public stash tabs**: load your public tabs, price every item and see each tab as the game lays it out, notable items marked.
 - **Net worth**: Ctrl+C your currency stacks in the game and the card adds them up at Currency Exchange prices.
 
-![Stash tabs: a currency tab priced slot by slot, price brackets and the net worth card](docs/readme/stash-tabs.png)
+<table>
+  <tr>
+    <td width="50%"><img src="docs/readme/stash-waystones.png" alt="A page of Waystones read from the game and priced, with the Waystone price table and price brackets"></td>
+    <td width="50%"><img src="docs/readme/stash-tabs.png" alt="Stash tabs: a currency tab priced slot by slot, price brackets and the net worth card"></td>
+  </tr>
+  <tr>
+    <td>A Waystone page read from the game: each Waystone priced, the price table and the brackets.</td>
+    <td>A public currency tab priced slot by slot, and the net worth card.</td>
+  </tr>
+</table>
+
+### Crafting bases - plan a craft and what it costs
+- Build a base to craft on: item class and attributes, any base of the class or one base, rarity, item level, sockets and the modifiers it
+  must start with (up to a tier). Its price comes from the trade site.
+- Set its outcomes - the best, middle and worst case - and the currency that makes each line: an orb, an essence, an omen.
+- The odds of each case are worked out from the game's own modifier pool and poe2db's weights ("0.53% · 1 in 189"), with what one try
+  costs, what it costs until it hits, and what the finished item sells for - so you can see whether a craft pays before you start it.
+
+![Crafting bases: a list of bases with their prices, and the outcomes of a boots craft with their odds and costs](docs/readme/crafting-bases.png)
+
+### Prices across the top
+- Currency Exchange prices for the currencies you pick (several sets, arrows to switch), each tile with its ratios, volume and recent change,
+  and which currency is cheapest to pay for it with. Show a price, the price per orb, or the ratio.
+- **Prices in**: one click switches every price in the app between exalted, divine and chaos orbs.
+- **Price history**: the chart button on a tile draws its price by the hour, day or week, from GGG's hourly exchange history.
+- **Headhunter and Mageblood**: their prices (not corrupted) are tracked every hour beside the currencies, with the same charts.
+- An **Update** button that takes the newest version from GitHub when one is out.
+
+<img src="docs/readme/price-history.png" width="440" alt="Price history of the Divine Orb by the hour, with a point's price on hover">
 
 ### Loot filter
 - Opens the filter you use (NeverSink's, from FilterBlade or the game's folder) as brackets - Jackpot, Great, Good, Fine and down - with each
   bracket's look and sound; drag an item to another bracket, split a base by item level, rarity or tier, and the change list says what moved.
 - Bases and uniques can be priced right on the page, and **Save to the game** writes the filter where the game reads it.
-- Type what you want to see or hide ("two-handed swords from level 72, rares only tier 5"), or press F9 and say it (needs Claude Code, below).
+- Type what you want to see or hide ("two-handed swords from level 72, rares only tier 5"), or press F9 and say it.
+- FilterBlade's own site is inside the app too, on the Compendium.
 
 ![Loot filter: the currency brackets of a NeverSink filter, with the change list](docs/readme/loot-filter.png)
 
+### Castle war - Conquerors of Wraeclast
+- The war's map from GGG's own public castle list, read again every 5 minutes while it shows: every castle with its faction, commanders,
+  strength and the castles linked to it, named where the name is known.
+- Mark your castle and the one you are heading for: the way there along the map's links, and the nearest castles of the other factions.
+- **Arrows over the Atlas**: a small bar over the game points you to the castle you are heading for as you move around the Atlas.
+
+![Castle war: the castle map around your castle, the way to the castle you picked and its details](docs/readme/castle-war.png)
+
+### Campaign mode
+- Switch on Campaign mode and the app follows the game's log: the zone you are in, its monster level and your character's level.
+- Press F3 in the game for a panel over it with the zone's layouts and layout clues, from Mobalytics' campaign layout guides, and the next zone.
+- The Compendium's **Campaign** tab has the same guide act by act, and the **Skill tree** counts the passive and weapon set points your
+  quests gave the character you are playing, read from the game's log.
+
 ### Compendium - read from the game's own files
-- **Modifiers** by item class and base, with tiers, item level ranges, tags and spawn weights; **Uniques** with their lines; **Skills**,
-  **Keywords** and the **Campaign**.
-- A **Regex** tab for stash search strings (with a Waystone regex builder), the **Castle war** map for Conquerors of Wraeclast, the **Skill tree**
-  with Path of Building build import, and FilterBlade inside the app.
-- It is read again when the game updates, so it is always the current patch.
+- **Modifiers** by item class and base, with tiers, item level ranges, tags and spawn weights; **Uniques** with their lines; **Skills** and
+  **Keywords**. It is read again when the game updates, so it is always the current patch.
+- **New in 1.0**: sections at the top that hold what 0.5 did not have - uniques, gems, modifier families and keywords - and marks on what changed.
+- **Regex**: stash search strings you keep and copy with a click, and a **Waystone regex builder** (at least this much Monster Rarity, Item
+  Rarity, Pack Size and so on, within the game's 250 characters).
+- **Skill tree** with Path of Building build import, the **Castle war** map, the **Campaign** guide and FilterBlade.
 
 <table>
   <tr>
@@ -63,14 +122,27 @@ the same window beside the game.
 - The trade site inside the app, signed in once. Every search is kept in a **search history** - the two newest days open, older days folded under one head.
 - Make a search live and it keeps watching for new listings; several live searches run at once.
 - **Price monitor**: runs a search again on a timer and notes which listings left, stayed or dropped their price - what items really sell for.
-- **Crafting bases**: keep a list of bases you craft on, with their prices and the currency, odds and cost of each outcome.
 
 <img src="docs/readme/search-history.png" width="360" alt="Item search: the search history by day, older days folded">
 
-### Across the top
-- Currency Exchange prices for the currencies you pick (several sets, arrows to switch), with their ratios, volume, recent change and price
-  history charts. Headhunter and Mageblood prices sit beside them.
-- An **Update** button that takes the newest version from GitHub when one is out.
+### Overlays over the game
+They draw over the game (windowed or borderless):
+- **Stash rings** on a Waystone, tablet, shop or stash page, with the read button's bar.
+- **Alt overlay**: hold Alt over an item in the game and a panel beside the pointer shows how good each modifier's roll and tier is for the
+  item's level.
+- **Castle arrows** over the Atlas, the **campaign panel** (F3) and the **assistant's panel** (F9).
+
+### Ask it while you play - the assistant
+- Hold **F9** in the game and say what you want - "what's a divine worth", "hide two-handed swords below tier 5". The speech becomes text on
+  your PC (Whisper; the recording stays in memory), and Claude Code answers through the app's own tools, which the app serves to it as an
+  **MCP server**: prices, your recent price checks, the price monitors, the Compendium, where you are in the campaign, the app's settings and
+  the loot filter.
+- The answer shows in a small panel over the game and fades away. Questions can be typed in the app too.
+- Needs Claude Code installed and signed in; it runs on your own Claude plan.
+
+### Coming next
+- A page for **buying Waystones and tablets**: Waystone listings sorted by how many of their modifiers feed each pool (Monster Effectiveness,
+  Item Rarity, Pack Size, Monster Rarity), and tablet searches where you pick the kind and then its common and less common lines.
 
 ## Getting it
 
@@ -86,9 +158,30 @@ The app is then `src\App\bin\Release\net10.0-windows\PoE2PriceTool.App.exe`. The
 [`tools/friend/GIT_UPDATES.md`](tools/friend/GIT_UPDATES.md).
 
 Optional: [Path of Building 2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2) for the uniques' lines (if it is not installed
-the app fetches the same files from its GitHub), and Claude Code for the in-app assistant (F9: typed or spoken questions, loot filter changes).
+the app fetches the same files from its GitHub), and Claude Code for the assistant.
 
 Your settings, searches, sign-in and caches stay on your PC: this repository holds only the program, and `.gitignore` keeps everything else out.
+
+## Credits and thanks
+
+POE AIO stands on the work of these people and projects:
+
+- **NeverSink** - the loot filter the Loot filter page is built on ([NeverSink's filter for PoE2](https://github.com/NeverSinkDev/NeverSink-Filter-for-PoE2),
+  MIT), and **[FilterBlade](https://www.filterblade.xyz)** - its item lists and alert sounds (MIT, NeverSink), and the site itself on the Compendium.
+- **[Path of Building Community](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2)** - the Skill tree's path rules and drawing are
+  ported from Path of Building's own code (MIT, (c) 2016 David Gowor), builds are imported from its codes and files, and the uniques' lines
+  come from its data.
+- **[poe2db.tw](https://poe2db.tw)** - the modifier weights in the Compendium and the crafting odds (estimates from Krakenbul's recombinator
+  work, CC BY-NC-SA 3.0, credited wherever they show).
+- **[RePoE](https://repoe-fork.github.io/poe2/)** - lists of the game's base items and modifiers.
+- **[dat-schema](https://github.com/poe-tool-dev/dat-schema)** (poe-tool-dev, MIT) - how the game's data tables are laid out, so the app reads
+  them straight from the game.
+- **[LibGGPK3](https://github.com/aianlinb/LibGGPK3)** (aianlinb, AGPL-3.0) - reads the game's packed files and pictures.
+- **[poe2.re](https://github.com/veiset/poe2.re)** (veiset) - the Waystone regex's search anchors and number patterns.
+- **[Mobalytics](https://mobalytics.gg/poe-2)** - the campaign layout guides, read in the app when campaign mode asks for them.
+- **Whisper** (OpenAI's speech model, run by whisper.cpp through Whisper.net) and **NAudio** - speech to text on your PC.
+- **Claude Code** (Anthropic) and the **Model Context Protocol** C# SDK - the assistant.
+- **Grinding Gear Games** - the game, and the public trade site, Currency Exchange history, passive tree export and castle list the app reads.
 
 ## Fair use of the trade site
 
@@ -99,7 +192,8 @@ what you ask for.
 ## Not affiliated with Grinding Gear Games
 
 POE AIO is a fan-made tool. It is not affiliated with or endorsed by Grinding Gear Games; Path of Exile is a trademark of Grinding Gear Games.
-It reads the game's files on your PC, the items you copy and the stash tabs you show it.
+It reads the game's files on your PC, the game's log, the items you copy, the stash tabs you show it, and pictures of the game's
+window to find a stash page or the Atlas under its overlays.
 
 Licence: AGPL-3.0 (`LICENSE`), as the bundled game-file library LibGGPK3 is. The other libraries and data and their licences:
 `external/README.md`.
