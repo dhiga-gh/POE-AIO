@@ -51,14 +51,24 @@ public sealed partial class WaystonePricer
     // step finds the same listings (VERIFIED 12-18 on the 979 listings of his saved searches: Effectiveness rolls 13-16, 26-32 and 39-44, Monster Rarity
     // 18-19, 23-25, 30, 36-37, 40-44, 48, 50, 55, 59-62, 65-67, 70, 78-85); the table holds only the combinations a Waystone was seen in (106 for tier 15
     // with Pack Size left out, 148 with it, from those listings).
-    // CLAUDE-CHOICE(waystone-pack-size-t147): Pack Size is neither searched nor compared (PackSizeCounted false) - his 12-18 08:09 UTC words "We actively
-    // kind of don't want pack size" - until he answers T147 | IMPLIES: offline 61 of his 81 tier 15 Waystones within half to double of their own search
-    // (75 with it counted); a Waystone of Pack Size alone is priced as one with nothing.
-    public static readonly bool PackSizeCounted = false;
+    // Rounds 76-94: Pack Size was neither searched nor compared (waystone-pack-size-t147), on his 12-18 08:09 UTC words "We actively kind of don't want pack
+    // size, to be completely honest with you. So it's not like a bad thing to have pack size. It's just, it's bad because it takes away from those other three,
+    // and those are the only three things that people look for."
+    // Round 95: it is counted. Dillon 12-21 00:23 UTC, with his sales history (three tier 15 Waystones sold for 3 chaos each): "Are we sure about the pricing
+    // on some of these? ... these seem better than what the app said to price at"; VERIFIED 12-21 ~00:45 UTC on the trade site (instant buyout): at least as
+    // good on all four numbers they ask 13, 20 and 10 chaos (median of 5; 81, 76 and 381 listed), where the app had said 4 each - its listings as good on
+    // the three numbers had no Pack Size, or 7 to 10. His go, 00:39 UTC: "ok can we build the fix then for the pricing issue", and 00:40: "then commit it to
+    // github".
+    public static readonly bool PackSizeCounted = true;
     public static readonly IReadOnlyList<int> RarityFeet = [18, 23, 30, 36, 40, 48, 50, 55, 60, 66, 78];
     public static readonly IReadOnlyList<int> EffectivenessFeet = [13, 26, 39];
     public static readonly IReadOnlyList<int> ItemRarityFeet = [10, 21, 34, 50];
-    public static readonly IReadOnlyList<int> PackFeet = [20, 27, 40];
+    // CLAUDE-CHOICE(waystone-pack-feet): the table's Pack Size steps are 6, 13, 20 and 30 (were 20, 27 and 40, never used while Pack Size was not counted) -
+    // VERIFIED 12-21 on the 8,403 listings in his saved searches (tier 15 and up): Pack Size rolls 6-10, 13-19, 20-28 and 30-31, none at 11-12 or 29
+    // | IMPLIES: the table grows from about 169 cells to 373 for tier 15 and from 100 to 119 for tier 16 (the combinations seen), so the background takes
+    // about twice as long to fill and refreshes each cell as often (every 12 hours, one search every 1-2 minutes); a Waystone of Pack Size 6-10 is
+    // priced apart from one with none.
+    public static readonly IReadOnlyList<int> PackFeet = [6, 13, 20, 30];
 
     static int FootOf(int value, IReadOnlyList<int> feet) => feet.LastOrDefault(f => f <= value);
 
@@ -66,7 +76,7 @@ public sealed partial class WaystonePricer
     public static WaystoneGroup Foot(WaystoneStats s) =>
         new(s.Tier, FootOf(s.MonsterRarity, RarityFeet), FootOf(s.Effectiveness, EffectivenessFeet), FootOf(s.ItemRarity, ItemRarityFeet), PackSizeCounted ? FootOf(s.PackSize, PackFeet) : 0);
 
-    /// <summary>What a Waystone is compared on and searched by: its own numbers, its Pack Size left out while it is not counted (waystone-pack-size-t147).</summary>
+    /// <summary>What a Waystone is compared on and searched by: its own numbers (round 95: its Pack Size too).</summary>
     public static WaystoneGroup Wanted(WaystoneStats s) => PackSizeCounted ? Exact(s) : Exact(s) with { PackSize = 0 };
 
     /// <summary>The numbers a Waystone is compared on, in words.</summary>

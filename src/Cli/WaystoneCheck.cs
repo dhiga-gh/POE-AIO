@@ -106,7 +106,8 @@ static partial class WaystoneCheck
     }
 
     /// <summary>Round 61: a Waystone by its own numbers, from searches at hand only (nothing is sent). Round 76: the table at the feet of the roll bands,
-    /// each Waystone priced from the listings as good on its own numbers, Pack Size not counted (T147), its own search when too few are as good.</summary>
+    /// each Waystone priced from the listings as good on its own numbers, its own search when too few are as good. Round 95: Pack Size counted (his 12-21
+    /// 00:39 UTC "ok can we build the fix then for the pricing issue"), its steps 6, 13, 20 and 30.</summary>
     static void ByItsOwnNumbers(Engine e)
     {
         var file = Paths.Data("waystone-prices.json");
@@ -118,20 +119,23 @@ static partial class WaystoneCheck
         (double, int, int, int, int)[] Many(int count, double ex, int a, int b, int c, int pack) => Enumerable.Range(0, count).Select(_ => (ex, a, b, c, pack)).ToArray();
         WaystoneGroup G(int a, int b, int c, int pack = 0) => new(15, a, b, c, pack);
         string Cells(params WaystoneStats[] s) => string.Join(" | ", s.Select(x => string.Join(" / ", WaystonePricer.CellsUnder(x).Select(g => g.Words))));
-        Say("pack size not counted until T147", !WaystonePricer.PackSizeCounted && WaystonePricer.Foot(new(15, 41, 13, 22, 22)).PackSize == 0 && WaystonePricer.Wanted(new(15, 41, 13, 22, 22)) == G(41, 13, 22),
+        Say("pack size counted (round 95): searched and compared", WaystonePricer.PackSizeCounted && WaystonePricer.Foot(new(15, 41, 13, 22, 22)).PackSize == 20 && WaystonePricer.Wanted(new(15, 41, 13, 22, 22)) == G(41, 13, 22, 22),
             WaystonePricer.Wanted(new(15, 41, 13, 22, 22)).Words);
-        Say("the cell each falls in: its numbers at the feet of their roll bands", WaystonePricer.CellsUnder(new(15, 41, 13, 22, 22)).Single() == G(40, 13, 21)
+        Say("the cell each falls in: its numbers at the feet of their roll bands", WaystonePricer.CellsUnder(new(15, 41, 13, 22, 22)).Single() == G(40, 13, 21, 20)
             && WaystonePricer.CellsUnder(new(15, 19, 31, 52, 0)).Single() == G(18, 26, 50) && WaystonePricer.CellsUnder(new(15, 66, 16, 24, 0)).Single() == G(66, 13, 21)
-            && WaystonePricer.CellsUnder(new(15, 17, 12, 9, 8)).Single() == G(0, 0, 0) && WaystonePricer.CellsUnder(new(15, 50, 0, 31, 0)).Single() == G(50, 0, 21),
-            Cells(new(15, 41, 13, 22, 22), new(15, 19, 31, 52, 0), new(15, 66, 16, 24, 0), new(15, 17, 12, 9, 8), new(15, 50, 0, 31, 0)));
+            && WaystonePricer.CellsUnder(new(15, 17, 12, 9, 8)).Single() == G(0, 0, 0, 6) && WaystonePricer.CellsUnder(new(15, 50, 0, 31, 0)).Single() == G(50, 0, 21)
+            && WaystonePricer.CellsUnder(new(15, 43, 29, 23, 18)).Single() == G(40, 26, 21, 13) && WaystonePricer.CellsUnder(new(15, 59, 16, 14, 31)).Single() == G(55, 13, 10, 30),
+            Cells(new(15, 41, 13, 22, 22), new(15, 19, 31, 52, 0), new(15, 66, 16, 24, 0), new(15, 17, 12, 9, 8), new(15, 50, 0, 31, 0), new(15, 43, 29, 23, 18), new(15, 59, 16, 14, 31)));
         // His Waystone of 12-18 (Monster Rarity 67, Effectiveness 29, Pack Size 7; its own search said 30 chaos): now in Monster Rarity 66+ with Effectiveness 26+.
-        Say("his 67/29 Waystone: in Monster Rarity 66+ with Effectiveness 26+", WaystonePricer.CellsUnder(new(15, 67, 29, 0, 7)).Single() == G(66, 26, 0), Cells(new WaystoneStats(15, 67, 29, 0, 7)));
+        Say("his 67/29 Waystone: in Monster Rarity 66+ with Effectiveness 26+ (and Pack Size 6+)", WaystonePricer.CellsUnder(new(15, 67, 29, 0, 7)).Single() == G(66, 26, 0, 6), Cells(new WaystoneStats(15, 67, 29, 0, 7)));
         File.WriteAllText(Paths.EnsureParent(file), JsonSerializer.Serialize(new List<WaystoneSearch>
         {
-            Made(G(0, 0, 0), Many(10, cheap * 0.1, 10, 0, 10, 5)), Made(G(40, 0, 34), Many(10, cheap * 0.12, 41, 0, 35, 12)),
+            Made(G(0, 0, 0), Many(10, cheap * 0.1, 10, 0, 10, 5)), Made(G(40, 0, 34, 6), Many(10, cheap * 0.12, 41, 0, 35, 12)),
             Made(G(40, 26, 0), Many(6, cheap * 5, 48, 31, 0, 0).Concat(Many(4, cheap * 1, 41, 27, 0, 0)).ToArray()),
+            // round 95: the same numbers with Pack Size 30 and up ask more
+            Made(G(40, 26, 0, 30), Many(6, cheap * 8, 46, 31, 0, 31)),
             Made(G(60, 0, 0), Many(10, cheap * 1.2, 60, 0, 0, 0)), Made(G(66, 0, 0), Many(10, cheap * 2, 67, 0, 0, 0)),
-            Made(G(67, 0, 0), Many(10, cheap * 2.4, 67, 0, 0, 25)),
+            Made(G(67, 0, 0, 25), Many(10, cheap * 2.4, 67, 0, 0, 25)),
         }));
         var w = new WaystonePricer(e);
         string Said(WaystonePrice? p) => p is null ? "needs a search" : $"{p.Ex / cheap:0.##} x cheap{(p.AtLeast ? " at least" : "")}; {w.Result(p).Detail}";
@@ -139,20 +143,22 @@ static partial class WaystoneCheck
         bool Near(double? ex, double times) => ex is { } x && Math.Abs(x / cheap - times) < 1e-6;
         Say("from the table: the as good ones of the cell it falls in", Of(41, 0, 35, 9) is { AtLeast: false } a && Near(a.Ex, 0.12), Said(Of(41, 0, 35, 9)));
         Say("from the table: a combination's as good ones, not the cell's cheapest", Of(45, 31, 0, 0) is { AtLeast: false } b && Near(b.Ex, 5), Said(Of(45, 31, 0, 0)));
-        Say("from the table: its Pack Size changes nothing (T147)", Of(45, 31, 0, 30) is { AtLeast: false } b1 && Near(b1.Ex, 5), Said(Of(45, 31, 0, 30)));
+        Say("from the table: its Pack Size counts (round 95) - with Pack Size 30 the as good ones of its own cell, 8 against 5 without", Of(45, 31, 0, 30) is { AtLeast: false } b1 && Near(b1.Ex, 8), Said(Of(45, 31, 0, 30)));
+        Say("from the table: Pack Size 14 falls in a cell of its own (Pack Size 13+), not searched yet: no price", Of(45, 31, 0, 14) is null, Said(Of(45, 31, 0, 14)));
         Say("from the table: none as good, at least the dearest search under it", Of(47, 32, 0, 0) is { AtLeast: true } b2 && Near(b2.Ex, 1) && w.Result(b2).AtLeast, Said(Of(47, 32, 0, 0)));
         Say("the cell it falls in not at hand: no price yet", Of(49, 0, 0, 30) is null, Said(Of(49, 0, 0, 30)));
-        Say("one he checked himself: its own search", Of(67, 0, 0, 25) is { } c && Near(c.Ex, 2.4) && c.Search?.Group == G(67, 0, 0), Said(Of(67, 0, 0, 25)));
-        var page = new WaystoneStats[] { new(15, 41, 0, 35, 9), new(15, 41, 0, 35, 9), new(15, 45, 31, 0, 10), new(15, 47, 32, 0, 0), new(15, 49, 0, 0, 30) };
+        Say("one he checked himself: its own search (its Pack Size asked too)", Of(67, 0, 0, 25) is { } c && Near(c.Ex, 2.4) && c.Search?.Group == G(67, 0, 0, 25), Said(Of(67, 0, 0, 25)));
+        var page = new WaystoneStats[] { new(15, 41, 0, 35, 9), new(15, 41, 0, 35, 9), new(15, 45, 31, 0, 0), new(15, 47, 32, 0, 0), new(15, 49, 0, 0, 30) };
         var order = w.ExactFor(page);
         var groups = WaystonePricer.GroupsFor(page);
         // Round 94 (waystone-own-when-notable-ish): the 45/31 the table prices at half his notable price is checked by its own search as well.
         Say("a page: two of their own (the 47/32, too few as good; the 45/31, at half his notable price), its cells among its groups, one cell to search", order.Count == 4 && w.ExactAbout(page) == 2
-            && groups.Contains(G(40, 0, 34)) && groups.Contains(G(40, 26, 0)) && groups.Contains(G(48, 0, 0)) && w.SearchesAtMost(WaystonePricer.CellsFor(page)) == 1,
+            && groups.Contains(G(40, 0, 34, 6)) && groups.Contains(G(40, 26, 0)) && groups.Contains(G(48, 0, 0, 30)) && w.SearchesAtMost(WaystonePricer.CellsFor(page)) == 1,
             $"{order.Count} different, {w.ExactAbout(page)} of their own, {w.SearchesAtMost(WaystonePricer.CellsFor(page))} cell to search; groups {string.Join(" / ", groups.Select(g => g.Words))}");
         var table = w.Table(15);
         Say("the table: the plain search, his steps alone, then the cells listings were seen in", table.Take(7).SequenceEqual(WaystonePricer.Singles(15).Prepend(G(0, 0, 0)))
-            && table.Contains(G(48, 26, 0)) && table.Contains(G(40, 26, 0)) && table.Contains(G(40, 0, 34)) && table.Contains(G(66, 0, 0)) && table.Contains(G(0, 0, 10)),
+            && table.Contains(G(48, 26, 0)) && table.Contains(G(40, 26, 0)) && table.Contains(G(40, 0, 34, 6)) && table.Contains(G(66, 0, 0)) && table.Contains(G(0, 0, 10))
+            && table.Contains(G(40, 26, 0, 30)) && table.Contains(G(66, 0, 0, 20)),
             $"{table.Count}: {string.Join(" / ", table.Select(g => g.Words))}");
         var background = w.BackgroundOrder(page);
         Say("the background: the page's searches first, then the table's", background.Take(groups.Count).SequenceEqual(groups) && background.Contains(G(48, 26, 0)) && background.Distinct().Count() == background.Count,
@@ -161,26 +167,26 @@ static partial class WaystoneCheck
         Say("a table search's query", query.Contains("\"map_rare_monsters\":{\"min\":40}") && query.Contains("\"map_packsize\":{\"min\":20}") && !query.Contains("map_iir") && !query.Contains("map_magic_monsters"), query[..Math.Min(300, query.Length)]);
         // The tracer: a line a Waystone priced, in the data folder (a copy: POE2PT_DATA).
         var traced = File.Exists(WaystoneTrace.FileName) ? File.ReadAllLines(WaystoneTrace.FileName).Length : 0;
-        WaystoneTrace.Write(e, null, new WaystoneStats(15, 45, 31, 0, 10), Of(45, 31, 0, 10)!, null);
+        WaystoneTrace.Write(e, null, new WaystoneStats(15, 45, 31, 0, 0), Of(45, 31, 0, 0)!, null);
         var last = File.ReadAllLines(WaystoneTrace.FileName);
-        Say("the tracer writes a line", last.Length == traced + 1 && last[^1].Contains("\"how\":\"table\"") && last[^1].Contains("\"monsterRarity\":45") && last[^1].Contains("\"cell\":\"Monster Rarity 40+, Effectiveness 26+\""),
+        Say("the tracer writes a line", last.Length == traced + 1 && last[^1].Contains("\"how\":\"table\"") && last[^1].Contains("\"monsterRarity\":45") && last[^1].Contains("\"cell\":\"Monster Rarity 40+, Effectiveness 26+\"") && last[^1].Contains("\"packCounted\":true"),
             last.Length > 0 ? last[^1] : "none");
         // His 12-18 question: a page read again (some taken out, corrupted and put back). While the searches are fresh (7 h) a Waystone with the same
         // numbers is priced from what the first read found - the table, or its own search - with no search; one whose numbers changed is priced anew.
         // A check makes no trade-site request: a search here would fail, so a Waystone that searched shows as searched.
         File.WriteAllText(file, JsonSerializer.Serialize(new List<WaystoneSearch>
         {
-            Made(G(0, 0, 0), Many(10, cheap * 0.1, 10, 0, 10, 5)), Made(G(40, 0, 34), Many(10, cheap * 0.12, 41, 0, 35, 12)),
+            Made(G(0, 0, 0), Many(10, cheap * 0.1, 10, 0, 10, 5)), Made(G(40, 0, 34, 6), Many(10, cheap * 0.12, 41, 0, 35, 12)),
             Made(G(40, 26, 0), Many(6, cheap * 5, 48, 31, 0, 0).Concat(Many(4, cheap * 1, 41, 27, 0, 0)).ToArray()),
             Made(G(60, 0, 0), Many(10, cheap * 1.2, 60, 0, 0, 0)), Made(G(66, 0, 0), Many(10, cheap * 2, 67, 0, 0, 0)),
-            Made(G(67, 0, 0), Many(10, cheap * 2.4, 67, 0, 0, 25)),
-            // what the first read searched: the cell the 49/0/0 falls in, the 47/32's own search, and his steps alone
-            Made(G(48, 0, 0), Many(10, cheap * 1.1, 49, 0, 0, 0)), Made(G(47, 32, 0), Many(6, cheap * 3, 47, 32, 0, 0)),
+            Made(G(67, 0, 0, 25), Many(10, cheap * 2.4, 67, 0, 0, 25)),
+            // what the first read searched: the cell the 49/0/0/30 falls in, the 47/32's own search, and his steps alone
+            Made(G(48, 0, 0, 30), Many(10, cheap * 1.1, 49, 0, 0, 31)), Made(G(47, 32, 0), Many(6, cheap * 3, 47, 32, 0, 0)),
             // round 94: the 45/31's own search (its table price, half his notable price, is checked)
             Made(G(45, 31, 0), Many(6, cheap * 2.5, 45, 31, 0, 0)),
         }.Concat(WaystonePricer.Singles(15).Where(g => g != G(60, 0, 0)).Select(g => Made(g, Many(10, cheap * 0.05, g.MonsterRarity, 0, 0, 0))))));
         var again = new WaystonePricer(e);
-        var reread = page.Append(new WaystoneStats(15, 47, 32, 0, 14)).ToList();
+        var reread = page.ToList(); // round 95: the 47/32 with Pack Size 14 is no longer the same as the 47/32 (below, priced anew)
         var searched = new List<string>();
         var prices = reread.Select(s =>
         {
@@ -190,7 +196,7 @@ static partial class WaystoneCheck
         bool Is(int i, double times, bool own) => prices[i] is { AtLeast: false } p && Near(p.Ex, times) && (p.Search?.Group == WaystonePricer.Wanted(reread[i])) == own;
         Say("a page read again: the same numbers priced with no search (from the table, or the search of its own the first read made)",
             searched.Count == 0 && again.ExactAbout(reread) == 0 && again.SearchesAtMost(WaystonePricer.GroupsFor(reread)) == 0
-            && Is(0, 0.12, false) && Is(1, 0.12, false) && Is(2, 2.5, true) && Is(3, 3, true) && Is(4, 1.1, false) && Is(5, 3, true),
+            && Is(0, 0.12, false) && Is(1, 0.12, false) && Is(2, 2.5, true) && Is(3, 3, true) && Is(4, 1.1, false),
             searched.Count > 0 ? $"searched: {string.Join(", ", searched)}" : string.Join(" | ", prices.Select((p, i) => p is null ? "none" : $"{p.Ex / cheap:0.##} x cheap{(p.Search?.Group == WaystonePricer.Wanted(reread[i]) ? " (its own search)" : "")}")));
         // Round 77: the tracer's "table alone" leaves the Waystone's own search out (in round 76 it counted it, so it always said the same as the own search).
         var alone = again.Settled(new WaystoneStats(15, 47, 32, 0, 0), tableOnly: true, withoutOwn: true);
@@ -200,6 +206,8 @@ static partial class WaystoneCheck
             $"alone {Said(alone)}; with its own search {Said(withOwn)}");
         Say("a page read again: one whose numbers changed (47/32 corrupted to 52/32) is priced anew", again.Settled(new WaystoneStats(15, 52, 32, 0, 0)) is null,
             Said(again.Settled(new WaystoneStats(15, 52, 32, 0, 0))));
+        Say("a page read again (round 95): the 47/32 with Pack Size 14 is priced anew, not by the 47/32's own search", again.Settled(new WaystoneStats(15, 47, 32, 0, 14)) is null,
+            Said(again.Settled(new WaystoneStats(15, 47, 32, 0, 14))));
         // Round 77, the rolling refresh (his T148 B, 12-18 15:16 UTC: "It's just like a rolling update over 12 hours"): a table of 7 cells, the plain search
         // and his six steps alone (their listings in cells of their own).
         var now = DateTime.UtcNow;
