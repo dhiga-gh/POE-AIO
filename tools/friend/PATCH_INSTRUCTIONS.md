@@ -310,6 +310,26 @@ of them new (`src\Core\Filters\FilterUniquePrices.cs`, `src\Cli\FilterUniquesCom
   game refuses the whole filter otherwise), and the save says which. A base the game spells differently from FilterBlade's list ("Fist Of Kalguur",
   "Legacy of Edyrn's Tusks") is written the game's way, and the user's settings for it follow; a base the game does not have is never written.
 
+### Patch of 2026-12-21 (made against POE-AIO-patch-2026-12-20b) - price brackets lit in the game, brackets down to 3 chaos, castle names
+
+Apply it as the others, on top of 2026-12-20b. 10 changed files under `src` (none new), this file, and `GIT_UPDATES.md` and `pull-update.ps1`
+(in every package, unchanged). No file in `config` changes: leave the user's `config` and `data` folders as they are. Nothing is removed. No data step. A copy already switched to GitHub
+(`GIT_UPDATES.md`) needs no zip: its Update button takes the same changes.
+
+**Tell the user before the first start:** a Waystone the price table prices at 40% or more of the notable price now gets a trade search of
+its own as well (one search each; the window before a page is priced counts them).
+
+- **Price brackets (Stash tabs page) light up:** a click on a bracket rings its items in the game over the open stash page and lights them on
+  the app's grid, the rest dimmed; the step beside the game's button shows the bracket, and its arrows move to the next bracket that has items.
+  A second click on the bracket puts it out and the rings go back to how they were.
+- **More brackets:** at a notable price of 1 divine they are 100+, 50-100, 20-50, 10-20, 5-10, 3-5 and under 3 chaos (they stopped at
+  "under 10" before).
+- **The card counts the tab shown only** (it counted every tab read before, Waystones since used or corrupted among them).
+- **Waystones worth a fair share of the notable price get their own search:** above; it caught one the table priced at 12 chaos that its own
+  search put at 15.5.
+- **Castle war:** the 33 Ezomyte castles carry their names from the game's list; a name stays with its castle when another faction takes it,
+  and a name typed on the page still wins.
+
 ### Patch of 2026-12-20b (made against POE-AIO-patch-2026-12-19-catchup, takes the place of 2026-12-20) - the Update button, and the app on GitHub
 
 Apply it as the others, on top of 2026-12-19-catchup - or on top of 2026-12-20 if that one is already in; either way no other patch is needed
