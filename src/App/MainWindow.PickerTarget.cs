@@ -188,8 +188,10 @@ public partial class MainWindow
         var names = family.Tiers.Select(t => t.Name).Where(n => n.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var slotless = IsSlotless(family.Generation);
         var items = entry.Item.Mods;
+        // round 100: never a line the page knows is of the other side (a prefix and a suffix of one stat, as Item Rarity on an amulet, are two lines)
+        var side = family.Generation == "prefix" ? "P" : family.Generation == "suffix" ? "S" : "";
         bool Mine(ItemMod m, ModLine l) => slotless ? l.StatId.Length > 0 && m.StatId == l.StatId
-            : m.StatId != null && m.StatKey == l.StatKey && IsAffixLine(m) && m.ByYou == on.ByYou
+            : m.StatId != null && m.StatKey == l.StatKey && IsAffixLine(m) && m.ByYou == on.ByYou && (side.Length == 0 || SideOf(m) is not { Length: > 0 } s || s == side)
               && (ReferenceEquals(m, on) || m.Tiers.Any(t => names.Contains(t.Name)) || m.Tiers.All(t => t.Name.Length == 0) || !on.Tiers.Any(t => names.Contains(t.Name)));
         var picked = PickedMods(family, tier);
         var swaps = new List<(ItemMod Old, ItemMod New)>();

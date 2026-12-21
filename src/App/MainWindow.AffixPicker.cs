@@ -108,7 +108,11 @@ public partial class MainWindow
         {
             if (IsSlotless(generation))
                 return mods.FirstOrDefault(m => m.StatId != null && f.Lines.Any(l => l.StatId.Length > 0 && l.StatId == m.StatId));
-            var affix = mods.Where(m => IsAffixLine(m) && m.StatId != null).ToList();
+            // Round 100, Dillon 12-21 13:2x UTC: "when i added rarity as a suffix it took away rarity from prefix that mod can roll in both pools". A line the
+            // page knows is of the other side (its tier says "P" or "S") is never this side's modifier, whatever its stat - the suffix "Rarity of Items found"
+            // no longer marks, nor replaces, the prefix "Hoarder's" line of the same stat; a line whose side is not known still matches by its stat.
+            var side = f.Generation == "prefix" ? "P" : f.Generation == "suffix" ? "S" : "";
+            var affix = mods.Where(m => IsAffixLine(m) && m.StatId != null && (side.Length == 0 || SideOf(m) is not { Length: > 0 } s || s == side)).ToList();
             var names = f.Tiers.Select(t => t.Name).Where(n => n.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
             if (names.Count > 0 && affix.FirstOrDefault(m => f.Lines.Any(l => l.StatKey == m.StatKey) && m.Tiers.Any(t => names.Contains(t.Name))) is { } named)
                 return named;
