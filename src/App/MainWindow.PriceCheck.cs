@@ -76,6 +76,10 @@ public sealed class CheckEntry : INotifyPropertyChanged
     /// <summary>His pick on the page's rarity switch: "normal", "magic", "rare" or "any"; null until he picks, and the search keeps to the item's own rarity
     /// (PriceOptions.Rarity). Dillon 12-12 11:01 UTC: "a little slider kind of thing of like normal magic rare for it".</summary>
     public string? SearchRarity { get; set; }
+    /// <summary>Round 101, Switch base: the base the item was on before he first switched it (null when not switched, or switched back to it).</summary>
+    public string? SwitchedFrom { get; set; }
+    /// <summary>"defences" or "damage" once a switch dropped them, as the new base's numbers could not give them (switch-base-figures); else null.</summary>
+    public string? FiguresDropped { get; set; }
     /// <summary>The trade site's totals he ticked on this item's page, by pseudo id: each searched in place of the lines it adds up (Dillon 12-06 05:12:
     /// "search for total elemental resistance rather than to search for the resistances individually").</summary>
     public HashSet<string> Totals { get; } = new(StringComparer.Ordinal);
@@ -805,6 +809,12 @@ public partial class MainWindow
             d.Add(Note("Other text in the copy, not read as its lines: " + string.Join("; ", entry.OtherText)));
         if (entry.Dirty && !entry.Busy)
             d.Add(Note("You changed this item after its price: the prices and listings below are of the item before. The ticks show what \"Search again\" will search."));
+        // Round 101: a switched base says what it was, and what of the old base could not come along (switch-base-figures).
+        if (entry.SwitchedFrom is { } switchedFrom)
+            d.Add(Note((switchedFrom.Equals(item.BaseType, StringComparison.OrdinalIgnoreCase) ? $"Switched back to {switchedFrom}: its modifiers kept, its implicit the base's"
+                           : $"Switched from {switchedFrom}: its modifiers kept, its implicit the new base's")
+                       + (entry.FiguresDropped is { } dropped ? $". Its {dropped} were dropped at the switch (a base's own numbers are not in the game data the app reads), so they are not shown or searched - its lines are. Copy it again in the game to bring them back."
+                           : item.Pdps is not null || item.Edps is not null ? $"; its damage worked out for {item.BaseType}." : ".")));
         // A made item's rarity and item level stay changeable on its page (Dillon 12-06 05:09: "it'd be great if like what you select there also becomes
         // selectable settings when you have the page up for it. So like here I selected rare, but it'd be great if I could also configure it to be rare.").
         if (entry.Made) AddMadeItemControls(d, entry);
@@ -1154,12 +1164,22 @@ public partial class MainWindow
             ToolTipService.SetShowOnDisabled(baseBox, true);
             baseBox.Checked += (_, _) => entry.MatchBase = true;
             baseBox.Unchecked += (_, _) => entry.MatchBase = false;
-            right.Children.Add(new Border
+            var basePill = new Border
             {
                 Background = CheckBrush("SurfaceRaised"), BorderBrush = CheckBrush("OutlineStrong"), BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(999), Height = 28, Padding = new Thickness(10, 0, 12, 0), HorizontalAlignment = HorizontalAlignment.Right,
                 Margin = new Thickness(0, 0, 0, 6), Child = baseBox,
-            });
+            };
+            // Round 101 (Dillon 12-21 21:12 UTC: "Like at the top section here, if you want to put a switch base button."): beside "This base only".
+            if (CanSwitchBase(entry, itemClass))
+                right.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Children = { SwitchBaseButton(entry), basePill } });
+            else right.Children.Add(basePill);
+        }
+        else if (CanSwitchBase(entry, itemClass))
+        {
+            var alone = SwitchBaseButton(entry);
+            alone.Margin = new Thickness(0, 0, 0, 6);
+            right.Children.Add(alone);
         }
         if (kind is "similar" or "skipped" && !entry.Made) right.Children.Add(RaritySwitch(entry, kind));
         // One more price on this item only (Dillon 12-06 02:30: "Maybe rather than the settings page, well, maybe leave it there too, but can we also

@@ -457,6 +457,44 @@ public static partial class NewItemChoice
         return (mods, read.Unmatched);
     }
 
+    /// <summary>
+    /// Round 101, Switch base (Dillon 12-21 21:12 UTC: "There needs to be a way to switch bases as well. Like at the top section here, if you want to put a
+    /// switch base button."): a base's implicit lines (the game files' "+(20-30)% to Fire Resistance") as an item of that base would carry them, each read
+    /// by the copy's own reader as UniqueMods reads a unique's, so each has its trade stat and its range.
+    /// CLAUDE-CHOICE(switch-base-implicit-roll): each number is put at the same place in its range as the item's old implicit stood in its own (29 of
+    /// 20-30 becomes 29 of 20-30), rounded to a whole number where the range is whole; at its low end when the old implicit's place is not known (no
+    /// implicit, or no range) | IMPLIES: a Topaz Ring with a high lightning roll becomes a Ruby Ring with a high fire roll, not an average one.
+    /// </summary>
+    public static List<ItemMod> BaseImplicitMods(string itemClass, string baseName, string rarity, IReadOnlyList<string> lines, double? fraction, Engine e)
+    {
+        var wanted = lines.Where(l => l.Trim().Length > 0).ToList();
+        if (wanted.Count == 0) return [];
+        if (e.Stats is null || e.Names is null) return wanted.Select(l => new ItemMod { Kind = "implicit", Text = AsCopiedAt(l, fraction ?? 0) }).ToList();
+        var parsed = wanted.Select(l => CopiedItemParser.ModsFromLines([AsCopiedAt(l, fraction ?? 0) + " (implicit)"])).ToList();
+        var read = CopiedItemReader.ToTradeItem(new CopiedItem
+        {
+            ItemClass = PickOf(itemClass)?.Name ?? itemClass, Rarity = rarity, TypeLine = baseName, BaseType = baseName,
+            Mods = parsed.Where(p => p.Count == 1).Select(p => p[0]).ToList(),
+        }, e);
+        var mods = new List<ItemMod>();
+        for (int i = 0, k = 0; i < wanted.Count; i++)
+            mods.Add(parsed[i].Count == 1 && k < read.Item.Mods.Count ? read.Item.Mods[k++] : new ItemMod { Kind = "implicit", Text = wanted[i] });
+        return mods;
+    }
+
+    /// <summary>A line with ranges as the advanced copy writes it, each number at `fraction` (0 its low end, 1 its high end) of its range: "+(20-30)%" at
+    /// 0.9 -> "+29(20-30)%"; whole where both ends are whole, else to one decimal.</summary>
+    public static string AsCopiedAt(string line, double fraction) => UniqueRange().Replace(line, m =>
+    {
+        var low = double.Parse(m.Groups["low"].Value, System.Globalization.CultureInfo.InvariantCulture);
+        var high = double.Parse(m.Groups["high"].Value, System.Globalization.CultureInfo.InvariantCulture);
+        var at = low + Math.Clamp(fraction, 0, 1) * (high - low);
+        var whole = !m.Groups["low"].Value.Contains('.') && !m.Groups["high"].Value.Contains('.');
+        var number = whole ? Math.Round(at, MidpointRounding.AwayFromZero).ToString(System.Globalization.CultureInfo.InvariantCulture)
+            : Math.Round(at, 1, MidpointRounding.AwayFromZero).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+        return number + m.Value;
+    });
+
     /// <summary>The lines UniqueMods made (F4, round 17's fix pass): the pricer's reasons say such a line left out of the search was "not ticked when
     /// made" rather than "unticked by you".</summary>
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ItemMod, object> MadeLines = new();

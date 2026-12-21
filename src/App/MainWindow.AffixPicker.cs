@@ -1120,7 +1120,7 @@ public partial class MainWindow
     void StartPickerCheckHooks()
     {
         if (!TestMode) return;
-        if (new[] { "POE2PT_PICKER", "POE2PT_NEW_ITEM", "POE2PT_CRAFT_PICKER", "POE2PT_LINE_EDIT", "POE2PT_LINE_CLICK" }.All(v => Environment.GetEnvironmentVariable(v) is not { Length: > 0 })) return;
+        if (new[] { "POE2PT_PICKER", "POE2PT_NEW_ITEM", "POE2PT_CRAFT_PICKER", "POE2PT_LINE_EDIT", "POE2PT_LINE_CLICK", "POE2PT_SWITCH_BASE" }.All(v => Environment.GetEnvironmentVariable(v) is not { Length: > 0 })) return;
         RunPickerCheckHooks();
     }
 
@@ -1158,6 +1158,21 @@ public partial class MainWindow
             Log.Info("Check run: New item opens.");
             CloseAfter(this, seconds);
             NewItem_Click(this, new RoutedEventArgs());
+            return;
+        }
+        // Round 101: POE2PT_SWITCH_BASE=<base name> opens Switch base on the selected check (else the list's first) once it is priced; the window's own
+        // hook (PickBaseAsync) picks that base, and POE2PT_SWITCH_BASE_MAKE=1 presses "Switch to it".
+        if (Environment.GetEnvironmentVariable("POE2PT_SWITCH_BASE") is { Length: > 0 })
+        {
+            for (var waited = 0; waited < 150 && _checks.Count == 0; waited++) await Task.Delay(1000);
+            await Task.Delay(1500);
+            if ((CheckList.SelectedItem as CheckEntry ?? _checks.FirstOrDefault()) is not { } toSwitch) return;
+            CheckList.SelectedItem = toSwitch;
+            for (var waited = 0; waited < 60 && toSwitch.Busy; waited++) await Task.Delay(1000);
+            await Task.Delay(1000);
+            Log.Info($"Check run: Switch base opens on {toSwitch.Title} ({toSwitch.Item.BaseType}).");
+            CloseAfter(this, seconds);
+            await PickBaseAsync(toSwitch);
             return;
         }
         if (int.TryParse(Environment.GetEnvironmentVariable("POE2PT_LINE_EDIT"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var pencil) && pencil > 0)

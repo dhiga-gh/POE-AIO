@@ -324,7 +324,7 @@ public partial class MainWindow
         // Hovering a figure lists its numbers (Dillon 12-15 02:2x UTC: "when you hover over armor, it says you all the numbers"), the same as the buttons
         // above the "At least" boxes (FigureNumbers).
         string FigureTip(string key) => string.Join("\n", FigureNumbers(item, key, planned.OwnFigures?.TryGetValue(key, out var o) == true ? o : null,
-            _e.Settings.Pricing.SimilarPercent).Select(n => $"{n.Value:0}  {n.Caption}"));
+            _e.Settings.Pricing.SimilarPercent, entry.SwitchedFrom is not null).Select(n => $"{n.Value:0}  {n.Caption}"));
         if (attack)
             Figure("Damage per second", $"{item.Dps ?? 0:0}", TextColour(), 1.4, $"phys {item.Pdps ?? 0:0} · ele {item.Edps ?? 0:0}", tip: FigureTip("pdps"));
         // CLAUDE-CHOICE(figure-sub-as-copied): a defence's small word is "as copied" (or "in game" on a stash item), where it was the game's
@@ -863,7 +863,7 @@ public partial class MainWindow
                 // The price foot says at once that the price is of the item before (review P-F3); the box he types in is not redrawn.
                 if (CheckList.SelectedItem == entry) ShowCheckPrice(entry);
             };
-            var options = FigureNumbers(item, key, ownValue, pct);
+            var options = FigureNumbers(item, key, ownValue, pct, entry.SwitchedFrom is not null);
             if (options.Count > 0)
             {
                 // Round 46b - Dillon 12-15 07:20 UTC (00:20 his time): "the buttons aren't the same size. This is, like, meets none of our UI standards here. This is
@@ -963,7 +963,7 @@ public partial class MainWindow
     /// search's number, similarPercent of the item's own figure. A number the same as one before it (rounded) is left out.
     /// CLAUDE-CHOICE(figure-numbers-which): these five, in this order | IMPLIES: an item at 20% quality with no runes shows its own number once.
     /// </summary>
-    static List<(double Value, string Caption, string Tip)> FigureNumbers(TradeItem item, string key, double? ownValue, int pct)
+    static List<(double Value, string Caption, string Tip)> FigureNumbers(TradeItem item, string key, double? ownValue, int pct, bool switched = false)
     {
         static double? Pick(RuneAdjust.Numbers n, string key) => key switch
         {
@@ -988,8 +988,10 @@ public partial class MainWindow
             "ar" => item.ArmourShown ?? item.Armour, "ev" => item.EvasionShown ?? item.Evasion, "es" => item.EnergyShieldShown ?? item.EnergyShield,
             _ => item.SiteFigures && !elemental ? null : Pick(RuneAdjust.Of(item, false), key),
         };
-        Add(shown, (item.SiteFigures ? "in game" : "as copied") + quality + (runesHere ? " · with its runes" : ""),
-            $"The item as {(item.SiteFigures ? "the game shows it" : "copied")}{(elemental ? "" : $", at its own {q}% quality")}{(runesHere ? ", its runes counted" : "")}.");
+        // Round 101: a weapon moved to another base (Switch base) has its damage worked out for that base, not copied from the game.
+        Add(shown, (switched ? "worked out" : item.SiteFigures ? "in game" : "as copied") + quality + (runesHere ? " · with its runes" : ""),
+            switched ? $"The item's damage worked out for its new base{(elemental ? "" : $", at its own {q}% quality")}{(runesHere ? ", its runes counted" : "")}."
+                     : $"The item as {(item.SiteFigures ? "the game shows it" : "copied")}{(elemental ? "" : $", at its own {q}% quality")}{(runesHere ? ", its runes counted" : "")}.");
         var site = item.SiteFigures ? "as the trade site counts it" : raised ? "at 20% quality" : elemental ? "" : $"at {q}% quality";
         if (runesHere && (raised || item.SiteFigures))
             Add(Pick(RuneAdjust.AsSite(item, false), key), $"{site} · with its runes", $"The item {site}, its runes counted.");
@@ -1027,18 +1029,26 @@ public partial class MainWindow
 
     /// <summary>The item copied (its lines in a list of its own, the lines themselves shared), with a new rarity or item level when given - a TradeItem's
     /// fields are fixed once made.</summary>
-    static TradeItem CopyItem(TradeItem i, string? rarity = null, int? level = null, bool? corrupted = null, int? sockets = null) => new()
+    static TradeItem CopyItem(TradeItem i, string? rarity = null, int? level = null, bool? corrupted = null, int? sockets = null, SwitchedBase? switched = null) => new()
     {
-        Name = i.Name, TypeLine = i.TypeLine, BaseType = i.BaseType, ItemClass = i.ItemClass, Rarity = rarity ?? i.Rarity, FrameType = rarity is null ? i.FrameType : FrameOf(rarity),
-        ItemLevel = level ?? i.ItemLevel, W = i.W, H = i.H,
-        Icon = i.Icon, StackSize = i.StackSize, Identified = i.Identified, Corrupted = corrupted ?? i.Corrupted, Note = i.Note, Mods = [.. i.Mods],
-        Properties = [.. i.Properties], Sockets = sockets ?? i.Sockets, Quality = i.Quality, AttacksPerSecond = i.AttacksPerSecond, Dps = i.Dps, Pdps = i.Pdps,
-        Edps = i.Edps, Armour = i.Armour, Evasion = i.Evasion, EnergyShield = i.EnergyShield, SiteFigures = i.SiteFigures,
+        Name = i.Name, TypeLine = switched?.TypeLine ?? i.TypeLine, BaseType = switched?.BaseType ?? i.BaseType, ItemClass = i.ItemClass, Rarity = rarity ?? i.Rarity,
+        FrameType = rarity is null ? i.FrameType : FrameOf(rarity), ItemLevel = level ?? i.ItemLevel, W = i.W, H = i.H,
+        Icon = switched is null ? i.Icon : "", StackSize = i.StackSize, Identified = i.Identified, Corrupted = corrupted ?? i.Corrupted, Note = i.Note, Mods = [.. i.Mods],
+        Properties = switched is null ? [.. i.Properties] : [], Sockets = sockets ?? i.Sockets, Quality = i.Quality,
+        AttacksPerSecond = switched?.Weapon?.Aps ?? i.AttacksPerSecond, Dps = switched is { } w1 && (w1.Weapon is not null || w1.NoFigures) ? w1.Weapon?.Dps : i.Dps,
+        Pdps = switched is { } w2 && (w2.Weapon is not null || w2.NoFigures) ? w2.Weapon?.Pdps : i.Pdps,
+        Edps = switched is { } w3 && (w3.Weapon is not null || w3.NoFigures) ? w3.Weapon?.Edps : i.Edps,
+        Armour = switched is { NoFigures: true } ? null : i.Armour, Evasion = switched is { NoFigures: true } ? null : i.Evasion,
+        EnergyShield = switched is { NoFigures: true } ? null : i.EnergyShield, SiteFigures = i.SiteFigures,
         // The full item display's fields (Dillon 12-06 06:52: "I'd rather just have the full item display"), kept through an edit.
-        ArmourAugmented = i.ArmourAugmented, EvasionAugmented = i.EvasionAugmented, EnergyShieldAugmented = i.EnergyShieldAugmented,
-        ArmourShown = i.ArmourShown, EvasionShown = i.EvasionShown, EnergyShieldShown = i.EnergyShieldShown, Desecrated = i.Desecrated,
-        Fractured = i.Fractured, Mirrored = i.Mirrored, RequiredLevel = i.RequiredLevel, RequiredStr = i.RequiredStr, RequiredDex = i.RequiredDex,
-        RequiredInt = i.RequiredInt, Socketed = sockets is { } kept && i.Socketed.Count > kept ? [.. i.Socketed.Take(kept)] : [.. i.Socketed], GrantedSkills = [.. i.GrantedSkills], BaseArt = i.BaseArt,
+        ArmourAugmented = switched is null && i.ArmourAugmented, EvasionAugmented = switched is null && i.EvasionAugmented,
+        EnergyShieldAugmented = switched is null && i.EnergyShieldAugmented,
+        ArmourShown = switched is { NoFigures: true } ? null : i.ArmourShown, EvasionShown = switched is { NoFigures: true } ? null : i.EvasionShown,
+        EnergyShieldShown = switched is { NoFigures: true } ? null : i.EnergyShieldShown, Desecrated = i.Desecrated,
+        Fractured = i.Fractured, Mirrored = i.Mirrored, RequiredLevel = switched?.RequiredLevel ?? i.RequiredLevel, RequiredStr = switched is null ? i.RequiredStr : 0,
+        RequiredDex = switched is null ? i.RequiredDex : 0, RequiredInt = switched is null ? i.RequiredInt : 0,
+        Socketed = sockets is { } kept && i.Socketed.Count > kept ? [.. i.Socketed.Take(kept)] : [.. i.Socketed], GrantedSkills = [.. i.GrantedSkills],
+        BaseArt = switched?.BaseArt ?? i.BaseArt,
     };
 
     /// <summary>
@@ -1606,9 +1616,25 @@ public partial class MainWindow
     /// the tiles, line 1 the kind and its quick picks (NewItemChoice.Kinds), line 2 the attributes where they apply; the uniques in the list after the
     /// bases (NewItemChoice.Uniques), marked, and a unique picked is made as a copied unique reads and priced as that unique at once.
     /// </summary>
-    async void NewItem_Click(object sender, RoutedEventArgs args)
+    async void NewItem_Click(object sender, RoutedEventArgs args) => await PickBaseAsync(null);
+
+    /// <summary>
+    /// New item's window (09). With `switching` it is Switch base's (round 101, MainWindow.SwitchBase.cs; Dillon 12-21 21:12 UTC: "There needs to be a
+    /// way to switch bases as well."): the same window on the item's own type alone, its base ringed, no uniques, no "Any" tile, no rarity or item level
+    /// (the item keeps its own); "Switch to it" puts the picked base on the item.
+    /// CLAUDE-CHOICE(switch-base-window): New item's window, not a new one - its search, its tiles with their pictures and icons, its attributes row
+    /// for armour - with the kinds and types rows hidden, as the type is the item's | IMPLIES: a ring is switched only to another ring; a Strength
+    /// helmet can be switched to an Intelligence one (the attributes row picks them).
+    /// </summary>
+    async Task PickBaseAsync(CheckEntry? switching)
     {
         if (_e.Stats is null || _e.Names is null) return; // still starting
+        var switchClass = switching is null ? null : _e.ClassOf(switching.Item);
+        if (switching is not null && switchClass is null)
+        {
+            Log.Warn($"Switch base: the type of {switching.Title} is not known, so no bases are offered.");
+            return;
+        }
         // T37: and the Other kind's bases (jewels, flasks, charms, relics - NewItemChoice.OtherClasses), which the equipment list does not hold.
         // new-item-bases-1.0 (Dillon 12-11 15:51 UTC: "also seems like were missing daggers?"): the game files' bases, RePoE's without them.
         // CLAUDE-CHOICE(new-item-bases-read-again): read again while no base has its weapon numbers (the app's first minute after an update, before the
@@ -1660,7 +1686,7 @@ public partial class MainWindow
 
         // CLAUDE-CHOICE(new-item-size): the mock-up's 1320 x 880, smaller when the screen's work area is | IMPLIES: on a small screen fewer tiles show.
         var area = SystemParameters.WorkArea;
-        var win = Dialog("New item", Math.Min(1320, area.Width - 40), Math.Min(880, area.Height - 40));
+        var win = Dialog(switching is null ? "New item" : "Switch base", Math.Min(1320, area.Width - 40), Math.Min(880, area.Height - 40));
         var root = new Grid { Margin = new Thickness(24) };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -1675,16 +1701,17 @@ public partial class MainWindow
         var badge = new Border
         {
             Width = 40, Height = 40, CornerRadius = new CornerRadius(999), Background = Res("Glass"), BorderBrush = Res("Outline"), BorderThickness = new Thickness(1),
-            Margin = new Thickness(0, 0, 12, 0), Child = new TextBlock { Text = "+", FontSize = 15, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+            Margin = new Thickness(0, 0, 12, 0), Child = new TextBlock { Text = switching is null ? "+" : "⇄", FontSize = 15, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
         };
         DockPanel.SetDock(badge, Dock.Left);
         head.Children.Add(badge);
-        var headline = new TextBlock { Text = "New item", Style = (Style)FindResource("Headline"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+        var headline = new TextBlock { Text = switching is null ? "New item" : "Switch base", Style = (Style)FindResource("Headline"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
         DockPanel.SetDock(headline, Dock.Left);
         head.Children.Add(headline);
         head.Children.Add(new TextBlock
         {
-            Text = "A base starts with no affixes: add them in its empty slots, then search again. A unique is priced as that unique at once.", FontSize = 13,
+            Text = switching is null ? "A base starts with no affixes: add them in its empty slots, then search again. A unique is priced as that unique at once."
+                : $"Another base for {switching.Title}: its modifiers stay, its implicit becomes the new base's. Then search again.", FontSize = 13,
             Foreground = Muted(), VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap,
         });
         root.Children.Add(head);
@@ -1704,7 +1731,7 @@ public partial class MainWindow
         // IMPLIES: none.
         var searchWords = new TextBlock
         {
-            Text = "Search the bases and uniques: a name, a base or a class", Foreground = Res("OnSurfaceFaint"), FontSize = 14, IsHitTestVisible = false,
+            Text = switching is null ? "Search the bases and uniques: a name, a base or a class" : "Search the bases", Foreground = Res("OnSurfaceFaint"), FontSize = 14, IsHitTestVisible = false,
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(39, 0, 0, 0),
         };
         var searchRow = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
@@ -1727,7 +1754,8 @@ public partial class MainWindow
         left.Children.Add(searchRow);
         var listNote = new TextBlock
         {
-            Text = choices.Count > 0
+            Text = switching is not null && choices.Count > 0 ? $"The bases of its type, {switching.Item.BaseType} ringed. A click picks; a double click switches at once."
+                : choices.Count > 0
                 ? "Favourites (★) first; rings, amulets and belts A-Z, the rest highest required level first. Unique lists the uniques (a unique's name typed finds it too); Runeforged lists the Runeforged and Runemastered ones, hidden otherwise. A click picks; a double click makes it at once."
                 : "RePoE's base list is not in the data folder yet (the app downloads it at start) - try again in a moment.",
             FontSize = 11, Foreground = choices.Count > 0 ? Res("OnSurfaceFaint") : VerdictRed, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 0, 0, 10),
@@ -1744,8 +1772,11 @@ public partial class MainWindow
         // the builder has, no "All" chip; nothing is picked at the start and the list shows every base, searchable; unlike the builder, a kind tile or a
         // class pill clicked again lets go of it (back to every kind, or the whole kind) | IMPLIES: the dialog opens as before; another kind lets go of
         // the class picked; a search typed narrows within what is picked and stays when a kind is picked.
-        NewItemChoice.Kind? chosenKind = null;
-        NewItemChoice.QuickPick? chosenPick = null;
+        // Switch base: the item's type picked, and the kinds and types rows hidden (switch-base-window).
+        var switchPick = switchClass is null ? default
+            : NewItemChoice.Kinds.SelectMany(k => k.Picks.Select(p => (Kind: k, Pick: p))).FirstOrDefault(x => x.Pick.ItemClass.Equals(switchClass, StringComparison.OrdinalIgnoreCase));
+        NewItemChoice.Kind? chosenKind = switchPick.Kind;
+        NewItemChoice.QuickPick? chosenPick = switchPick.Pick;
         var uniquesOnly = false;
         // T63: the Runeforged button (NewItemChoice.Filter's runeforged).
         // CLAUDE-CHOICE(new-item-runeforged-not-kept): off each time New item opens, as Unique is; nothing is saved | IMPLIES: no setting file changes;
@@ -1761,6 +1792,11 @@ public partial class MainWindow
         var pickRow = new WrapPanel { Margin = new Thickness(0, 6, 0, 4) };
         DockPanel.SetDock(pickRow, Dock.Top);
         left.Children.Add(pickRow);
+        if (switching is not null)
+        {
+            kindTiles.Visibility = Visibility.Collapsed;
+            pickRow.Visibility = Visibility.Collapsed;
+        }
         // TM5 (16:48: "for armor ... select like the base, like int dex, strength sort of thing ... is a freebooter cap index or is it which?"), T37 row 3
         // ("once you select one of those armor slots, you also select like the like strength, int, dex"): the attributes' choice, in a segmented pill.
         // CLAUDE-CHOICE(new-item-attributes): All (as the builder's attribute choice has), then the groups (Str, Dex, Int and the pairs) the picked
@@ -1768,7 +1804,11 @@ public partial class MainWindow
         // CLAUDE-CHOICE(new-item-attributes-where): the row shows only once an armour slot or Shields is picked (the classes of AttributeClasses); with a
         // kind alone, another class or nothing picked it is hidden and its choice let go | IMPLIES: a Dex/Int helmet is found by Armour, Helmets, Dex/Int;
         // the Armour kind alone has no attributes row.
-        BaseAttributes? chosenAttributes = null;
+        // CLAUDE-CHOICE(switch-base-same-attributes): Switch base on armour or a shield opens on the item's own attributes (a Str plate on Str), as its
+        // armour, evasion and energy shield lines roll on those bases | IMPLIES: a Str/Int body armour is one click away (All, or Str/Int), not in the
+        // first list; a ring or a weapon has no attributes row, as on New item.
+        BaseAttributes? chosenAttributes = switching is not null && switchClass is not null && AttributeClasses.Contains(switchClass)
+                                           && BaseChoice.AttributesOf(switching.Item.BaseType) is var own && own != BaseAttributes.None ? own : null;
         var attributeRow = new StackPanel { Orientation = Orientation.Horizontal };
         var attributePill = new Border
         {
@@ -1813,7 +1853,7 @@ public partial class MainWindow
         var right = new DockPanel();
         body.Children.Add(new Border { Style = (Style)FindResource("Section"), Margin = new Thickness(16, 0, 0, 0), Child = right });
         Grid.SetColumn((UIElement)body.Children[1], 1);
-        var make = new Button { Content = "Make it", Style = (Style)FindResource("PrimaryButton"), IsEnabled = false, MinHeight = 44, Margin = new Thickness(4, 0, 0, 0) };
+        var make = new Button { Content = switching is null ? "Make it" : "Switch to it", Style = (Style)FindResource("PrimaryButton"), IsEnabled = false, MinHeight = 44, Margin = new Thickness(4, 0, 0, 0) };
         var cancel = new Button { Content = "Cancel", MinHeight = 44, Margin = new Thickness(0, 0, 4, 0), IsCancel = true };
         cancel.Click += (_, _) => win.Close();
         var buttonRow = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Children = { cancel, make } };
@@ -1828,7 +1868,7 @@ public partial class MainWindow
         {
             BorderBrush = Res("Outline"), BorderThickness = new Thickness(1), CornerRadius = (CornerRadius)FindResource("RadiusMd"), Padding = new Thickness(12),
             Margin = new Thickness(0, 0, 0, 16),
-            Child = new StackPanel { Children = { new TextBlock { Text = "IT WILL START AS", Style = (Style)FindResource("SectionLabel"), Margin = new Thickness(0, 0, 0, 4) }, startsLine, slotsLine } },
+            Child = new StackPanel { Children = { new TextBlock { Text = switching is null ? "IT WILL START AS" : "IT WILL BECOME", Style = (Style)FindResource("SectionLabel"), Margin = new Thickness(0, 0, 0, 4) }, startsLine, slotsLine } },
         };
         DockPanel.SetDock(startsAs, Dock.Bottom);
         right.Children.Add(startsAs);
@@ -1928,6 +1968,27 @@ public partial class MainWindow
         void ShowStart()
         {
             var b = pickedBase;
+            if (switching is not null)
+            {
+                var it = switching.Item;
+                var same = b is not null && b.BaseName.Equals(it.BaseType, StringComparison.OrdinalIgnoreCase);
+                make.IsEnabled = b is { IsUnique: false, AnyBase: false, Base: not null } && !same;
+                if (b is null)
+                {
+                    startsLine.Text = "Pick a base on the left.";
+                    slotsLine.Text = "";
+                    return;
+                }
+                startsLine.Text = same ? $"{it.BaseType}: the base it is on now" : $"{it.Rarity} {b.Name}, item level {it.ItemLevel}";
+                var kept = it.Mods.Count(m => m.Kind != "implicit");
+                var oldWeapon = (_newItemBases ?? []).FirstOrDefault(x => x.Name.Equals(it.BaseType, StringComparison.OrdinalIgnoreCase))?.Weapon;
+                var figures = it.Armour is not null || it.Evasion is not null || it.EnergyShield is not null || it.Pdps is not null || it.Edps is not null || it.Dps is not null;
+                slotsLine.Text = same ? "Pick another base to switch to."
+                    : $"Its {kept} other line{(kept == 1 ? "" : "s")} kept; its implicit becomes {b.Name}'s"
+                      + (b.Base?.Weapon is not null && oldWeapon is not null && it.AttacksPerSecond > 0 ? "; its damage worked out for the new base"
+                          : figures ? "; its defences or damage dropped (the new base's own numbers are not known)" : "") + ".";
+                return;
+            }
             if (b is { IsUnique: true })
             {
                 startsLine.Text = $"{b.Name}, {b.BaseName}";
@@ -2138,7 +2199,7 @@ public partial class MainWindow
         var anyChoices = new Dictionary<string, NewItemChoice.Choice>(StringComparer.OrdinalIgnoreCase);
         NewItemChoice.Choice? AnyChoice()
         {
-            if (chosenPick is not { } pick || uniquesOnly || runeforgedOnly || chosenKind is { UniquesOnly: true }) return null;
+            if (switching is not null || chosenPick is not { } pick || uniquesOnly || runeforgedOnly || chosenKind is { UniquesOnly: true }) return null;
             var model = choices.Where(c => !c.IsUnique && c.Base is not null && c.ItemClass.Equals(pick.ItemClass, StringComparison.OrdinalIgnoreCase)
                                            && !NewItemChoice.IsRuneforged(c) && AttributesKeep(c))
                 .MaxBy(c => c.RequiredLevel);
@@ -2153,6 +2214,9 @@ public partial class MainWindow
             // NewItemChoice.Filter: of the kind and quick pick chosen, of the attributes chosen, every typed word starting a word of its name, base, class or
             // kind (new-item-search-word-starts - the cause of "If I search spears show up here").
             shownBases = NewItemChoice.Filter(choices, search.Text, chosenKind, chosenPick, chosenAttributes is null ? null : AttributesKeep, uniquesOnly, runeforgedOnly);
+            // Switch base: the bases of the item's own type alone (switch-base-window).
+            if (switching is not null)
+                shownBases = shownBases.Where(c => !c.IsUnique && !c.AnyBase && c.Base is not null && c.ItemClass.Equals(switchClass, StringComparison.OrdinalIgnoreCase)).ToList();
             if (AnyChoice() is { } any) shownBases.Insert(0, any);
             var rows = shownBases.Chunk(6).Select(c => new NewItemTileRow(c, TileRow)).ToList();
             tiles.ItemsSource = rows;
@@ -2304,7 +2368,7 @@ public partial class MainWindow
                     baseImplicits.Children.Add(new TextBlock { Text = line, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 1, 0, 1), Foreground = Res("RarityMagic") });
             }
             baseImplicits.Visibility = implicits.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-            baseSettings.Visibility = unique ? Visibility.Collapsed : Visibility.Visible;
+            baseSettings.Visibility = unique || switching is not null ? Visibility.Collapsed : Visibility.Visible; // a switched item keeps its rarity and level
             uniqueBox.Visibility = unique ? Visibility.Visible : Visibility.Collapsed;
             uniqueLines.Children.Clear();
             if (b?.Unique is { } info)
@@ -2332,6 +2396,13 @@ public partial class MainWindow
         void Make()
         {
             if (pickedBase is not { } b) return;
+            if (switching is not null)
+            {
+                if (b.Base is null || b.IsUnique || b.AnyBase || b.BaseName.Equals(switching.Item.BaseType, StringComparison.OrdinalIgnoreCase)) return;
+                chosen = b;
+                win.Close();
+                return;
+            }
             if (b.IsUnique)
             {
                 // A unique takes no rarity or item level (new-item-unique-shown): its level is the setting's, unticked, as it plays no part in its search.
@@ -2359,8 +2430,38 @@ public partial class MainWindow
         ShowRarity();
         baseName.Text = "No base picked";
         baseClass.Text = "A click on a base or a unique on the left picks it.";
+        // Switch base: the base it is on picked and ringed, scrolled into view.
+        if (switching is not null && shownBases.FirstOrDefault(c => c.BaseName.Equals(switching.Item.BaseType, StringComparison.OrdinalIgnoreCase)) is { } current)
+        {
+            Pick(current);
+            if (tiles.ItemsSource is IEnumerable<NewItemTileRow> shownRows && shownRows.FirstOrDefault(r => r.Bases.Contains(current)) is { } currentRow)
+                tiles.ScrollIntoView(currentRow);
+        }
+        // Check runs only (picker-check-hooks): POE2PT_SWITCH_BASE=<base name> picks that base in Switch base; POE2PT_SWITCH_BASE_MAKE=1 presses
+        // "Switch to it" 3 s after the window is drawn (the item changes in the check copy's memory only; nothing is searched).
+        if (switching is not null && TestMode && Environment.GetEnvironmentVariable("POE2PT_SWITCH_BASE") is { Length: > 0 } switchWords)
+        {
+            var wasRinged = pickedBase?.BaseName ?? "nothing";
+            if ((shownBases.FirstOrDefault(c => c.BaseName.Equals(switchWords.Trim(), StringComparison.OrdinalIgnoreCase))
+                 ?? shownBases.FirstOrDefault(c => c.BaseName.Contains(switchWords.Trim(), StringComparison.OrdinalIgnoreCase))) is { } toPick)
+                Pick(toPick);
+            Log.Info($"Check run: Switch base shows {count.Text} of class {switchClass}: {string.Join(", ", shownBases.Take(30).Select(c => c.BaseName))}; "
+                     + $"ringed at the start {wasRinged}; picked {pickedBase?.BaseName ?? "nothing"}; Switch to it {(make.IsEnabled ? "on" : "off")}.");
+            if (Environment.GetEnvironmentVariable("POE2PT_SWITCH_BASE_MAKE") == "1")
+                win.ContentRendered += (_, _) =>
+                {
+                    var press = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+                    press.Tick += (_, _) =>
+                    {
+                        press.Stop();
+                        Log.Info($"Check run: Switch base's Switch to it pressed on {pickedBase?.BaseName ?? "nothing"}.");
+                        Make();
+                    };
+                    press.Start();
+                };
+        }
         // A check run's picture (picker-check-hooks, MainWindow.AffixPicker.cs): POE2PT_NEW_ITEM fills the search and picks the first base.
-        if (TestMode && Environment.GetEnvironmentVariable("POE2PT_NEW_ITEM") is { Length: > 0 } checkWords)
+        if (switching is null && TestMode && Environment.GetEnvironmentVariable("POE2PT_NEW_ITEM") is { Length: > 0 } checkWords)
         {
             // CLAUDE-CHOICE(new-item-kind-hook): check runs only (TestMode), read here - POE2PT_NEW_ITEM_KIND=<kind>[/<class>] ("Armour/Helmets",
             // "Weapons/Spears", "Other/Jewels") picks that kind and class first; POE2PT_NEW_ITEM_UNIQUE=1 turns Unique on; POE2PT_NEW_ITEM="*" leaves the
@@ -2417,6 +2518,11 @@ public partial class MainWindow
         win.Loaded += (_, _) => search.Focus();
         win.ShowDialog();
         if (chosen is null) return;
+        if (switching is not null)
+        {
+            if (chosen.Base is { } newBase) SwitchBase(switching, newBase);
+            return;
+        }
 
         // T31: a unique is made as a copied unique reads (NewItemChoice.UniqueItem) and priced at once by the price check's own unique path ("same
         // unique": its name and base), as a copied unique is; a base is made empty, as before.
