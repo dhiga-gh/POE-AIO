@@ -97,9 +97,9 @@ public partial class MainWindow
     /// dropped | IMPLIES: an "open settings" from an hour ago never pops up when he next clicks into the app.
     /// </summary>
     AgentTool SwitchTabTool() => new("switch_tab",
-        "Shows one of the app's pages: price_check, stash_tabs, crafting_bases, item_search, price_monitor, loot_filter, compendium, settings (the Settings pop-up), " +
+        "Shows one of the app's pages: price_check, stash_tabs, crafting_bases, item_search, buy_maps (Waystones by pool hits, tablets by lines), price_monitor, loot_filter, compendium, settings (the Settings pop-up), " +
         "or live_search (one live search's own tab, by name).",
-        Schema(("page", "enum:price_check|stash_tabs|crafting_bases|item_search|price_monitor|loot_filter|compendium|settings|live_search", "The page"),
+        Schema(("page", "enum:price_check|stash_tabs|crafting_bases|item_search|buy_maps|price_monitor|loot_filter|compendium|settings|live_search", "The page"),
                ("name", "string", "live_search: the live search's name")),
         (args, ct) => OnUi(async () =>
         {
@@ -137,10 +137,11 @@ public partial class MainWindow
                         "stash_tabs" => StashPage,
                         "crafting_bases" => CraftingTab,
                         "item_search" => LivePage,
+                        "buy_maps" => BuyPage,
                         "price_monitor" => MonitorPage,
                         "loot_filter" => FilterPage,
                         "compendium" => CompendiumPage,
-                        _ => throw new AgentToolException("page is price_check, stash_tabs, crafting_bases, item_search, price_monitor, loot_filter, compendium, settings or live_search."),
+                        _ => throw new AgentToolException("page is price_check, stash_tabs, crafting_bases, item_search, buy_maps, price_monitor, loot_filter, compendium, settings or live_search."),
                     });
                     break;
             }

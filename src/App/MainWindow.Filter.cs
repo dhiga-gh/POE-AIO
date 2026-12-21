@@ -49,11 +49,12 @@ public partial class MainWindow
 
     /// <summary>
     /// The page a number on the command line names. The numbers are older than the Loot filter tab and stay as they were: 5 the Compendium, 6 Settings;
-    /// 7 is the Loot filter.
+    /// 7 is the Loot filter, 8 Buy maps (round 98). Since Buy maps sits after Item search, 3 and 4 are named too.
     /// </summary>
     void ShowPageNumber(int page)
     {
-        if (page switch { 5 => CompendiumPage, 6 => SettingsPage, 7 => FilterPage, _ => (TabItem?)null } is { } tab) Pages.SelectedItem = tab;
+        if (page switch { 3 => LivePage, 4 => MonitorPage, 5 => CompendiumPage, 6 => SettingsPage, 7 => FilterPage, 8 => BuyPage, _ => (TabItem?)null } is { } tab)
+            Pages.SelectedItem = tab;
         else Pages.SelectedIndex = page;
     }
 }

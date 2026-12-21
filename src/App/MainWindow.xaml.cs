@@ -72,6 +72,7 @@ public partial class MainWindow : Window
             FillSettings();
             ShowPricesIn();
             StartFilterPage(); // the Loot filter page (MainWindow.Filter.cs); it opens his filter when it is first shown
+            StartBuyPage(); // the Buy maps page (MainWindow.BuyPage.cs); it searches only when he presses Search
             ShowHeader();
             RefreshTrackedUniques(); // Headhunter and Mageblood: this hour's searches (MainWindow.Header.cs)
             ShowThreshold();

@@ -2193,6 +2193,15 @@
                 </Grid>
             </TabItem>
 
+            <!-- Buy maps (round 98, Dillon 12-21 17:32 UTC: "I want to build a UI specifically for looking to buy waystones and tablets."): src/App/Buy/BuyView.xaml,
+                 given its searches by StartBuyPage (MainWindow.BuyPage.cs). Page number 8 on the command line (ShowPageNumber).
+                 CLAUDE-CHOICE(buy-page-place): after Item search, the other page that searches the trade site | IMPLIES: Price monitor, Loot filter and the
+                 Compendium move one tab right; their page numbers stay as they were.
+                 CLAUDE-CHOICE(buy-page-name): "Buy maps", short as the other tabs; the page says Waystones and tablets | IMPLIES: the tab row grows by one short pill. -->
+            <TabItem x:Name="BuyPage" Header="Buy maps" xmlns:buy="clr-namespace:PoE2PriceTool.App.Buy">
+                <buy:BuyView x:Name="BuyPanel"/>
+            </TabItem>
+
             <!-- Dillon 12-06 02:32: "I would love to do like a screening search on something ... it's every 30 minutes or every 60 minutes. And then it
                  takes note of which ones left and which ones stayed. And if like prices dropped on some of them." / "This would be like its own tab, like
                  price monitor, maybe is what we call it." The list on the left; the selected monitor's changes, summary and buttons on the right
