@@ -1668,6 +1668,29 @@ public sealed class ItemPricer(Engine e)
     /// <summary>The trade site's "Corrupted: Yes" filter group.</summary>
     static JsonObject CorruptedFilter() => new() { ["filters"] = new JsonObject { ["corrupted"] = new JsonObject { ["option"] = "true" } } };
 
+    /// <summary>
+    /// A unique's misc filters: "Corrupted: Yes" and, when a cultivated line is searched, "Cultivated Vaal Unique: Yes" (the site's misc filter
+    /// "mutated", data/cache/trade-filters.json); null for neither. Dillon 12-21 08:35 UTC: "I want to be able to support uniques with cultivated
+    /// modifiers."
+    /// CLAUDE-CHOICE(cultivated-search-filter): the cultivated filter goes in only when a searched line is one of the item's cultivated lines; with none
+    /// ticked the search takes cultivated and plain copies alike | IMPLIES: unticking every cultivated line compares it with uncultivated copies too.
+    /// </summary>
+    static JsonObject? UniqueMisc(bool corrupted, bool cultivated)
+    {
+        if (!corrupted && !cultivated) return null;
+        var f = new JsonObject();
+        if (corrupted) f["corrupted"] = new JsonObject { ["option"] = "true" };
+        if (cultivated) f["mutated"] = new JsonObject { ["option"] = "true" };
+        return new JsonObject { ["filters"] = f };
+    }
+
+    /// <summary>True when one of the search's lines is a cultivated line of the item (ItemMod.Cultivated).</summary>
+    static bool AsksCultivated(TradeItem item, IEnumerable<Part> parts)
+    {
+        var keys = item.Mods.Where(m => m.Cultivated && m.StatId != null).Select(m => m.StatKey).ToHashSet(StringComparer.Ordinal);
+        return keys.Count > 0 && parts.Any(p => p.Keys.Any(keys.Contains));
+    }
+
     /// <summary>The stats a resistance total adds up, each with its weight: every catalogue line compared through it, and the item's own.</summary>
     Dictionary<string, double> TotalKeys(string pseudo, IEnumerable<MatchedAffix> own, PriceOptions o)
     {
@@ -2020,10 +2043,11 @@ public sealed class ItemPricer(Engine e)
                 if (o.MinItemLevel is { } newAtLeast) typeFilters["ilvl"] = new JsonObject { ["min"] = newAtLeast };
                 var filters = new JsonObject { ["type_filters"] = new JsonObject { ["filters"] = typeFilters } };
                 if (newEquipment.Count > 0) filters["equipment_filters"] = new JsonObject { ["filters"] = newEquipment.DeepClone() };
-                if (newCorrupted) filters["misc_filters"] = CorruptedFilter();
+                if (UniqueMisc(newCorrupted, AsksCultivated(item, parts)) is { } newMisc) filters["misc_filters"] = newMisc;
                 q["filters"] = filters;
                 if (parts.Count > 0) q["stats"] = StatGroups(parts);
-            }), newParts, string.Join("; ", new[] { $"{e.NotListedNote(item.Name, unique: true)} - uniques on {on} searched" + (newCorrupted ? "; corrupted" : "") }
+            }), newParts, string.Join("; ", new[] { $"{e.NotListedNote(item.Name, unique: true)} - uniques on {on} searched" + (newCorrupted ? "; corrupted" : "")
+                + (AsksCultivated(item, newParts) ? "; cultivated" : "") }
                 .Concat(newBoxWhat)), null, Figures(item, n, defences: true, TypedBoxes(o)));
         }
         if (item.Rarity == "Unique" && item.Name.Length > 0)
@@ -2052,11 +2076,11 @@ public sealed class ItemPricer(Engine e)
                 if (o.MinItemLevel is { } uniqueAtLeast)
                     filters["type_filters"] = new JsonObject { ["filters"] = new JsonObject { ["ilvl"] = new JsonObject { ["min"] = uniqueAtLeast } } };
                 if (uniqueEquipment.Count > 0) filters["equipment_filters"] = new JsonObject { ["filters"] = uniqueEquipment.DeepClone() };
-                if (uniqueCorrupted) filters["misc_filters"] = CorruptedFilter();
+                if (UniqueMisc(uniqueCorrupted, AsksCultivated(item, parts)) is { } uniqueMisc) filters["misc_filters"] = uniqueMisc;
                 if (filters.Count > 0) q["filters"] = filters;
                 if (parts.Count > 0) q["stats"] = StatGroups(parts);
                 FullTabletsOnly(item, q);
-            }), uniqueParts, string.Join("; ", new[] { "same unique" + (uniqueCorrupted ? "; corrupted" : "") }.Concat(uniqueBoxWhat)), null,
+            }), uniqueParts, string.Join("; ", new[] { "same unique" + (uniqueCorrupted ? "; corrupted" : "") + (AsksCultivated(item, uniqueParts) ? "; cultivated" : "") }.Concat(uniqueBoxWhat)), null,
                 Figures(item, n, defences: true, TypedBoxes(o)));
         }
 

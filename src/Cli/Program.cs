@@ -1040,6 +1040,24 @@ switch (cmd)
         if (PobImportCommand.Run(args.Skip(1).ToArray()) != 0) return 1;
         break;
 
+    case "fetch-check":
+        {
+            // fetch-check <fetch.json> (round 96): a saved trade fetch answer read offline as the app reads it - each listing's item and its lines (kind,
+            // stat id, the stat's own words, the number, the cultivated mark) - no seller, no request. Shows whether every line's words sit on their own id.
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(args[1]));
+            var results = doc.RootElement.TryGetProperty("result", out var rs) ? rs : doc.RootElement;
+            var n = 0;
+            foreach (var r in results.EnumerateArray())
+            {
+                if (PoE2PriceTool.Net.Listing.Parse(r) is not { } l) continue;
+                Console.WriteLine($"FETCH #{++n} {l.Item.DisplayName} | {(l.Price is { } p ? $"{p.Amount.ToString(CultureInfo.InvariantCulture)} {p.Currency}" : "no price")}");
+                foreach (var m in l.Item.Mods)
+                    Console.WriteLine($"   {m.Kind,-9} {m.StatKey,-18} {(m.Value?.ToString("0.##", CultureInfo.InvariantCulture) ?? "-"),6} {(m.Cultivated ? "CULTIVATED " : "")}{m.Text}   <id's words: {e.Stats.TextForKey(m.StatKey) ?? "?"}>");
+            }
+            Console.WriteLine($"FETCH CHECK: {n} listings read");
+            break;
+        }
+
     case "raw-query":
         {
             // raw-query <file.json> --send (round 57): the one real trade search of a query written by hand, to see what the site does with a filter. Prints how

@@ -117,12 +117,12 @@ public static partial class CopiedItemReader
                 var same = mergeLines && c.IsAdvanced && statId != null ? lines.FindIndex(x => x.Mod.StatId == statId && x.Mod.Kind == mod.Kind) : -1;
                 if (same >= 0 && MergeLines(lines[same].Parts.Append(part).ToList()) is { } merged)
                 {
-                    var joined = new ItemMod { Kind = mod.Kind, Text = merged.Text, StatId = statId, Tiers = merged.Tiers };
+                    var joined = new ItemMod { Kind = mod.Kind, Text = merged.Text, StatId = statId, Tiers = merged.Tiers, Cultivated = mod.Cultivated };
                     Values.AddOrUpdate(joined, merged.Parts.Select(x => new ItemMod { Text = x.Text }.Value).ToList());
                     lines[same] = (joined, merged.Parts);
                     continue;
                 }
-                lines.Add((new ItemMod { Kind = mod.Kind, Text = text, StatId = statId, Tiers = TiersFor(mod, line) }, new List<LinePart> { part }));
+                lines.Add((new ItemMod { Kind = mod.Kind, Text = text, StatId = statId, Tiers = TiersFor(mod, line), Cultivated = mod.Cultivated }, new List<LinePart> { part }));
             }
         var mods = lines.Select(x => x.Mod).ToList();
 

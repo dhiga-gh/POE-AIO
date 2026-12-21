@@ -114,6 +114,10 @@ public sealed class CopiedMod
     public bool IsFractured => Kind == "fractured";
     public bool IsCrafted => Kind == "crafted";
     public bool IsDesecrated => Kind == "desecrated";
+
+    /// <summary>A Vaal unique modifier (cultivated): the advanced copy heads it "{ Vaal Unique Modifier — Damage, Physical, Attack, Ailment }" (his
+    /// Atziri's Acuity, 12-21 08:35 UTC). Its lines are explicit lines (ItemMod.Cultivated).</summary>
+    public bool Cultivated { get; init; }
 }
 
 /// <summary>One stat line of a mod.</summary>

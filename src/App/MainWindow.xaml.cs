@@ -81,6 +81,7 @@ public partial class MainWindow : Window
             if (SampleTab) await LoadSampleAsync();
             if (TestMode) LoadStashFixture(); // check runs only, with POE2PT_STASH_FIXTURE set (stash-check-fixture, the stash members)
             if (TestMode) WaystonePageCheck(); // check runs only, with POE2PT_WAYSTONE_PAGE set (MainWindow.WaystonePage.cs)
+            if (TestMode) NetWorthCheck(); // check runs only, with POE2PT_NET_WORTH set (MainWindow.NetWorth.cs)
             if (CopyFile != null) await CopiedTextAsync(await File.ReadAllTextAsync(CopyFile));
             if (SnapshotPath == null) StartLive();
             if (SnapshotPath == null) StartMonitors();
@@ -219,6 +220,7 @@ public partial class MainWindow : Window
         HeaderItems.ItemsSource = tiles.Select(InView).ToList(); // the switch above "Prices in": Price, Per <currency> or Ratio (MainWindow.Header.cs)
         ShowQuickRates(); // round 48: the other two currencies in the title bar, in the same way (MainWindow.Header.cs)
         ShowTrackedUniques(); // round 52: Headhunter and Mageblood beside them
+        ShowNetWorth(); // round 96: the Stash tabs page's Net worth card at the new rates (MainWindow.NetWorth.cs)
         if (TestMode)
         {
             var shown = items.Select(n => (n, _e.Rates.ByName(n))).Where(t => t.Item2 is not null).Select(t => (t.n, t.Item2!)).ToList();
@@ -458,6 +460,7 @@ public partial class MainWindow : Window
             if (await PoE2PriceTool.App.Art.GameArtImages.ForNameAsync(name) is not { } picture) return;
             _stashCurrencyIcons[unit] = picture;
             ShowTabs(keepSelection: true);
+            ShowNetWorth(); // round 96: the Net worth card's chips too
         }
         catch (Exception ex)
         {

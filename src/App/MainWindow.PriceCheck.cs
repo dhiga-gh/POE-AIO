@@ -49,7 +49,10 @@ public sealed class CheckEntry : INotifyPropertyChanged
     /// merged by Settings' "Merge identical lines" (Dillon 12-06 06:50: "merge identical lines").</summary>
     public List<List<CopiedItemReader.LinePart>> Parts { get; set; } = [];
     /// <summary>The copied mod behind each of the item's first lines (a merged line's first part's), in Item.Mods' order; empty for a stash or made item.</summary>
-    public List<CopiedMod> CopiedMods => Parts.Count > 0 ? Parts.Select(p => p[0].Mod).ToList() : Copied?.Mods.SelectMany(m => m.Lines.Select(_ => m)).ToList() ?? [];
+    public List<CopiedMod> CopiedMods => Parts.Count > 0 || TakenOff.Count > 0 ? Parts.Select(p => p[0].Mod).ToList() : Copied?.Mods.SelectMany(m => m.Lines.Select(_ => m)).ToList() ?? [];
+    /// <summary>The item's own lines he took off with their ✕ (RemoveOwnLine), as they read: Parts lost each one's place with it, so CopiedMods keeps
+    /// to Parts even when none is left.</summary>
+    public List<string> TakenOff { get; } = [];
     /// <summary>The copied lines behind the item's line at index i when it is a merged line (two or more), else null.</summary>
     public List<CopiedItemReader.LinePart>? MergedAt(int i) => i < Parts.Count && Parts[i].Count > 1 ? Parts[i] : null;
     public DateTime At { get; } = DateTime.Now;
@@ -333,6 +336,12 @@ public partial class MainWindow
         _lastClipAt = DateTime.UtcNow;
         if (_e.Stats is null || _e.Names is null) return; // still starting
         if (CopiedItemParser.Parse(text) is not { } copied) return;
+        // Round 96: while the Net worth card counts (Stash tabs page), a copy is a stack counted there - no price check, no search (MainWindow.NetWorth.cs).
+        if (NetWorthCounting)
+        {
+            CountCopy(copied);
+            return;
+        }
 
         // Settings' "Merge identical lines" (Dillon 12-06 06:50), read at the copy: the item keeps the lines it was read with.
         var read = CopiedItemReader.ToTradeItem(copied, _e, _e.Settings.Pricing.MergeIdenticalLines);
@@ -1037,10 +1046,12 @@ public partial class MainWindow
                 row.Children.Add(exact);
             }
             // The tier on its chip (01l: "T3"); a crafted line with no tier says "Crafted" in the crafted colour; a unique's lines have no tiers, so no chip.
-            var chipText = tier.Length > 0 && tier != "tier ?" ? tier : mod.Kind == "crafted" ? "Crafted" : item.Rarity == "Unique" ? "" : tier;
+            // A cultivated line (the Vaal Cultivation Orb's, Dillon 12-21 08:35 UTC) says so on its chip, in place of a tier.
+            // CLAUDE-CHOICE(cultivated-chip-violet): "Cultivated" in the theme's violet accent | IMPLIES: no new colour is added to Tokens.xaml.
+            var chipText = mod.Cultivated ? "Cultivated" : tier.Length > 0 && tier != "tier ?" ? tier : mod.Kind == "crafted" ? "Crafted" : item.Rarity == "Unique" ? "" : tier;
             if (chipText.Length > 0)
             {
-                var chip = CheckChip(chipText, mod.Kind == "crafted" && chipText == "Crafted" ? CheckBrush("AccentTeal") : TextColour(), 11);
+                var chip = CheckChip(chipText, mod.Cultivated ? CheckBrush("AccentViolet") : mod.Kind == "crafted" && chipText == "Crafted" ? CheckBrush("AccentTeal") : TextColour(), 11);
                 chip.Margin = new Thickness(8, 0, 4, 0);
                 chip.ToolTip = info.Length > 0 ? info : null;
                 DockPanel.SetDock(chip, Dock.Right);
@@ -1363,7 +1374,11 @@ public partial class MainWindow
                 });
             if (figures is not null) row.Children.Add(figures);
             block.Children.Add(row);
-            if (compared.Length > 0 && !notYet) block.Children.Add(Text(compared, 11, Muted(), margin: new Thickness(0, 4, 0, 0)));
+            // Round 96 - Dillon 12-21 08:35 UTC: "I think this thing's too big, and we need to compress it because you can't really see the item ... Like
+            // this whole compared, what we compared, I don't know that needs to be there. I do like the undercut and the accurate price."
+            // CLAUDE-CHOICE(compared-on-hover): the "compared: ..." words leave the page and become the prices' tooltip | IMPLIES: what the search
+            // compared is one hover away on the two prices; the record (checks.jsonl) keeps it as before.
+            if (compared.Length > 0 && !notYet) row.ToolTip = compared;
             if (onPress is { Length: > 0 }) block.Children.Add(Text($"\"Search again\" looks for: {onPress}", 11, Muted(), margin: new Thickness(0, 4, 0, 0)));
             // The other prices that ran (as is, tier floor ...), one line each with their own buttons (each price is its own search).
             // CLAUDE-CHOICE(other-prices-small): 01l shows one price; a check with two or three shows the others as a line each under it, with their
@@ -1379,7 +1394,15 @@ public partial class MainWindow
                     if (result is null || ReferenceEquals(result, shown)) continue;
                     var other = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
                     var buttons = new StackPanel { Orientation = Orientation.Horizontal };
-                    foreach (var b in PriceButtons(result, title, name, small: true)) buttons.Children.Add(b);
+                    // CLAUDE-CHOICE(other-price-more): each other price keeps its Open search, its Save, Monitor and Create live search behind its own small
+                    // "⋯", as the shown price's are (round 96) | IMPLIES: an as-is or tier-floor line is one button and a "⋯" wide.
+                    var each = PriceButtons(result, title, name, small: true);
+                    if (each.Count > 0)
+                    {
+                        buttons.Children.Add(each[0]);
+                        var (r, t2, n2) = (result, title, name);
+                        buttons.Children.Add(MoreButton(() => [.. PriceButtons(r, t2, n2, small: false).Skip(1)], "More: Save search, Monitor and Create live search for this price", small: true, lit: false));
+                    }
                     DockPanel.SetDock(buttons, Dock.Right);
                     other.Children.Add(buttons);
                     var t = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, ToolTip = result.Detail };
@@ -1412,13 +1435,70 @@ public partial class MainWindow
             await PriceEntryAsync(entry);
         };
         var bar = new WrapPanel { Margin = new Thickness(0, 10, 0, 0), Children = { again } };
-        // T56: the toggle beside "Search again" (the lead's brief: "a toggle on the price check's buttons"), on an item compared with similar ones.
-        if (_e.Pricer.Planned(entry.Item, OptionsOf(entry)).Kind == "similar") bar.Children.Add(NotOtherGoldToggle(entry));
-        if (!entry.Busy && shown != null)
-            foreach (var b in PriceButtons(shown, PriceTitle(shown, entry), PriceName(shown, entry), small: false)) bar.Children.Add(b);
-        // Round 49: Send to crafting bases (MainWindow.CreateBase.cs) - every item of a kind the trade site knows, priced or not.
-        if (CanCreateBase(entry)) bar.Children.Add(CreateBaseButton(entry));
+        // Round 96 - Dillon 12-21 08:35 UTC: "The buttons we can probably consolidate into like maybe just having search again, open search, and then put
+        // all the other ones inside of like a 3 dots kind of button. So that way it's compressed."
+        // CLAUDE-CHOICE(more-holds-the-rest): "Search again" and "Open search" stay on the page; "⋯" holds Not other gold lines (T56's toggle), Save
+        // search, Monitor, Create live search and Send to crafting bases (round 49), in that order; the "⋯" is teal while Not other gold lines is on |
+        // IMPLIES: each of those is two clicks where it was one; the toggle's state still shows on the page (the teal "⋯" and the not-lines under the item).
+        var similar = _e.Pricer.Planned(entry.Item, OptionsOf(entry)).Kind == "similar";
+        var priced = !entry.Busy && shown != null;
+        if (priced && PriceButtons(shown!, PriceTitle(shown!, entry), PriceName(shown!, entry), small: false) is [var openSearch, ..]) bar.Children.Add(openSearch);
+        var restNames = new List<string>();
+        if (similar) restNames.Add(entry.NotOtherGold ? "Not other gold lines (on)" : "Not other gold lines");
+        if (priced && shown!.SearchId is { Length: > 0 }) restNames.AddRange(["Save search", "Monitor", "Create live search"]);
+        if (CanCreateBase(entry)) restNames.Add("Send to crafting bases");
+        if (restNames.Count > 0)
+            bar.Children.Add(MoreButton(() =>
+            {
+                var rest = new List<FrameworkElement>();
+                // T56: the toggle (the lead's brief: "a toggle on the price check's buttons"), on an item compared with similar ones.
+                if (similar) rest.Add(NotOtherGoldToggle(entry));
+                if (!entry.Busy && entry.Shown is { } now) rest.AddRange(PriceButtons(now, PriceTitle(now, entry), PriceName(now, entry), small: false).Skip(1));
+                // Round 49: Send to crafting bases (MainWindow.CreateBase.cs) - every item of a kind the trade site knows, priced or not.
+                if (CanCreateBase(entry)) rest.Add(CreateBaseButton(entry));
+                return rest;
+            }, "More: " + string.Join(", ", restNames), small: false, lit: entry.NotOtherGold));
         block.Children.Add(bar);
+    }
+
+    /// <summary>
+    /// Round 96's "⋯" (more-holds-the-rest): pressed, the buttons make() gives open under it in the app's raised surface, one a row, the full width;
+    /// a press on any of them closes it. Their own clicks are as they were on the page.
+    /// </summary>
+    Button MoreButton(Func<List<FrameworkElement>> make, string tip, bool small, bool lit)
+    {
+        var more = new Button
+        {
+            Content = new TextBlock { Text = "\uE712", FontFamily = (FontFamily)FindResource("IconFont"), FontSize = small ? 11 : 14, VerticalAlignment = VerticalAlignment.Center },
+            ToolTip = tip, Height = small ? 26 : 32, Width = small ? 30 : 38, MinHeight = 0, MinWidth = 0, Padding = new Thickness(0),
+            Margin = new Thickness(small ? 6 : 0, 0, small ? 0 : 8, small ? 0 : 6),
+        };
+        if (lit) more.Foreground = CheckBrush("AccentTeal");
+        more.Click += (_, _) =>
+        {
+            var list = new StackPanel { Margin = new Thickness(8), MinWidth = 220 };
+            foreach (var e in make())
+            {
+                e.HorizontalAlignment = HorizontalAlignment.Stretch;
+                e.Margin = new Thickness(0, 0, 0, 6);
+                if (e is Control c) c.HorizontalContentAlignment = HorizontalAlignment.Left;
+                list.Children.Add(e);
+            }
+            if (list.Children.Count == 0) return;
+            ((FrameworkElement)list.Children[^1]).Margin = new Thickness(0);
+            var popup = new Popup
+            {
+                PlacementTarget = more, Placement = PlacementMode.Bottom, VerticalOffset = 6, StaysOpen = false, AllowsTransparency = true,
+                Child = new Border
+                {
+                    Background = CheckBrush("SurfaceRaised"), BorderBrush = CheckBrush("OutlineStrong"), BorderThickness = new Thickness(1),
+                    CornerRadius = (CornerRadius)FindResource("RadiusLg"), Child = list,
+                },
+            };
+            list.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler((_, _) => popup.IsOpen = false));
+            popup.IsOpen = true;
+        };
+        return more;
     }
 
     /// <summary>
@@ -1656,6 +1736,27 @@ public partial class MainWindow
         // on the middle group, the band each measure is judged by.
         // Round 50 (tier-verdict, worse-needs-most): "same tier" on the middle group when a line was judged by its tier, "within 5%" when a figure, a total
         // or a line without a tier was judged by its number; "most measures worse" on the bottom one.
+        // Round 96 - Dillon 12-21 08:35 UTC: "Quite often, the better than yours has a cheaper item, and I just want to flag that there's a better than
+        // yours that's the cheapest, because that kind of indicates that there's other ones overpriced, or at least that one, there's one available
+        // that's better than yours and it's going to be cheap. So like when the better than yours has the lowest price, we should indicate that somehow".
+        // CLAUDE-CHOICE(cheapest-better-flag): when a "Better than yours" listing has the lowest price of the listings shown (a tie counts), a band in the
+        // better colour heads the listings naming its price, and that card is ringed in the better colour with "cheapest of all" under its price |
+        // IMPLIES: nothing shows when the cheapest is worse or about as good; the price check's own prices are not changed by it.
+        var lowest = graded.Where(x => x.Ex is > 0).Select(x => x.Ex!.Value).DefaultIfEmpty(0).Min();
+        var cheapBetter = lowest > 0 ? graded.Where(x => x.Group == ListingGrades.Better && x.Ex is { } x0 && x0 <= lowest * 1.000001).ToList() : [];
+        if (cheapBetter.Count > 0)
+        {
+            var band = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 13, Foreground = TextColour() };
+            band.Inlines.Add(new System.Windows.Documents.Run("↑ The cheapest listing is better than yours: ") { FontWeight = FontWeights.SemiBold, Foreground = CheckBrush("VerdictBetter") });
+            band.Inlines.Add(new System.Windows.Documents.Run($"{_e.Format(lowest)}{(cheapBetter.Count > 1 ? $" ({cheapBetter.Count} of them)" : "")}. The listings that cost more may be overpriced - or it is a good buy.")
+                { Foreground = Muted() });
+            var green = CheckBrush("VerdictBetter") is SolidColorBrush gb ? gb.Color : Colors.Green;
+            p.Add(new Border
+            {
+                Background = new SolidColorBrush(Color.FromArgb(0x26, green.R, green.G, green.B)), BorderBrush = CheckBrush("VerdictBetter"), BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(12), Padding = new Thickness(14, 9, 14, 9), Margin = new Thickness(0, 0, 0, 12), Child = band, Tag = "cheapest-better",
+            });
+        }
         var pct = _e.Settings.Pricing.AsGoodPercent.ToString(CultureInfo.InvariantCulture);
         var byTier = graded.Any(x => x.Rows.Any(r => r.ByTier));
         var byNumber = graded.Any(x => x.Rows.Any(r => !r.ByTier && r.Theirs is not null && r.Verdict.Length > 0 && r.Measure.Name != ListingGrades.SilverMeasureName));
@@ -1669,14 +1770,14 @@ public partial class MainWindow
                  })
         {
             var inGroup = graded.Where(x => x.Group == group).ToList();
-            var head = ListingGroupHead(sign, words, inGroup.Count, aside, CheckBrush(brush), first: p.Count == 0);
+            var head = ListingGroupHead(sign, words, inGroup.Count, aside, CheckBrush(brush), first: p.Count == 0 || (p.Count == 1 && cheapBetter.Count > 0));
             p.Add(head);
             UIElement body;
             if (inGroup.Count == 0) body = Text("none", 13, CheckBrush("OnSurfaceFaint"), margin: new Thickness(8, 0, 0, 0));
             else
             {
                 var grid = new UniformGrid { Columns = Math.Min(columns, inGroup.Count) > 1 ? columns : 1 };
-                foreach (var listing in inGroup) grid.Children.Add(CheckListingCard(listing, entry.Item, entry.IronRunes, source.SearchId));
+                foreach (var listing in inGroup) grid.Children.Add(CheckListingCard(listing, entry.Item, entry.IronRunes, source.SearchId, cheapBetter.Contains(listing)));
                 Theme.Motion.RiseNew("check listings", grid.Children.OfType<UIElement>().ToList(), inGroup.Select(x => (object?)x.Listing.Id)); // UAN5: listings not shown before rise in
                 body = grid;
             }
@@ -2046,7 +2147,7 @@ public partial class MainWindow
     /// tiers; each measured line beside yours with its verdict (his 02:18: "if they're worse than yours, it should flag them. If it's as good as yours,
     /// it should flag them"; 03:26: "an icon and colored text").
     /// </summary>
-    Border CheckListingCard(ListingGrades.Graded g, TradeItem yours, bool ironRunes = false, string searchId = "")
+    Border CheckListingCard(ListingGrades.Graded g, TradeItem yours, bool ironRunes = false, string searchId = "", bool cheapestBetter = false)
     {
         var l = g.Listing;
         var it = l.Item;
@@ -2075,6 +2176,9 @@ public partial class MainWindow
                 priceBox.Children.Add(new TextBlock { Text = _e.Format(ex), FontSize = 10, Foreground = faint, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 2, 0, 0) });
         }
         else priceBox.Children.Add(new TextBlock { Text = "no price", FontSize = 11, Foreground = faint });
+        // cheapest-better-flag (round 96): this one is better than his and the cheapest shown.
+        if (cheapestBetter)
+            priceBox.Children.Add(new TextBlock { Text = "cheapest of all", FontSize = 10.5, FontWeight = FontWeights.SemiBold, Foreground = CheckBrush("VerdictBetter"), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 3, 0, 0) });
         // Round 49 (Dillon 12-15: "can we put buttons on the listings here for travel to hideout and direct whisper?"): Travel to hideout and Whisper
         // under the price, on every listing of a price that made a trade search (ListingAct).
         // CLAUDE-CHOICE(listing-act-both-buttons): both buttons on every listing - which one a listing takes is only known once it is fetched signed in
@@ -2270,10 +2374,10 @@ public partial class MainWindow
                 var row = new DockPanel();
                 var tier = waystone ? "" : mod.Tiers.Count > 1 ? string.Join(" + ", mod.Tiers.Select(t => t.Number > 0 ? $"T{t.Number}" : "?"))
                     : mod.Tiers.Count == 1 && mod.Tiers[0].Number > 0 ? $"T{mod.Tiers[0].Number}" : "";
-                var chipText = tier.Length > 0 ? tier : mod.Kind == "crafted" ? "Crafted" : "";
+                var chipText = mod.Cultivated ? "Cultivated" : tier.Length > 0 ? tier : mod.Kind == "crafted" ? "Crafted" : "";
                 if (chipText.Length > 0)
                 {
-                    var chip = CheckChip(chipText, chipText == "Crafted" ? CheckBrush("AccentTeal") : TextColour(), 10);
+                    var chip = CheckChip(chipText, mod.Cultivated ? CheckBrush("AccentViolet") : chipText == "Crafted" ? CheckBrush("AccentTeal") : TextColour(), 10);
                     chip.Background = Brushes.Transparent;
                     chip.Margin = new Thickness(8, 0, 0, 0);
                     DockPanel.SetDock(chip, Dock.Right);
@@ -2341,8 +2445,8 @@ public partial class MainWindow
         card.Children.Add(body);
         return new Border
         {
-            Background = CheckBrush("SurfaceRaisedSoft"), BorderBrush = outline, BorderThickness = new Thickness(1), CornerRadius = (CornerRadius)FindResource("RadiusLg"),
-            Padding = new Thickness(16), Margin = new Thickness(0, 0, 8, 12), Child = card, // a gap on the right too, as cards can sit side by side (listings-grid)
+            Background = CheckBrush("SurfaceRaisedSoft"), BorderBrush = cheapestBetter ? CheckBrush("VerdictBetter") : outline, BorderThickness = new Thickness(cheapestBetter ? 2 : 1),
+            CornerRadius = (CornerRadius)FindResource("RadiusLg"), Padding = new Thickness(cheapestBetter ? 15 : 16), Margin = new Thickness(0, 0, 8, 12), Child = card, // a gap on the right too, as cards can sit side by side (listings-grid)
         };
     }
 

@@ -89,7 +89,11 @@ public partial class MainWindow
             var (p, s, _) = FilledSlots(item);
             // CLAUDE-CHOICE(switch-counts): Prefixes and Suffixes "n of the rarity's slots"; Augments the filled sockets (AugmentsOn), "of" the sockets
             // when the item says how many it has; Corruption and Pseudo no count (as 10e) | IMPLIES: a made item (no sockets known) reads "Augments 0".
-            return gen switch { "prefix" => $"{p} of {maxP}", "suffix" => $"{s} of {maxS}", AugmentGen => AugmentsOn(item).Count, _ => "" };
+            return gen switch
+            {
+                "prefix" => $"{p} of {maxP}", "suffix" => $"{s} of {maxS}", AugmentGen => AugmentsOn(item).Count,
+                CultivatedGen => item.Mods.Count(m => m.Cultivated) is var c and > 0 ? $"{c}" : "", _ => "",
+            };
         },
         DrawPane = p => DrawCheckPane(entry, p),
         Add = w => AddToCheck(entry, w),
@@ -102,6 +106,8 @@ public partial class MainWindow
     {
         if (gen == "pseudo") return null;
         var item = entry.Item;
+        if (gen == CultivatedGen)
+            return item.Rarity == "Unique" ? SlotlessWhy(gen, [item.BaseType], null, item.BaseType) : "Only a unique can have cultivated modifiers (a Vaal Cultivation Orb's).";
         var (maxP, maxS) = SlotsOf(item.Rarity);
         var (p, s, _) = FilledSlots(item);
         // T58 (Dillon 12-07 16:0x UTC: "very much so uniques can be corrupted and augmented"): a unique's page offers "+ Add corruption" and "+ Add augments"
@@ -149,7 +155,7 @@ public partial class MainWindow
                         : "they are the item's own, so pick one it has (✓ on the item) to replace it."));
         }
         var mods = PickedMods(family, tier);
-        AddPickedLines(entry, mods, $"added by you: T{tier.Number}");
+        AddPickedLines(entry, mods, tier.Number > 0 ? $"added by you: T{tier.Number}" : family.Kind == ModKinds.Cultivated ? "added by you: cultivated" : "added by you");
         return new(true, $"Added to the item: {string.Join(" / ", mods.Select(m => m.Text))} - click it on the left to move it on a slider", entry.Item.Mods.IndexOf(mods[0]));
     }
 
@@ -163,7 +169,7 @@ public partial class MainWindow
         {
             // reduced-as-site-increased: a "reduced" line goes on as the site counts it ("-15% increased Attribute Requirements"), as a copied one does.
             Kind = kind, Text = l.Negated ? PoE2PriceTool.GameFiles.GameModTexts.AsSite(ModTiers.AtRoll(tier.Lines[i], true)) : ModTiers.AtRoll(tier.Lines[i], true), StatId = l.StatId,
-            Tiers = [LineTier(tier, i, sideLetter, l.Negated)], ByYou = true,
+            Tiers = [LineTier(tier, i, sideLetter, l.Negated)], ByYou = true, Cultivated = family.Kind == ModKinds.Cultivated,
         }).ToList();
     }
 
@@ -200,7 +206,7 @@ public partial class MainWindow
                     return new(false, $"\"{old.Text}\" adds up several modifiers, and which part of it is this one is not known: click it on the left to move it on its slider.");
                 swaps.Add((old, merged));
             }
-            else swaps.Add((old, new ItemMod { Kind = old.Kind, Text = picked[i].Text, StatId = old.StatId ?? picked[i].StatId, Tiers = picked[i].Tiers, ByYou = old.ByYou }));
+            else swaps.Add((old, new ItemMod { Kind = old.Kind, Text = picked[i].Text, StatId = old.StatId ?? picked[i].StatId, Tiers = picked[i].Tiers, ByYou = old.ByYou, Cultivated = old.Cultivated || picked[i].Cultivated }));
         }
         if (swaps.Count < family.Lines.Count)
             return new(false, $"Only part of this modifier is on the item (\"{on.Text}\"): {(on.ByYou ? "take that line off with its ✕ on the left, then add it again" : "click it on the left to move it on its slider")}.");
@@ -220,7 +226,7 @@ public partial class MainWindow
         if ((had ?? old.Tiers[k].Min) is not { } part) return null;
         var tiers = old.Tiers.ToList();
         tiers[k] = tier;
-        return new ItemMod { Kind = old.Kind, Text = WithNumber(old.Text, 0, value - part + low), StatId = old.StatId, Tiers = tiers, ByYou = old.ByYou };
+        return new ItemMod { Kind = old.Kind, Text = WithNumber(old.Text, 0, value - part + low), StatId = old.StatId, Tiers = tiers, ByYou = old.ByYou, Cultivated = old.Cultivated };
     }
 
     /// <summary>The price check's left pane (10e): the item's picture, name, rarity and level; its prefixes, suffixes, augments, corruption and pseudo
@@ -232,11 +238,12 @@ public partial class MainWindow
         var item = entry.Item;
         var rarityInk = RarityInk(item.Rarity);
         var copied = entry.CopiedMods;
-        List<int> prefixes = [], suffixes = [], runes = [], enchants = [], pseudos = [];
+        List<int> prefixes = [], suffixes = [], runes = [], enchants = [], pseudos = [], cultivated = [];
         for (var i = 0; i < item.Mods.Count; i++)
         {
             var mod = item.Mods[i];
             if (mod.Kind == "pseudo") pseudos.Add(i);
+            else if (mod.Cultivated) cultivated.Add(i);
             else if (IsAffixLine(mod))
             {
                 var lineSide = LineSide(mod, i < copied.Count ? copied[i] : null);
@@ -249,7 +256,7 @@ public partial class MainWindow
         // CLAUDE-CHOICE(item-pane-lines): the pane shows the lines a side of the picker adds to - prefixes, suffixes, augments (rune lines), corruption
         // (enchant lines) and pseudo modifiers; implicits and an affix line that says neither side stay on the item's page only | IMPLIES: a plain
         // Ctrl+C item's affix lines (no side known) are not in the pane, and its line count leaves them out.
-        var count = prefixes.Count + suffixes.Count + runes.Count + enchants.Count + pseudos.Count;
+        var count = prefixes.Count + suffixes.Count + runes.Count + enchants.Count + pseudos.Count + cultivated.Count;
         // CLAUDE-CHOICE(searched-together-made): "searched together" only on a made item, whose every added line is ticked for "Search again"; a copied
         // item's lines are some ticked and some not, so it reads "n lines" | IMPLIES: the words never claim a search the page would not make.
         PaneTop(pane, item.BaseArt is { Length: > 0 } own ? own : EquipmentBases.ArtFor(item.BaseType), rarityInk, "THE ITEM SO FAR", entry.Title, rarityInk,
@@ -270,22 +277,22 @@ public partial class MainWindow
             foreach (var i in at)
             {
                 var mod = item.Mods[i];
-                var tier = mod.Kind == "pseudo" ? "pseudo"
+                var tier = mod.Kind == "pseudo" ? "pseudo" : mod.Cultivated ? "cultivated"
                     : IsAffixLine(mod) ? mod.Tiers.Count > 1 ? string.Join(" + ", mod.Tiers.Select(t => t.Number > 0 ? $"T{t.Number}" : "tier ?"))
                         : mod.Tiers.Count > 0 && mod.Tiers[0].Number > 0 ? $"T{mod.Tiers[0].Number}" : "tier ?"
                     : mod.Tiers.Count == 1 && mod.Tiers[0].Number > 0 ? $"T{mod.Tiers[0].Number}" : "";
-                // The ✕ on a line he added takes it off the item, as the item's page's ✕ does (RemoveAddedLine).
-                // CLAUDE-CHOICE(pane-x-added-only): only a line he added has the ✕, as on the item's page; the item's own lines (copied, from a stash tab)
-                // show without one - the page unticks them instead | IMPLIES: the pane never removes a line the game's copy gave.
-                Action? remove = mod.ByYou && !entry.Busy ? () =>
+                // The ✕ takes the line off the item, as the item's page's ✕ does (TakeOffLine): a line he added, and since 12-21 the item's own affix
+                // lines too (own-line-x, Dillon 12-21 08:35 UTC: "remove one that's on there and add a different one instead"). The earlier
+                // CLAUDE-CHOICE(pane-x-added-only) gave only his own lines one; it is replaced by own-line-x.
+                Action? remove = CanTakeOff(item, mod) && !entry.Busy ? () =>
                 {
-                    RemoveAddedLine(entry, mod);
+                    TakeOffLine(entry, mod);
                     p.OpenKey = null;
                     p.Changed();
                     p.Say($"Taken off the item: {mod.Text}", false);
                 } : null;
                 var index = i;
-                PaneLine(p, index, mod.Text, tier, remove, "Remove this line you added.", mod.Values.Count > 0,
+                PaneLine(p, index, mod.Text, tier, remove, mod.ByYou ? "Remove this line you added." : "Take this line off the item, to put a different one in its place.", mod.Values.Count > 0,
                     "Click to move its numbers on a slider: \"Search again\" then asks at least them.", () => CheckAdjuster(entry, index, p));
             }
         }
@@ -296,12 +303,15 @@ public partial class MainWindow
             Open(AugmentGen, openSockets, openSockets == 1 ? "socket open" : "sockets open", upTo: augments.Known ? "" : "up to "), null, CheckSideWhy(entry, AugmentGen) is null);
         PaneSection(p, "CORRUPTION", CorruptedGen, "", () => Lines(enchants), Open(CorruptedGen, 0, ""), item.Corrupted ? "corrupted" : "not corrupted",
             CheckSideWhy(entry, CorruptedGen) is null);
+        // A unique's cultivated lines (Dillon 12-21 08:35 UTC: "we have to be able to support it in this menu"), on a unique only.
+        if (item.Rarity == "Unique" || cultivated.Count > 0)
+            PaneSection(p, "CULTIVATED", CultivatedGen, cultivated.Count > 0 ? $"{cultivated.Count}" : "", () => Lines(cultivated), Open(CultivatedGen, 0, ""), null, CheckSideWhy(entry, CultivatedGen) is null);
         PaneSection(p, "PSEUDO", "pseudo", "", () => Lines(pseudos), Open("pseudo", 0, ""), null, true);
     }
 
-    /// <summary>True when that side ("prefix" / "suffix") holds a line he added - the only ones with a ✕ in the pane (pane-x-added-only).</summary>
+    /// <summary>True when that side ("prefix" / "suffix") holds a line with a ✕ (own-line-x).</summary>
     static bool AddedOnSide(TradeItem item, string side) =>
-        item.Mods.Any(m => m.ByYou && m.Tiers.Any(t => t.IsPrefix == (side == "prefix")));
+        item.Mods.Any(m => CanTakeOff(item, m) && m.Tiers.Any(t => t.IsPrefix == (side == "prefix")));
 
     /// <summary>
     /// A price check line's value editors (TM1, and USL3): one per number of the line - a hybrid's lines all together, one per number of each - each the

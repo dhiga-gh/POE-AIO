@@ -1285,8 +1285,22 @@ public sealed class HeaderSplitRow : Panel
 
     bool OneLine(double width) => (Left?.DesiredSize.Width ?? 0) + Gap + (Right?.DesiredSize.Width ?? 0) <= width;
 
+    /// <summary>
+    /// The narrowest way to fill the extra place (0 when there is none to show). Dillon 12-21 08:35 UTC: "when I'm in 1080p mode, I lose the
+    /// Headhunter and Mageblood at the top. They should be there."
+    /// CLAUDE-CHOICE(belts-before-quick-rates): the quick rates (the third child) show only where the narrowest Headhunter and Mageblood pill still
+    /// fits beside them; where both do not fit, the quick rates give way | IMPLIES: on a narrow line the exalt, divine and chaos quick figures are
+    /// left out first - the price tiles below still have every one of them, and the belts are nowhere else on the page.
+    /// </summary>
+    double SmallestExtra => InternalChildren.Cast<UIElement>().Skip(3).Where(x => x.Visibility == Visibility.Visible && x.DesiredSize.Width > 0)
+        .Select(x => Gap + x.DesiredSize.Width).DefaultIfEmpty(0).Min();
+
     bool MiddleFits(double width) => Middle is { Visibility: Visibility.Visible } m && m.DesiredSize.Width > 0
-        && (Left?.DesiredSize.Width ?? 0) + Gap + m.DesiredSize.Width + Gap + (Right?.DesiredSize.Width ?? 0) <= width;
+        && (Left?.DesiredSize.Width ?? 0) + Gap + m.DesiredSize.Width + Gap + (Right?.DesiredSize.Width ?? 0) + SmallestExtra <= width;
+
+    /// <summary>The quick rates on the first line beside the left half, when the right half has gone under (belts-before-quick-rates kept).</summary>
+    bool MiddleFitsAlone(double width) => Middle is { Visibility: Visibility.Visible } m && m.DesiredSize.Width > 0
+        && (Left?.DesiredSize.Width ?? 0) + Gap + m.DesiredSize.Width + SmallestExtra <= width;
 
     protected override Size MeasureOverride(Size available)
     {
@@ -1326,10 +1340,10 @@ public sealed class HeaderSplitRow : Panel
             var second = Math.Max(MinHeight, r.Height);
             Right?.Arrange(new Rect(Math.Max(0, final.Width - r.Width), first + Gap + (second - r.Height) / 2, r.Width, r.Height));
             // the right half has gone under: the quick rates beside the left half on the first line when they fit there
-            if (Middle is { Visibility: Visibility.Visible } m && m.DesiredSize.Width > 0 && l.Width + Gap + m.DesiredSize.Width <= final.Width)
+            if (MiddleFitsAlone(final.Width) && Middle is { } m)
                 m.Arrange(new Rect(l.Width + Gap, (first - m.DesiredSize.Height) / 2, m.DesiredSize.Width, m.DesiredSize.Height));
             else Middle?.Arrange(new Rect(-20000, 0, 0, 0)); // left out: no room on the first line either
-            var taken = l.Width + (Middle is { Visibility: Visibility.Visible } shown && shown.DesiredSize.Width > 0 && l.Width + Gap + shown.DesiredSize.Width <= final.Width ? Gap + shown.DesiredSize.Width : 0);
+            var taken = l.Width + (MiddleFitsAlone(final.Width) ? Gap + Middle!.DesiredSize.Width : 0);
             ArrangeExtra(taken, first, final.Width - taken);
         }
         return final;

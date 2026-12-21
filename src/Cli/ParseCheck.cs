@@ -65,7 +65,7 @@ static class ParseCheck
             foreach (var m in c.Mods)
                 foreach (var l in m.Lines)
                 {
-                    var marks = string.Join(",", new[] { m.IsFractured ? "FRACTURED" : "", m.IsCrafted ? "CRAFTED" : "", m.IsDesecrated ? "DESECRATED" : "" }.Where(x => x.Length > 0));
+                    var marks = string.Join(",", new[] { m.IsFractured ? "FRACTURED" : "", m.IsCrafted ? "CRAFTED" : "", m.IsDesecrated ? "DESECRATED" : "", m.Cultivated ? "CULTIVATED" : "" }.Where(x => x.Length > 0));
                     var tier = m.GameTier is { } t ? $"T{t.ToString(CultureInfo.InvariantCulture)}" : "";
                     Console.WriteLine($"      {m.Kind,-10} {m.Generation,-6} {tier,-4} {l.Text}{(marks.Length > 0 ? "   <" + marks + ">" : "")}");
                 }

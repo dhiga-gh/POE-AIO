@@ -70,6 +70,13 @@ public partial class MainWindow
             GitUpdates.Kind.Ahead => "Not on GitHub yet",
             _ => "Update",
         };
+        // Dillon 12-21 08:35 UTC: "when I'm in 1080p mode, I lose the Headhunter and Mageblood at the top ... I think this became a problem when Up to
+        // Date got introduced. So maybe we just like shrink that a little bit to sort of be smaller when there's no update."
+        // CLAUDE-CHOICE(update-button-compact): with nothing to take (up to date, or this copy ahead of GitHub) the button is its mark alone - a check
+        // mark (Segoe Fluent Icons E73E), the words in its tooltip; with updates waiting, or anything to say, it has its words again | IMPLIES: the
+        // title bar is about 70 px narrower while up to date, room the Headhunter and Mageblood pill can take (HeaderSplitRow).
+        var compact = s.Kind is GitUpdates.Kind.UpToDate or GitUpdates.Kind.Ahead;
+        ShowUpdateCompact(compact);
         // CLAUDE-CHOICE(update-button-teal): the words turn the theme's teal while updates wait, muted otherwise | IMPLIES: no badge or pop-up.
         var waiting = s.Kind is GitUpdates.Kind.Behind;
         UpdateText.Foreground = (System.Windows.Media.Brush)FindResource(waiting ? "AccentTeal" : "OnSurfaceMuted");
@@ -96,9 +103,19 @@ public partial class MainWindow
         UpdateButton.ToolTip = tip.ToString();
     }
 
+    /// <summary>The update button as its mark alone (update-button-compact), or its mark and words.</summary>
+    void ShowUpdateCompact(bool compact)
+    {
+        UpdateText.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        UpdateGlyph.Text = compact ? "\uE73E" : "\uE896";
+        UpdateGlyph.Margin = compact ? new Thickness(0, 1, 0, 0) : new Thickness(0, 1, 6, 0);
+        UpdateButton.Padding = compact ? new Thickness(10, 0, 10, 0) : new Thickness(12, 0, 12, 0);
+    }
+
     async void Update_Click(object sender, RoutedEventArgs e)
     {
         if (_updateRepo is not { } repo || _updateBusy) return;
+        ShowUpdateCompact(false);
         UpdateText.Text = "Looking...";
         await CheckUpdatesAsync(fetch: true, log: true);
         if (_updateState is not { Kind: GitUpdates.Kind.Behind } s)

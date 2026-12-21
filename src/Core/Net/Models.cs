@@ -36,6 +36,14 @@ public sealed partial class ItemMod
     public bool IsCrafted => Kind == "crafted";
     public bool IsDesecrated => Kind == "desecrated";
 
+    /// <summary>
+    /// A cultivated line: a Vaal unique modifier a Vaal Cultivation Orb put on a unique (Dillon 12-21 08:35 UTC: "I want to be able to support uniques with
+    /// cultivated modifiers. An example are these gloves."). The copy heads it "{ Vaal Unique Modifier — ... }" (CopiedMod.Cultivated); the trade site marks
+    /// it "flags": {"mutated": true} and its filter "Cultivated Vaal Unique" is misc_filters' "mutated" (VERIFIED 12-21 in a raw fetch answer and
+    /// data/cache/trade-filters.json). It is an explicit line (its trade id is the "explicit." one) and fills no slot.
+    /// </summary>
+    public bool Cultivated { get; init; }
+
     /// <summary>The best (lowest-numbered) tier on this line, if the site named one.</summary>
     public int? BestTier => Tiers.Where(t => t.Number > 0).Select(t => (int?)t.Number).Min();
 
@@ -173,10 +181,16 @@ public sealed partial class TradeItem
     public static TradeItem Parse(JsonElement e)
     {
         var mods = new List<ItemMod>();
+        var mutated = J.True(e, "mutated");
+        e.TryGetProperty("extended", out var extended);
         foreach (var (key, kind) in ModKeys)
             if (e.TryGetProperty(key, out var arr) && arr.ValueKind == JsonValueKind.Array)
+            {
+                var group = new List<ItemMod>();
                 foreach (var m in arr.EnumerateArray())
-                    if (ParseMod(m, kind) is { } mod) mods.Add(mod);
+                    if (ParseMod(m, kind) is { } mod) group.Add(mod);
+                mods.AddRange(mutated || group.Any(x => x.Cultivated) ? Repaired(arr, kind, group, extended) : group);
+            }
 
         var frame = J.Int(e, "frameType");
         var rarity = J.Str(e, "rarity");
@@ -466,8 +480,61 @@ public sealed partial class TradeItem
             Text = ItemMod.StripMarkup(J.Str(m, "description")),
             StatId = hash.StartsWith("stat.") ? hash[5..] : hash.Length > 0 ? hash : null,
             Tiers = tiers,
+            Cultivated = m.TryGetProperty("flags", out var flags) && flags.ValueKind == JsonValueKind.Object && J.True(flags, "mutated"),
         };
     }
+
+    /// <summary>
+    /// A cultivated unique's lines with each line's stat id and rolls put back on its own words. VERIFIED 12-21 in a raw fetch answer of four Atziri's
+    /// Acuity listings (his item of Dillon's 12-21 08:35 UTC message: "if I selected a cultivated modifier, it like ignored it"): on an item marked
+    /// "mutated" the site lists the lines' words (and their "mutated" flags) in the order the game shows them - the two cultivated lines first - but each
+    /// line's "hash" and "mods" in the item's own order, so "24% increased amount of Life Leeched" came with the id and rolls of "Leech 10% of Physical
+    /// Attack Damage as Life", and the pricer read the listing's Bleeding line as 0. Over all 297 items of the saved raw answers (31 files) only those
+    /// four were out of step. The fix: each line's words matched to the id whose trade text they are (the site's stat list); where the list is not there
+    /// or a line matches none, the site's own extended.hashes ("explicit.stat_2112395885", [0]: that id is the line shown first) - and the lines as given
+    /// when neither pairs every line.
+    /// </summary>
+    static List<ItemMod> Repaired(JsonElement arr, string kind, List<ItemMod> group, JsonElement extended)
+    {
+        if (group.Count < 2 || arr.GetArrayLength() != group.Count) return group;
+        var ids = group.Select(x => x.StatId ?? "").ToList();
+        // By the words: each shown line takes the one id whose stat text its words are.
+        if (GameFiles.GameMods.TradeStats is { } stats)
+        {
+            var taken = new int[group.Count];
+            var used = new bool[group.Count];
+            var all = true;
+            for (var d = 0; d < group.Count && all; d++)
+            {
+                var could = stats.IdsFor(StatIndex.Pattern(group[d].Text))?.Select(id => id[(id.IndexOf('.') + 1)..]).ToHashSet(StringComparer.Ordinal);
+                var k = could is null ? -1 : Enumerable.Range(0, group.Count).Where(j => !used[j]).FirstOrDefault(j => could.Contains(group[j].StatKey), -1);
+                if (k < 0) all = false;
+                else { used[k] = true; taken[d] = k; }
+            }
+            if (all) return Paired(group, taken);
+        }
+        // By the site's hashes: entry k is line k's id and, in its list, the place the line is shown at.
+        if (extended.ValueKind != JsonValueKind.Object || !extended.TryGetProperty("hashes", out var hashes) || hashes.ValueKind != JsonValueKind.Object
+            || !hashes.TryGetProperty(kind, out var h) || h.ValueKind != JsonValueKind.Array || h.GetArrayLength() != group.Count) return group;
+        var at = new int[group.Count];
+        var seen = new bool[group.Count];
+        var n = 0;
+        foreach (var entry in h.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Array || entry.GetArrayLength() < 2 || entry[0].ValueKind != JsonValueKind.String) return group;
+            var places = entry[1];
+            if (places.ValueKind != JsonValueKind.Array || places.GetArrayLength() != 1 || places[0].ValueKind != JsonValueKind.Number) return group;
+            var d = places[0].GetInt32();
+            if (d < 0 || d >= group.Count || seen[d] || entry[0].GetString() != ids[n]) return group;
+            seen[d] = true;
+            at[d] = n++;
+        }
+        return Paired(group, at);
+    }
+
+    /// <summary>The shown lines (their words, kind and cultivated mark), each with the id and rolls of the entry `from[d]` names.</summary>
+    static List<ItemMod> Paired(List<ItemMod> group, int[] from) =>
+        group.Select((shown, d) => new ItemMod { Kind = shown.Kind, Text = shown.Text, Cultivated = shown.Cultivated, StatId = group[from[d]].StatId, Tiers = group[from[d]].Tiers }).ToList();
 }
 
 /// <summary>One trade listing: where the item sits (tab name, x, y), its asking price, and the item.</summary>

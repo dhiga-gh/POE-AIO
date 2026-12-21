@@ -27,11 +27,15 @@ public partial class MainWindow
     static readonly string[] AugmentGroups = ["Augment", "Bonded Modifiers"];
     static readonly string[] CorruptionGroups = ["Corrupted", "Orb of Sacrifice"];
 
-    /// <summary>True for the two kinds of line that fill no affix slot (augment, corruption).</summary>
-    static bool IsSlotless(string generation) => generation is AugmentGen or CorruptedGen;
+    /// <summary>The picker's generation for a cultivated line (a Vaal unique modifier on a unique, an explicit line marked Cultivated; CultivatedMods).
+    /// Dillon 12-21 08:35 UTC: "I want to be able to support uniques with cultivated modifiers."</summary>
+    const string CultivatedGen = CultivatedMods.Generation;
 
-    /// <summary>The button's words: "augment", "corruption".</summary>
-    static string SlotlessWord(string generation) => generation == AugmentGen ? "augment" : "corruption";
+    /// <summary>True for the kinds of line that fill no affix slot (augment, corruption, cultivated).</summary>
+    static bool IsSlotless(string generation) => generation is AugmentGen or CorruptedGen or CultivatedGen;
+
+    /// <summary>The button's words: "augment", "corruption", "cultivated modifier".</summary>
+    static string SlotlessWord(string generation) => generation == AugmentGen ? "augment" : generation == CultivatedGen ? "cultivated modifier" : "corruption";
 
     /// <summary>Set once GameMods has been ready in this window (the first Ready redraws what shows the new buttons; later ones change nothing shown).</summary>
     bool _gameModsSeen;
@@ -76,6 +80,9 @@ public partial class MainWindow
     /// </summary>
     string? SlotlessWhy(string generation, IReadOnlyList<string> bases, string? itemClass, string what)
     {
+        // The cultivated modifiers come from data/game/modifiers.json, on any unique (CultivatedMods: cultivated-all-offered).
+        if (generation == CultivatedGen)
+            return CultivatedMods.Families().Count > 0 ? null : "The game's modifiers (data/game/modifiers.json) are not read yet, so the cultivated modifiers are not known - try again in a moment.";
         if (GameDataWhy() is { } notYet) return notYet;
         if (GameFamilies(bases, itemClass) is not { } families) return $"The game's files do not cover \"{what}\", so its {PickPlural(generation)} are not known.";
         return families.Any(f => f.Generation == generation) ? null : $"The game's files list no {PickPlural(generation)} for \"{what}\".";

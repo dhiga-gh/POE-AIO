@@ -479,6 +479,7 @@ public static partial class CopiedItemParser
         string generation = "", modName = "";
         int? tier = null;
         var tags = new List<string>();
+        var cultivated = false;
 
         // "{ Fractured Prefix Modifier "Flaring" (Tier: 1) — Damage, Physical, Attack }" (EE2 parseModInfoLine)
         string[] parts = header[1..^1].Split(HeaderDash).Select(p => p.Trim()).ToArray();
@@ -486,6 +487,8 @@ public static partial class CopiedItemParser
         if (m.Success)
         {
             string type = m.Groups["type"].Value.Trim();
+            // His Atziri's Acuity (12-21 08:35 UTC): "{ Vaal Unique Modifier — Life }" heads a cultivated line (a Vaal Cultivation Orb's).
+            cultivated = StripLeadingWord(ref type, "Vaal");
             bool fractured = StripLeadingWord(ref type, "Fractured");
             if (fractured) kind = "fractured";
             if (StripLeadingWord(ref type, "Desecrated")) { if (!fractured) kind = "desecrated"; }
@@ -517,7 +520,7 @@ public static partial class CopiedItemParser
         // CLAUDE-CHOICE(base): a mod left with no lines (only "Grants Skill:" or reminder text under its header) is not added |
         // IMPLIES: a unique's granted skill is not in Mods.
         if (lines.Count == 0) return;
-        d.Mods.Add(new CopiedMod { Kind = kind, Generation = generation, ModName = modName, GameTier = tier, Tags = tags, Lines = lines });
+        d.Mods.Add(new CopiedMod { Kind = kind, Generation = generation, ModName = modName, GameTier = tier, Tags = tags, Lines = lines, Cultivated = cultivated });
     }
 
     /// <summary>The plain copy, and rune / enchant sections in either copy: each line is a mod of its own, its kind from its marker.</summary>

@@ -23,6 +23,8 @@ public static class ModKinds
     public const string Corrupted = "corrupted";
     /// <summary>From an augment in a socket - a rune, soul core or talisman - or its bonded line (the game's tables: "Augment", "Bonded Modifiers").</summary>
     public const string Augment = "augment";
+    /// <summary>A Vaal unique modifier a Vaal Cultivation Orb puts on a unique (GameFiles.CultivatedMods; ItemMod.Cultivated).</summary>
+    public const string Cultivated = "cultivated";
 }
 
 /// <summary>One line of a modifier family: the trade stat it is searched by and the trade site's text for it ("# to maximum Life").</summary>

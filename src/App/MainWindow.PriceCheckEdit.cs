@@ -249,11 +249,24 @@ public partial class MainWindow
                 FinishRows(rows);
             }
         }
-        if (otherLines.Count > 0)
+        var unique = item.Rarity == "Unique";
+        if (otherLines.Count > 0 || unique)
         {
-            var rows = CheckSection(d, !sided ? $"{(item.Rarity == "Unique" ? "Unique modifiers" : "Modifiers")} {otherLines.Count}" : "Modifiers - prefix or suffix not known",
-                otherLines.Any(i => item.Mods[i].Tiers.Any(t => t.Number > 0)) || (sided && item.Rarity != "Unique") ? "Tier" : "");
+            var rows = CheckSection(d, !sided ? $"{(unique ? "Unique modifiers" : "Modifiers")} {otherLines.Count}" : "Modifiers - prefix or suffix not known",
+                otherLines.Any(i => item.Mods[i].Tiers.Any(t => t.Number > 0)) || (sided && !unique) ? "Tier" : "");
             foreach (var i in otherLines) addLine(i, rows.Children, false);
+            // Dillon 12-21 08:35 UTC: "I want to be able to support uniques with cultivated modifiers ... And then similar for the cultivated modifiers, we
+            // have to be able to support it in this menu. When we're actually setting them up." The Vaal Cultivation Orb's lines (the game's
+            // "mutatedunique_vaal" mods), added like an augment: one row under the unique's own lines, for a copied unique and a made one alike.
+            // CLAUDE-CHOICE(cultivated-add-row): the button sits under the unique's lines and is always there on a unique (the orb can be used on any
+            // unique) | IMPLIES: a unique with two cultivated lines still shows it; the game's own limit on how many a unique takes is not checked.
+            if (unique)
+            {
+                var cultivatedWhy = SlotlessWhy(CultivatedGen, [item.BaseType], null, item.BaseType);
+                rows.Children.Add(AddRowButton("+ Add cultivated modifiers",
+                    cultivatedWhy ?? "Choose the Vaal Cultivation Orb's modifiers (cultivated) and their values; each is added to the unique, ticked, for \"Search again\".",
+                    cultivatedWhy is null && !entry.Busy, () => OpenAffixPicker(entry, CultivatedGen)));
+            }
             FinishRows(rows);
         }
         if (sided && unknown > 0)
@@ -289,7 +302,7 @@ public partial class MainWindow
         // The figures strip, as the game's tooltip lists them.
         var strip = new Grid();
         var col = 0;
-        void Figure(string label, string value, Brush brush, double width, string sub = "", Brush? subBrush = null, bool right = false, double size = 21, string? tip = null)
+        StackPanel Figure(string label, string value, Brush brush, double width, string sub = "", Brush? subBrush = null, bool right = false, double size = 21, string? tip = null)
         {
             strip.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(width, GridUnitType.Star) });
             var cell = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = right ? HorizontalAlignment.Right : HorizontalAlignment.Stretch, Margin = new Thickness(0, 0, 8, 0) };
@@ -301,6 +314,7 @@ public partial class MainWindow
             cell.Children.Add(v);
             Grid.SetColumn(cell, col++);
             strip.Children.Add(cell);
+            return cell;
         }
         // CLAUDE-CHOICE(made-unique-figures): a unique made in New item (T31 / F7) shows none of the strip's figures - no damage, defences, quality,
         // sockets, item level or requirements - as it has none of its own (its search is the unique by name and base, any rolls) | IMPLIES: its item
@@ -340,8 +354,9 @@ public partial class MainWindow
         {
             Figure("Quality", $"{item.Quality}%", item.Quality > 0 ? TextColour() : faint, 1);
             // Round 58: a socket-bound augment's socket is said under the count, as no rune can go in it (TradeItem.OpenSockets).
-            Figure("Sockets", item.Sockets.ToString(CultureInfo.InvariantCulture), item.Sockets > 0 ? TextColour() : faint, 1,
+            var socketCell = Figure("Sockets", item.Sockets.ToString(CultureInfo.InvariantCulture), item.Sockets > 0 ? TextColour() : faint, 1,
                 item.BoundSockets > 0 ? $"{item.BoundSockets} bound" : "", tip: item.BoundSockets > 0 ? SocketBoundWords(item.BoundSockets) : null);
+            AddSocketStepper(socketCell, entry, itemClass);
             Figure("Item level", entry.ItemLevelTicked == false ? "any" : item.ItemLevel.ToString(CultureInfo.InvariantCulture), TextColour(), 1);
             var needs = Requirements(item);
             Figure("Requires", needs.Length > 0 ? needs : "none", needs.Length > 0 ? TextColour() : faint, 1.6, right: true, size: 13);
@@ -1012,19 +1027,77 @@ public partial class MainWindow
 
     /// <summary>The item copied (its lines in a list of its own, the lines themselves shared), with a new rarity or item level when given - a TradeItem's
     /// fields are fixed once made.</summary>
-    static TradeItem CopyItem(TradeItem i, string? rarity = null, int? level = null, bool? corrupted = null) => new()
+    static TradeItem CopyItem(TradeItem i, string? rarity = null, int? level = null, bool? corrupted = null, int? sockets = null) => new()
     {
         Name = i.Name, TypeLine = i.TypeLine, BaseType = i.BaseType, ItemClass = i.ItemClass, Rarity = rarity ?? i.Rarity, FrameType = rarity is null ? i.FrameType : FrameOf(rarity),
         ItemLevel = level ?? i.ItemLevel, W = i.W, H = i.H,
         Icon = i.Icon, StackSize = i.StackSize, Identified = i.Identified, Corrupted = corrupted ?? i.Corrupted, Note = i.Note, Mods = [.. i.Mods],
-        Properties = [.. i.Properties], Sockets = i.Sockets, Quality = i.Quality, AttacksPerSecond = i.AttacksPerSecond, Dps = i.Dps, Pdps = i.Pdps,
+        Properties = [.. i.Properties], Sockets = sockets ?? i.Sockets, Quality = i.Quality, AttacksPerSecond = i.AttacksPerSecond, Dps = i.Dps, Pdps = i.Pdps,
         Edps = i.Edps, Armour = i.Armour, Evasion = i.Evasion, EnergyShield = i.EnergyShield, SiteFigures = i.SiteFigures,
         // The full item display's fields (Dillon 12-06 06:52: "I'd rather just have the full item display"), kept through an edit.
         ArmourAugmented = i.ArmourAugmented, EvasionAugmented = i.EvasionAugmented, EnergyShieldAugmented = i.EnergyShieldAugmented,
         ArmourShown = i.ArmourShown, EvasionShown = i.EvasionShown, EnergyShieldShown = i.EnergyShieldShown, Desecrated = i.Desecrated,
         Fractured = i.Fractured, Mirrored = i.Mirrored, RequiredLevel = i.RequiredLevel, RequiredStr = i.RequiredStr, RequiredDex = i.RequiredDex,
-        RequiredInt = i.RequiredInt, Socketed = [.. i.Socketed], GrantedSkills = [.. i.GrantedSkills], BaseArt = i.BaseArt,
+        RequiredInt = i.RequiredInt, Socketed = sockets is { } kept && i.Socketed.Count > kept ? [.. i.Socketed.Take(kept)] : [.. i.Socketed], GrantedSkills = [.. i.GrantedSkills], BaseArt = i.BaseArt,
     };
+
+    /// <summary>
+    /// The most rune sockets an item of this class can be given on the page. Dillon 12-21 08:35 UTC: "there's not a place to add sockets on items that
+    /// have sockets. So like I just copied a sword and I want to add some sockets to it ... To be honest, you should know how many sockets something can
+    /// have. So ideally, it just remains an option, even if it at the moment doesn't have any sockets."
+    /// The game's files the app reads (ItemClasses, bases.json, RePoE's base items) hold no socket limit, so the limit is by class:
+    /// CLAUDE-CHOICE(socket-limits): body armours and two-handed weapons (bows, crossbows, quarterstaves, staves, talismans and the two-hand swords, axes
+    /// and maces) 2, the other weapons and armour pieces 1, each with one more allowed for a corruption's or an exceptional base's extra socket (his
+    /// logged copies show quarterstaves and crossbows with 3, sceptres and boots with 2); rings, amulets, belts, quivers, jewels, flasks and charms 0 |
+    /// IMPLIES: a two-hand sword goes up to 3, a one-hand sword up to 2; an item that has more already keeps them.
+    /// </summary>
+    static int SocketLimit(TradeItem item, string? itemClass)
+    {
+        var c = (itemClass ?? item.ItemClass ?? "").Trim().ToLowerInvariant();
+        if (c.Length == 0) return 0;
+        string[] none = ["ring", "amulet", "belt", "quiver", "jewel", "flask", "charm", "relic", "tablet", "waystone", "currency", "gem"];
+        if (none.Any(c.Contains)) return Math.Max(0, item.Sockets);
+        string[] armour = ["body armour", "helmet", "glove", "boot", "shield", "buckler", "focus", "foci"];
+        if (!item.IsWeapon && !armour.Any(c.Contains)) return item.Sockets;
+        string[] twoHand = ["two hand", "bow", "crossbow", "quarterstaff", "quarterstaves", "staff", "staves", "talisman", "body armour"];
+        return Math.Max(item.Sockets, (twoHand.Any(c.Contains) ? 2 : 1) + 1);
+    }
+
+    /// <summary>The Sockets figure's − and + (SocketLimit), under its number; nothing on an item that can have none.</summary>
+    void AddSocketStepper(StackPanel cell, CheckEntry entry, string? itemClass)
+    {
+        var item = entry.Item;
+        var most = SocketLimit(item, itemClass);
+        if (most <= 0) return;
+        var least = item.BoundSockets;
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(-5, 0, 0, 0) };
+        foreach (var (mark, to, tip) in new[]
+                 {
+                     ("−", item.Sockets - 1, item.Sockets <= least ? (item.Sockets == 0 ? "It has no sockets." : "Its socket-bound augments' sockets cannot be taken off.") : "One socket fewer."),
+                     ("+", item.Sockets + 1, item.Sockets >= most ? $"An item of this class is given at most {most} sockets here." : "One more rune socket: \"+ Add augments\" and the Greater Iron Rune figures count it, and \"Search again\" asks it."),
+                 })
+        {
+            var button = SmallLineButton(entry, mark, tip);
+            button.IsEnabled = !entry.Busy && to >= least && to <= most;
+            ToolTipService.SetShowOnDisabled(button, true);
+            var n = to;
+            button.Click += (_, _) => SetSockets(entry, n);
+            row.Children.Add(button);
+        }
+        cell.Children.Add(row);
+    }
+
+    /// <summary>His socket count on the item (AddSocketStepper): the item copied with it, its prices of the item before until "Search again".</summary>
+    void SetSockets(CheckEntry entry, int sockets)
+    {
+        if (entry.Busy || sockets == entry.Item.Sockets || sockets < 0) return;
+        CommitTicks(entry);
+        var was = entry.Item.Sockets;
+        entry.Item = CopyItem(entry.Item, sockets: sockets);
+        entry.OwnItem = true;
+        Log.Info($"Price check, sockets changed: {entry.Title}: {was} -> {sockets}");
+        MarkChanged(entry);
+    }
 
     /// <summary>The item changed: its prices are of the item before until "Search again"; the list's row and the page are redrawn.</summary>
     void MarkChanged(CheckEntry entry)
@@ -1041,16 +1114,17 @@ public partial class MainWindow
         Background = Brushes.Transparent, BorderBrush = Brushes.Transparent, Foreground = Muted(), VerticalAlignment = VerticalAlignment.Center, IsEnabled = !entry.Busy,
     };
 
-    /// <summary>A line's own buttons: ✎ (change its value) on any line with a number, ✕ (remove it) on a line he added; a line with a number also opens
-    /// its editor on a click (OpenOnLineClick).</summary>
+    /// <summary>A line's own buttons: ✎ (change its value) on any line with a number, ✕ (take it off) on a line he added and on the item's own affix
+    /// lines (CanTakeOff); a line with a number also opens its editor on a click (OpenOnLineClick).</summary>
     List<Button> LineButtons(CheckEntry entry, ItemMod mod, FrameworkElement row)
     {
         var list = new List<Button>();
         Button Small(string content, string tip) => SmallLineButton(entry, content, tip);
-        if (mod.ByYou)
+        if (CanTakeOff(entry.Item, mod))
         {
-            var remove = Small("✕", "Remove this line you added.");
-            remove.Click += (_, _) => RemoveAddedLine(entry, mod);
+            var remove = Small("✕", mod.ByYou ? "Remove this line you added."
+                : "Take this line off the item, to put a different one in its place: its slot opens for \"+ Add\", and \"Search again\" prices the item without it. Ctrl+C the item again to have it back.");
+            remove.Click += (_, _) => TakeOffLine(entry, mod);
             list.Add(remove);
         }
         if (mod.Values.Count > 0)
@@ -1370,7 +1444,7 @@ public partial class MainWindow
         else if (RetiersByValue(item, old) && NumberOf(text) is { } value)
             (tiers, how) = Retier(item, old, value);
         else if (IsHybridLine(item, old)) how = "changed by you: a hybrid's line keeps its tiers";
-        var mod = new ItemMod { Kind = old.Kind, Text = text, StatId = old.StatId, Tiers = tiers, ByYou = old.ByYou };
+        var mod = new ItemMod { Kind = old.Kind, Text = text, StatId = old.StatId, Tiers = tiers, ByYou = old.ByYou, Cultivated = old.Cultivated };
         item.Mods[i] = mod;
         // The text before his first change stays the one recorded; set back to it, the line is no longer "changed".
         var before = entry.ChangedFrom.Remove(old, out var was) ? was : old.Text;
@@ -1378,6 +1452,53 @@ public partial class MainWindow
         entry.TierFrom.Remove(old);
         entry.TierFrom[mod] = how;
         Log.Info($"Price check, line changed: {entry.Title}: \"{old.Text}\" -> \"{text}\" ({how})");
+        MarkChanged(entry);
+    }
+
+    /// <summary>
+    /// Lines with a ✕: one he added, and the item's own affix lines. Dillon 12-21 08:35 UTC: "if it has full mods, there's no option to like add another
+    /// prefix. But really what I want to do is like remove one that's on there and add a different one instead ... I don't really want to introduce like
+    /// more bloat to it visually. My thought is maybe just to introduce like an X button somewhere ... I guess if we have space beside the pencil works.
+    /// I think that's probably best."
+    /// CLAUDE-CHOICE(own-line-x): the item's own explicit, desecrated and crafted lines get the ✕; on a unique only its cultivated lines do (its fixed lines
+    /// cannot be changed - unticking one leaves it out of the search, as before); a fractured line (no orb takes one off), implicits, its own runes,
+    /// corruptions and the pseudo lines get none | IMPLIES: a fractured prefix keeps its slot filled; a unique's cultivated line can be swapped for
+    /// another through "+ Add cultivated modifiers".
+    /// </summary>
+    static bool CanTakeOff(TradeItem item, ItemMod mod) =>
+        mod.ByYou || (item.Rarity == "Unique" ? mod.Cultivated : mod.Kind is "explicit" or "desecrated" or "crafted");
+
+    /// <summary>A line's ✕: a line he added comes off as before (RemoveAddedLine), one of the item's own as RemoveOwnLine.</summary>
+    void TakeOffLine(CheckEntry entry, ItemMod mod)
+    {
+        if (mod.ByYou) RemoveAddedLine(entry, mod);
+        else RemoveOwnLine(entry, mod);
+    }
+
+    /// <summary>
+    /// One of the item's own lines taken off (own-line-x): out of the item's lines and out of Parts at the same place (CopiedMods and MergedAt read
+    /// them by index), its tick, exact mark, change and tier record with it; its text kept in TakenOff for the record.
+    /// CLAUDE-CHOICE(own-line-x-no-undo): no undo button - Ctrl+C in the game brings the item back whole | IMPLIES: one more line on the page is not added.
+    /// </summary>
+    void RemoveOwnLine(CheckEntry entry, ItemMod mod)
+    {
+        if (entry.Busy) return;
+        CommitTicks(entry);
+        EnsureOwnItem(entry);
+        var i = entry.Item.Mods.IndexOf(mod);
+        if (i < 0) return;
+        entry.Item.Mods.RemoveAt(i);
+        if (i < entry.Parts.Count) entry.Parts.RemoveAt(i);
+        var tickKey = NotableMatcher.TickKey(mod);
+        if (!entry.Item.Mods.Any(m => m.StatId != null && NotableMatcher.TickKey(m) == tickKey))
+        {
+            entry.Added.Remove(tickKey);
+            entry.Removed.Remove(tickKey);
+            entry.Exact.Remove(tickKey);
+        }
+        entry.TakenOff.Add(entry.ChangedFrom.Remove(mod, out var was) ? was : mod.Text);
+        entry.TierFrom.Remove(mod);
+        Log.Info($"Price check, own line taken off: {entry.Title}: \"{mod.Text}\"");
         MarkChanged(entry);
     }
 

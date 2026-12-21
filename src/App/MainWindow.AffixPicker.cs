@@ -64,14 +64,17 @@ public partial class MainWindow
     /// <summary>"a prefix", "a suffix", "an augment", "a corruption", "a pseudo modifier".</summary>
     static string PickNoun(string generation) => generation switch
     {
-        "prefix" => "a prefix", "suffix" => "a suffix", AugmentGen => "an augment", CorruptedGen => "a corruption", _ => "a pseudo modifier",
+        "prefix" => "a prefix", "suffix" => "a suffix", AugmentGen => "an augment", CorruptedGen => "a corruption", CultivatedGen => "a cultivated modifier", _ => "a pseudo modifier",
     };
 
-    /// <summary>"prefixes", "suffixes", "augments", "corruptions".</summary>
+    /// <summary>"prefixes", "suffixes", "augments", "corruptions", "cultivated modifiers".</summary>
     static string PickPlural(string generation) => generation switch
     {
-        "prefix" => "prefixes", "suffix" => "suffixes", AugmentGen => "augments", CorruptedGen => "corruptions", _ => "pseudo modifiers",
+        "prefix" => "prefixes", "suffix" => "suffixes", AugmentGen => "augments", CorruptedGen => "corruptions", CultivatedGen => "cultivated modifiers", _ => "pseudo modifiers",
     };
+
+    /// <summary>A tier's chip: "T3", or "range" for a one-range modifier with no tier number (a cultivated one, cultivated-one-range).</summary>
+    static string TierChip(FamilyTier t) => t.Number > 0 ? $"T{t.Number}" : "range";
 
     /// <summary>What the price check's item has already, for the stay-open picker (10e): the item's line a modifier gave, and its pseudo line.</summary>
     sealed record PickerOnItem(Func<ModFamily, ItemMod?> Family, Func<PseudoStat, ItemMod?> Total)
@@ -144,7 +147,18 @@ public partial class MainWindow
         // its ✕ first; the item's own line is named in the refusal); the crafting page's picker still leaves a one-line one out (picker-had-hybrid) |
         // IMPLIES: in the price check the list does not shrink as he adds, and one hybrid cannot be added twice.
         bool LeftOut(ModFamily f) => !markHad && Had(f);
-        if (!totalsOnly && GameFamilies(bases, itemClass) is { } game)
+        if (generation == CultivatedGen)
+        {
+            // Every cultivated modifier, on any unique (CultivatedMods: cultivated-all-offered).
+            fromGame = true;
+            families = CultivatedMods.Families().Where(f => !LeftOut(f)).ToList();
+            if (families.Count == 0)
+            {
+                why = SlotlessWhy(generation, bases, itemClass, what) ?? $"\"{what}\" has every cultivated modifier already.";
+                return null;
+            }
+        }
+        else if (!totalsOnly && GameFamilies(bases, itemClass) is { } game)
         {
             // Dillon 12-06 07:49: "put them in the groupings ... Like otherworldly prefix, all of that." Every group's families on this side; a one-line
             // modifier whose stat the item has is left out, as below (CLAUDE-CHOICE(picker-had-hybrid)).
@@ -211,7 +225,7 @@ public partial class MainWindow
             side.CategoriesWrong = $"{ModCategories.FileName} was not read ({ex.Message}), so every modifier shows under \"{ModCategories.NotSorted}\".";
         }
 
-        static string SideWord(string g) => g switch { "prefix" => "prefix", AugmentGen => "augment", CorruptedGen => "corruption", _ => "suffix" };
+        static string SideWord(string g) => g switch { "prefix" => "prefix", AugmentGen => "augment", CorruptedGen => "corruption", CultivatedGen => "cultivated", _ => "suffix" };
         // "Thrud's Might Prefix" -> "Thrud's Might" (the side is its own mark).
         static string GroupWord(string g) => g.EndsWith(" Prefix", StringComparison.Ordinal) || g.EndsWith(" Suffix", StringComparison.Ordinal) ? g[..^7] : g;
         var rows = new List<PickRow>();
@@ -221,7 +235,7 @@ public partial class MainWindow
             var marks = new List<string> { SideWord(f.Generation) };
             if (f.IsHybrid) marks.Add("hybrid");
             if (OwnGroup(f) && !slotless) marks.Add(GroupWord(f.Group));
-            else if (OwnGroup(f) && f.Group != "Augment" && f.Group != "Corrupted") marks.Add(f.Group);
+            else if (OwnGroup(f) && f.Group != "Augment" && f.Group != "Corrupted" && f.Group != CultivatedMods.Group) marks.Add(f.Group);
             else if (!fromGame && f.Kind is ModKinds.Desecrated or ModKinds.Essence) marks.Add(f.Kind);
             // CLAUDE-CHOICE(unsearchable-family-blocked): a family with a line the trade site has no stat for (ModLine.Searchable false: "no trade stat",
             // "no text yet") is shown in gray with its note and cannot be chosen - it could not be searched | IMPLIES: a hybrid with one such line is not
@@ -303,6 +317,10 @@ public partial class MainWindow
         string? starClass = null;
         // The switch's sides (10e) and their buttons.
         var sideNames = new (string Gen, string Name)[] { ("prefix", "Prefixes"), ("suffix", "Suffixes"), (AugmentGen, "Augments"), (CorruptedGen, "Corruption"), ("pseudo", "Pseudo") };
+        // CLAUDE-CHOICE(cultivated-switch-uniques): the switch shows "Cultivated" only where it can open (a unique's price check), so a rare's picker
+        // keeps its five | IMPLIES: the crafting page's pickers never show it.
+        if (generation == CultivatedGen || target.SideWhy(CultivatedGen) is null)
+            sideNames = [.. sideNames[..4], (CultivatedGen, "Cultivated"), sideNames[4]];
         var switchButtons = new Dictionary<string, Button>();
         // The first two panes' widths, narrowed on a narrow screen (picker-narrow).
         var itemColumn = new ColumnDefinition { Width = new GridLength(330) };
@@ -698,7 +716,7 @@ public partial class MainWindow
                 if (mode == AffixPickMode.Values)
                 {
                     // 10: the tier's chip, its item level, its lines one above the other (a hybrid's two).
-                    text = $"T{t.Number}   item level {t.Level}   {t.Text}";
+                    text = $"{TierChip(t)}   item level {t.Level}   {t.Text}";
                     var g = new Grid();
                     var levelWords = new TextBlock { Text = $"item level {t.Level}", FontSize = 11, Foreground = Muted(), VerticalAlignment = VerticalAlignment.Center };
                     var lines = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
@@ -729,7 +747,7 @@ public partial class MainWindow
                 }
                 ListBoxItem? item = null;
                 var tier = t;
-                item = TierItem($"T{t.Number}", middle, t, allowed, text, () =>
+                item = TierItem(TierChip(t), middle, t, allowed, text, () =>
                 {
                     tierList.SelectedItem = item;
                     Add(tier);
@@ -841,12 +859,12 @@ public partial class MainWindow
                 intro.Text = (totalsOnly
                         ? $"The trade site's pseudo modifiers ({side.Totals.Count}): each adds up every line of its kind on the item. Move its slider to the number it must be at least, then + Add it"
                         : $"{families.Count} {PickPlural(generation)} it can {(slotless ? "take" : "roll")}"
-                          + (slotless ? $" ({(generation == AugmentGen ? "it goes in the item's sockets" : "the item becomes corrupted, and its search asks for corrupted items")}, in no prefix or suffix slot)" : "")
+                          + (slotless ? $" ({(generation == AugmentGen ? "it goes in the item's sockets" : generation == CultivatedGen ? "a Vaal unique modifier, searched as a cultivated unique" : "the item becomes corrupted, and its search asks for corrupted items")}, in no prefix or suffix slot)" : "")
                           + ". + Add puts a tier on the item at its lowest roll; click a line on the left to raise its numbers on a slider")
                     + "; the picker stays open for the next one" + greyNote
                     + (totalsOnly ? "." : itemLevel is { } introLevel ? $". A tier in gray needs a higher item level than this item's {introLevel}." : ". The item level is not ticked, so every tier can be chosen.");
                 intro.ToolTip = totalsOnly ? null : slotless
-                    ? $"From the game's files: {string.Join(" and ", generation == AugmentGen ? AugmentGroups : CorruptionGroups)}."
+                    ? generation == CultivatedGen ? "From the game's files (data/game/modifiers.json): every Vaal unique modifier, as the files do not say which unique takes which." : $"From the game's files: {string.Join(" and ", generation == AugmentGen ? AugmentGroups : CorruptionGroups)}."
                     : $"The {PickPlural(generation)} {what} can roll, {source}.";
             }
             else
@@ -860,7 +878,7 @@ public partial class MainWindow
                           + $". + Add puts it on {target.Noun} at that tier or better (T1 is the best); click a line on the left to move its tier on a slider")
                     + "; the picker stays open for the next one" + greyNote + ".";
                 intro.ToolTip = totalsOnly ? null : slotless
-                    ? $"From the game's files: {string.Join(" and ", generation == AugmentGen ? AugmentGroups : CorruptionGroups)}."
+                    ? generation == CultivatedGen ? "From the game's files (data/game/modifiers.json): every Vaal unique modifier, as the files do not say which unique takes which." : $"From the game's files: {string.Join(" and ", generation == AugmentGen ? AugmentGroups : CorruptionGroups)}."
                     : $"The {PickPlural(generation)} {what} can roll, {source}.";
             }
             tierNote.Text = totalsOnly ? "" : mode == AffixPickMode.Tier ? "T1 is the best" : "+ Add puts the tier on at its lowest roll";
