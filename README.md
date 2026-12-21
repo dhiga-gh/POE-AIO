@@ -44,6 +44,9 @@ data sit in the same window - and you can ask it things out loud while you play.
   Size is kept fresh in the background, a part at a time, so a page is priced the moment it is read.
 - **Tablets too**: each kind (Breach, Delirium, Ritual, Abyss, Overseer, Temple, Expedition, Irradiated) is priced by the lines that matter
   on it, against listings with all their uses left.
+- **Buy maps**: find Waystones by how many of their modifiers feed each pool - two Effectiveness rolls, one Item Rarity roll - with a least
+  total per pool, and sort the cheapest listings by any pool; find tablets by picking the kind and ticking its lines (the common ones first,
+  the rest folded below, prefixes and suffixes apart), each with a least roll. Open the same search on the trade site to buy.
 - **Ringed in the game**: the priced items are ringed over the game's own stash page; pick a price bracket and only those light up.
 - **Your shop**: a tab of your merchant is read the same way and every asking price is held against the market - the ones that are off are
   listed and marked in the game.
@@ -60,6 +63,8 @@ data sit in the same window - and you can ask it things out loud while you play.
     <td>A public currency tab priced slot by slot, and the net worth card.</td>
   </tr>
 </table>
+
+![Buy maps: tier 15 Waystones with two or more Monster Effectiveness rolls, sorted by their Item Rarity rolls](docs/readme/buy-maps.png)
 
 ### Crafting bases - plan a craft and what it costs
 - Build a base to craft on: item class and attributes, any base of the class or one base, rarity, item level, sockets and the modifiers it
@@ -139,10 +144,6 @@ They draw over the game (windowed or borderless):
   the loot filter.
 - The answer shows in a small panel over the game and fades away. Questions can be typed in the app too.
 - Needs Claude Code installed and signed in; it runs on your own Claude plan.
-
-### Coming next
-- A page for **buying Waystones and tablets**: Waystone listings sorted by how many of their modifiers feed each pool (Monster Effectiveness,
-  Item Rarity, Pack Size, Monster Rarity), and tablet searches where you pick the kind and then its common and less common lines.
 
 ## Getting it
 
