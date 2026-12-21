@@ -218,6 +218,19 @@ public partial class MainWindow
     /// <summary>The days shown and the hours in each, newest first (Expand all, a day's click).</summary>
     List<(string Day, List<string> Hours)> _historyKeys = [];
 
+    /// <summary>
+    /// Round 97 - Dillon 12-21 UTC (a picture of SEARCH HISTORY 459, Today to Saturday Dec 12): "right now it's like showing you all the days you've done
+    /// searches, and so it kind of like obscures everything, so it's hard to see. Can we make it show so it shows only like the 2 most recent days, and
+    /// then the rest are kind of like in a collapsible heading?"
+    /// CLAUDE-CHOICE(history-older-head): the two newest days that have searches show as before; every older day goes under one "Older" head (its days
+    /// count on the right, its searches in its chip), folded at the start; opened, the older days show folded, each opened as before; Expand all and
+    /// the history's search open it as they open the days | IMPLIES: with no search for a week, the two newest days shown are a week old; a day with
+    /// no search never counts as one of the two.
+    /// </summary>
+    const int HistoryRecentDays = 2;
+    const string HistoryOlderKey = "o:older";
+    bool _historyHasOlder;
+
     static string HistoryDayKey(DateTime localDay) => "d:" + localDay.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     static string HistoryHourKey(DateTime localHour) => "h:" + localHour.ToString("yyyy-MM-dd HH", CultureInfo.InvariantCulture);
 
@@ -257,11 +270,23 @@ public partial class MainWindow
         var drawn = new List<KeptSearchRow>();
         var keys = new List<(string Day, List<string> Hours)>();
         int cards = 0, waiting = 0;
-        foreach (var day in matches.OrderByDescending(k => k.WhenUtc).GroupBy(k => k.WhenUtc.ToLocalTime().Date))
+        var days = matches.OrderByDescending(k => k.WhenUtc).GroupBy(k => k.WhenUtc.ToLocalTime().Date).ToList();
+        _historyHasOlder = days.Count > HistoryRecentDays;
+        var olderOpen = HistoryIsOpen(HistoryOlderKey);
+        for (var i = 0; i < days.Count; i++)
         {
+            var day = days[i];
             var dayKey = HistoryDayKey(day.Key);
             var hours = day.GroupBy(k => k.WhenUtc.ToLocalTime().Hour).ToList(); // newest hour first (the day's order)
             keys.Add((dayKey, hours.Select(h => HistoryHourKey(day.Key.AddHours(h.Key))).ToList()));
+            // Round 97 (his words at HistoryRecentDays): the days after the newest two under one "Older" head, folded until he opens it.
+            if (i == HistoryRecentDays)
+            {
+                var older = days.Skip(HistoryRecentDays).ToList();
+                rows.Add(HistoryHead<LiveHistoryDay>(HistoryOlderKey, "Older", $"{older.Count} days", older.Sum(d => d.Count()), olderOpen,
+                    olderOpen ? "A click folds the older days" : "A click shows the older days, each folded"));
+            }
+            if (i >= HistoryRecentDays && !olderOpen) continue;
             var dayOpen = HistoryIsOpen(dayKey);
             var (dayName, dayNote) = HistoryDayName(day.Key);
             rows.Add(HistoryHead<LiveHistoryDay>(dayKey, dayName, dayNote, day.Count(), dayOpen,
@@ -370,7 +395,8 @@ public partial class MainWindow
         while (_historyRows.Count > want.Count) _historyRows.RemoveAt(_historyRows.Count - 1);
     }
 
-    bool HistoryAllOpen() => _historyKeys.Count > 0 && _historyKeys.All(d => HistoryIsOpen(d.Day) && d.Hours.All(HistoryIsOpen));
+    bool HistoryAllOpen() => _historyKeys.Count > 0 && _historyKeys.All(d => HistoryIsOpen(d.Day) && d.Hours.All(HistoryIsOpen))
+                             && (!_historyHasOlder || HistoryIsOpen(HistoryOlderKey));
 
     /// <summary>
     /// A day's or an hour's head clicked: a folded day opens with every hour in it (his "if you expand the day, it expands all the things within that
@@ -402,6 +428,7 @@ public partial class MainWindow
     void LiveHistoryExpandAll_Click(object sender, RoutedEventArgs args)
     {
         var all = _historyKeys.SelectMany(d => d.Hours.Prepend(d.Day)).ToList();
+        if (_historyHasOlder) all.Add(HistoryOlderKey); // round 97: Expand all opens the Older head too
         var fold = HistoryAllOpen();
         if (_historyWords.Length > 0)
         {
@@ -534,7 +561,7 @@ public partial class MainWindow
     /// CLAUDE-CHOICE(history-check-hook): Claude's check runs only (TestMode) - POE2PT_HISTORY_VIEW, a comma list: "day" opens the newest day, "all"
     /// presses Expand all, "search:words" types the words in the history's search, "small" sets the window to its least height (600), "size:WxH" sets
     /// the window's size, "expanded" presses the list's expand button (the full-page view), "end" scrolls the top part to its end, "select" picks the
-    /// first card drawn, "wheel" raises wheel events over the history (F2); POE2PT_HISTORY_CHECK=1 logs the check lines of T61 (the kept file read
+    /// first card drawn, "wheel" raises wheel events over the history (F2), "older" opens the Older head (round 97); POE2PT_HISTORY_CHECK=1 logs the check lines of T61 (the kept file read
     /// whole, doubles merged), T62 (Open from the history adds a tab, the one on screen kept), the history tabs' clock and cap, and T65 (one Open search
     /// keeps one entry) - no request: a check run's browsers stay at about:blank and its store never writes | IMPLIES: none in his app.
     /// </summary>
@@ -561,6 +588,11 @@ public partial class MainWindow
                 Height = hh;
             }
             else if (part == "expanded" && !_liveExpanded) LiveExpand_Click(this, new RoutedEventArgs());
+            else if (part == "older" && _historyHasOlder) // round 97: opens the Older head only, as a click on it does
+            {
+                _historyOpen.Add(HistoryOlderKey);
+                SyncKeptRows();
+            }
             else if (part == "select" && _keptRows.Count > 0) LiveHistoryList.SelectedItem = _keptRows[0];
         }
         if (parts.Length > 0)

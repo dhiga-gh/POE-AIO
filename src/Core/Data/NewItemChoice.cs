@@ -102,6 +102,9 @@ public static partial class NewItemChoice
         public UniqueInfo? Unique { get; } = unique;
         public bool IsUnique => Unique is not null;
 
+        /// <summary>Round 97: "Any Two Hand Sword" (AnyOf) - made on BaseName, its modifiers that base's, and searched as any base of its class.</summary>
+        public bool AnyBase { get; init; }
+
         /// <summary>The picture in the game's files: a unique's own art (uniques.json), else its base's.</summary>
         public string? Art => Unique is { Art.Length: > 0 } u ? u.Art : EquipmentBases.ArtFor(BaseName);
 
@@ -296,6 +299,16 @@ public static partial class NewItemChoice
 
     /// <summary>A base as a choice.</summary>
     public static Choice Of(EquipmentBases.Base b) => new(b.Name, b.Name, b.ItemClass, b.RequiredLevel, b, null);
+
+    /// <summary>
+    /// Round 97 (Dillon 12-21 UTC, a picture of New item with Two Hand Swords picked: "can we add like a placeholder one for like any two-handed
+    /// sword? So it's not just this base."): "Any Two Hand Sword", made on a model base of the class and searched as any base of it (This base only off).
+    /// CLAUDE-CHOICE(new-item-any-model): the model is the class's base of the highest required level among those the dialog would list (of the
+    /// attributes picked, Runeforged and Runemastered left out), as the F9 agent's item_class does (agent-new-item-class-base) | IMPLIES: the affix
+    /// picker offers that base's modifiers (for armour, its attributes'); its search asks the class, never the model's name.
+    /// </summary>
+    public static Choice AnyOf(QuickPick pick, Choice model) =>
+        new($"Any {pick.One}", model.BaseName, model.ItemClass, 0, model.Base, null) { AnyBase = true };
 
     /// <summary>
     /// The list: the bases in BaseChoice's order (favourites first ...), then the uniques A-Z.

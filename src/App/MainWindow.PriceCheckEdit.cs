@@ -1842,7 +1842,7 @@ public partial class MainWindow
         var pickedLabel = new TextBlock { Text = "BASE", Style = (Style)FindResource("SectionLabel"), Margin = new Thickness(0, 0, 0, 4) };
         var baseName = new TextBlock { FontSize = (double)FindResource("TitleMd"), FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
         var baseClass = new TextBlock { FontSize = 13, Foreground = Muted(), Margin = new Thickness(0, 2, 0, 0), TextWrapping = TextWrapping.Wrap };
-        var baseLevel = new TextBlock { FontSize = 13, Foreground = Muted(), Margin = new Thickness(0, 2, 0, 0) };
+        var baseLevel = new TextBlock { FontSize = 13, Foreground = Muted(), Margin = new Thickness(0, 2, 0, 0), TextWrapping = TextWrapping.Wrap };
         // Dillon 12-11 15:51 UTC: "can we make it show the implicits on the bases too on the right section when selecting the base".
         // CLAUDE-CHOICE(new-item-base-implicits): a base's implicit lines (the game files', with their ranges) under its required level, in the magic
         // colour the game writes modifier lines in, under an IMPLICIT label; none shown when the base has none (or RePoE's list was read, which has no
@@ -1937,10 +1937,12 @@ public partial class MainWindow
             var ticked = levelTick.IsChecked == true;
             var levelWords = !ticked ? "any item level"
                 : int.TryParse(level.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var l) && l >= 1 && l <= 100 ? $"item level {l}" : "item level ?";
-            startsLine.Text = b is null ? "Pick a base or a unique on the left." : $"{chosenRarity} {b.Name}, {levelWords}";
+            startsLine.Text = b is null ? "Pick a base or a unique on the left." : b.AnyBase ? $"{chosenRarity} {ClassWords(b.ItemClass)}, any base, {levelWords}"
+                : $"{chosenRarity} {b.Name}, {levelWords}";
             var (prefixes, suffixes) = SlotsOf(chosenRarity);
-            slotsLine.Text = prefixes + suffixes == 0 ? $"No affix slots: a {chosenRarity.ToLowerInvariant()} item has none"
-                : $"{prefixes + suffixes} empty slots: {prefixes} prefix{(prefixes == 1 ? "" : "es")}, {suffixes} suffix{(suffixes == 1 ? "" : "es")}";
+            slotsLine.Text = (prefixes + suffixes == 0 ? $"No affix slots: a {chosenRarity.ToLowerInvariant()} item has none"
+                : $"{prefixes + suffixes} empty slots: {prefixes} prefix{(prefixes == 1 ? "" : "es")}, {suffixes} suffix{(suffixes == 1 ? "" : "es")}")
+                + (b is { AnyBase: true } ? "; This base only starts off" : "");
         }
         void ShowRarity()
         {
@@ -2004,8 +2006,8 @@ public partial class MainWindow
                 Text = b.Name.Length > 0 ? b.Name[..1] : "?", FontSize = 28, FontWeight = FontWeights.SemiBold, Foreground = Res("OnSurfaceFaint"),
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             };
-            // A weapon base's numbers and icons (a unique's own lines change its base's numbers, so it shows none).
-            var weapon = b.IsUnique ? null : b.Base?.Weapon;
+            // A weapon base's numbers and icons (a unique's own lines change its base's numbers, so it shows none; "Any ..." is no one base's).
+            var weapon = b.IsUnique || b.AnyBase ? null : b.Base?.Weapon;
             var marks = weapon is null ? null : weaponMarks.GetValueOrDefault(b.Name);
             var picture = new Image { Stretch = Stretch.Uniform, Height = weapon is null ? 100 : 92, HorizontalAlignment = HorizontalAlignment.Center };
             var face = new Grid();
@@ -2028,7 +2030,7 @@ public partial class MainWindow
             var levelWords = b.RequiredLevel > 0 ? $"level {b.RequiredLevel}" : "no required level";
             var levelText = new TextBlock
             {
-                Text = b.IsUnique ? $"{b.BaseName} · {levelWords}" : levelWords + (attributeWords.Length > 0 ? " · " + attributeWords : ""),
+                Text = b.AnyBase ? "every base of its class" : b.IsUnique ? $"{b.BaseName} · {levelWords}" : levelWords + (attributeWords.Length > 0 ? " · " + attributeWords : ""),
                 FontSize = 11, Foreground = Muted(), HorizontalAlignment = HorizontalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
             };
             Grid.SetRow(levelText, 2);
@@ -2051,15 +2053,18 @@ public partial class MainWindow
                 }
                 face.Children.Add(badges);
             }
-            if (b.IsUnique)
+            if (b.IsUnique || b.AnyBase)
             {
                 // T31: a unique marked in the tile's top-left corner, where a base has no mark (its star is top-right).
+                // CLAUDE-CHOICE(new-item-any-tile): "Any ..." is marked ANY there in the theme's indigo, with no star (it is no base to favour) and no
+                // damage line | IMPLIES: it reads apart from the bases beside it; its picture is its model base's.
+                var markBrush = b.AnyBase ? Res("AccentIndigo") : Res("RarityUnique");
                 face.Children.Add(new Border
                 {
                     HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(-2, -2, 0, 0),
-                    Padding = new Thickness(7, 1, 7, 2), CornerRadius = new CornerRadius(999), Background = Res("Glass"), BorderBrush = Res("RarityUnique"),
+                    Padding = new Thickness(7, 1, 7, 2), CornerRadius = new CornerRadius(999), Background = Res("Glass"), BorderBrush = markBrush,
                     BorderThickness = new Thickness(1),
-                    Child = new TextBlock { Text = "UNIQUE", FontSize = 9, FontWeight = FontWeights.SemiBold, Foreground = Res("RarityUnique") },
+                    Child = new TextBlock { Text = b.AnyBase ? "ANY" : "UNIQUE", FontSize = 9, FontWeight = FontWeights.SemiBold, Foreground = markBrush },
                 });
             }
             else
@@ -2071,7 +2076,8 @@ public partial class MainWindow
                 star.Margin = new Thickness(0, -4, -4, 0);
                 face.Children.Add(star);
             }
-            var what = b.IsUnique ? $"{b.Name} · unique {b.BaseName} · {ClassWords(b.ItemClass)}" : $"{b.Name} · {ClassWords(b.ItemClass)}";
+            var what = b.AnyBase ? $"{b.Name}: searched as any base of its class (its modifiers are {b.BaseName}'s)"
+                : b.IsUnique ? $"{b.Name} · unique {b.BaseName} · {ClassWords(b.ItemClass)}" : $"{b.Name} · {ClassWords(b.ItemClass)}";
             var tile = new Border
             {
                 Child = face, Height = 178, Margin = new Thickness(4), Padding = new Thickness(8, 8, 8, 6), CornerRadius = (CornerRadius)FindResource("RadiusMd"),
@@ -2124,18 +2130,36 @@ public partial class MainWindow
         // The attributes' test of the choice (new-item-attributes): an armour or shield base, or a unique on one, of exactly the attributes chosen.
         bool AttributesKeep(NewItemChoice.Choice c) =>
             chosenAttributes is not { } want || AttributeClasses.Contains(c.ItemClass) && BaseChoice.AttributesOf(c.BaseName) == want;
+        // Round 97 (Dillon 12-21: "can we add like a placeholder one for like any two-handed sword? So it's not just this base."): the picked class's
+        // "Any ..." tile, first in the list.
+        // CLAUDE-CHOICE(new-item-any-where): offered once a class is picked (Two Hand Swords, Gloves ...), with Unique and Runeforged off and the words
+        // typed (if any) naming it ("any", "two hand", "sword"); never for a kind alone or with no class picked | IMPLIES: a typed base name
+        // ("greatsword") hides it; the Other kind (uniques only) never has one.
+        var anyChoices = new Dictionary<string, NewItemChoice.Choice>(StringComparer.OrdinalIgnoreCase);
+        NewItemChoice.Choice? AnyChoice()
+        {
+            if (chosenPick is not { } pick || uniquesOnly || runeforgedOnly || chosenKind is { UniquesOnly: true }) return null;
+            var model = choices.Where(c => !c.IsUnique && c.Base is not null && c.ItemClass.Equals(pick.ItemClass, StringComparison.OrdinalIgnoreCase)
+                                           && !NewItemChoice.IsRuneforged(c) && AttributesKeep(c))
+                .MaxBy(c => c.RequiredLevel);
+            if (model is null) return null;
+            var key = pick.ItemClass + "|" + model.BaseName;
+            if (!anyChoices.TryGetValue(key, out var any)) anyChoices[key] = any = NewItemChoice.AnyOf(pick, model);
+            return search.Text.Trim().Length == 0 || NewItemChoice.Filter([any], search.Text, chosenKind, chosenPick).Count > 0 ? any : null;
+        }
         void Fill()
         {
             choices = AllChoices(); // TM4: a star clicked since the last fill counts now
             // NewItemChoice.Filter: of the kind and quick pick chosen, of the attributes chosen, every typed word starting a word of its name, base, class or
             // kind (new-item-search-word-starts - the cause of "If I search spears show up here").
             shownBases = NewItemChoice.Filter(choices, search.Text, chosenKind, chosenPick, chosenAttributes is null ? null : AttributesKeep, uniquesOnly, runeforgedOnly);
+            if (AnyChoice() is { } any) shownBases.Insert(0, any);
             var rows = shownBases.Chunk(6).Select(c => new NewItemTileRow(c, TileRow)).ToList();
             tiles.ItemsSource = rows;
             if (rows.Count > 0) tiles.ScrollIntoView(rows[0]);
             markLegend.Visibility = shownBases.Any(c => c is { IsUnique: false, Base.Weapon: not null }) ? Visibility.Visible : Visibility.Collapsed;
             var uniqueCount = shownBases.Count(c => c.IsUnique);
-            var baseCount = shownBases.Count - uniqueCount;
+            var baseCount = shownBases.Count - uniqueCount - shownBases.Count(c => c.AnyBase);
             count.Text = $"{baseCount} base{(baseCount == 1 ? "" : "s")}" + (uniqueCount > 0 ? $" · {uniqueCount} unique{(uniqueCount == 1 ? "" : "s")}" : "");
             // A choice the list no longer shows is no longer picked (as the list's selection was lost before).
             if (pickedBase is { } had && !shownBases.Contains(had)) Pick(null);
@@ -2257,19 +2281,22 @@ public partial class MainWindow
             if (b != null && shownTiles.TryGetValue(b, out var now)) StyleTile(now, true);
             make.IsEnabled = b is not null;
             var unique = b is { IsUnique: true };
-            pickedLabel.Text = unique ? "UNIQUE" : "BASE";
+            var anyBase = b is { AnyBase: true };
+            pickedLabel.Text = unique ? "UNIQUE" : anyBase ? "ANY BASE" : "BASE";
             baseName.Text = b?.Name ?? "No base picked";
             if (unique) baseName.Foreground = Res("RarityUnique");
             else baseName.ClearValue(TextBlock.ForegroundProperty);
-            baseClass.Text = b is null ? "A click on a base or a unique on the left picks it." : unique ? $"{b.BaseName} · {ClassWords(b.ItemClass)}" : ClassWords(b.ItemClass);
+            baseClass.Text = b is null ? "A click on a base or a unique on the left picks it." : unique ? $"{b.BaseName} · {ClassWords(b.ItemClass)}"
+                : anyBase ? $"Every {ClassWords(b.ItemClass)} base is searched" : ClassWords(b.ItemClass);
             // CLAUDE-CHOICE(new-item-class-words): the base's class as the game names it ("Spear", "Quarterstaff") - the mock-up's "Spear · one hand"
             // names how it is held, which RePoE's base list does not give | IMPLIES: no "one hand / two hand" words.
-            baseLevel.Text = b is null ? "" : b.RequiredLevel > 0 ? $"Required level {b.RequiredLevel}" : "No required level";
-            var weapon = unique ? null : b?.Base?.Weapon;
+            baseLevel.Text = b is null ? "" : anyBase ? $"Its modifiers are {b.BaseName}'s, the highest level one"
+                : b.RequiredLevel > 0 ? $"Required level {b.RequiredLevel}" : "No required level";
+            var weapon = unique || anyBase ? null : b?.Base?.Weapon;
             baseWeapon.Content = weapon is null ? null : WeaponPanel(b!.ItemClass, weapon, weaponMarks.GetValueOrDefault(b.Name));
             baseWeapon.Visibility = weapon is null ? Visibility.Collapsed : Visibility.Visible;
             baseImplicits.Children.Clear();
-            IReadOnlyList<string> implicits = unique ? [] : b?.Base?.Implicits ?? [];
+            IReadOnlyList<string> implicits = unique || anyBase ? [] : b?.Base?.Implicits ?? [];
             if (implicits.Count > 0)
             {
                 baseImplicits.Children.Add(new TextBlock { Text = implicits.Count == 1 ? "IMPLICIT" : "IMPLICITS", Style = (Style)FindResource("SectionLabel"), Margin = new Thickness(0, 0, 0, 2) });
@@ -2395,12 +2422,17 @@ public partial class MainWindow
         // unique": its name and base), as a copied unique is; a base is made empty, as before.
         // T64: a unique's lines filled in (NewItemChoice.UniqueMods: the preview's "ITS LINES", each with its trade stat and range), as a copy's are.
         var (uniqueMods, uniqueUnmatched) = chosen.IsUnique ? NewItemChoice.UniqueMods(chosen, _e) : ([], []);
+        // Round 97: "Any ..." is made on its model base (BaseName), named "Any Two Hand Sword", with This base only off - any base of the class is searched.
+        // CLAUDE-CHOICE(new-item-any-name): the page and Recent checks name it "Any Two Hand Sword" (its name line, where a rare's name goes), its model
+        // base under it | IMPLIES: ticking This base only on its page searches the model base alone, as for any made base.
         var item = chosen.IsUnique ? NewItemChoice.UniqueItem(chosen, chosenLevel, uniqueMods) : new TradeItem
         {
-            TypeLine = chosen.Name, BaseType = chosen.Name, Rarity = chosenRarity, FrameType = FrameOf(chosenRarity), ItemLevel = chosenLevel,
-            BaseArt = EquipmentBases.ArtFor(chosen.Name) ?? "",
+            Name = chosen.AnyBase ? chosen.Name : "",
+            TypeLine = chosen.BaseName, BaseType = chosen.BaseName, Rarity = chosenRarity, FrameType = FrameOf(chosenRarity), ItemLevel = chosenLevel,
+            BaseArt = EquipmentBases.ArtFor(chosen.BaseName) ?? "",
         };
         var entry = new CheckEntry { Item = item, Made = true, OwnItem = true, ItemLevelTicked = chosenTicked, Unmatched = uniqueUnmatched };
+        if (chosen.AnyBase) entry.MatchBase = false;
         // T64 ("can we autofill them in here, just unchecked?"): every line its search would take by itself (a unique's key lines, unique-lines.json) is
         // unticked, as a line he unticked is (CheckEntry.Removed); the others are unticked already. A line he ticks is searched as any ticked line is.
         if (chosen.IsUnique)
@@ -2426,7 +2458,7 @@ public partial class MainWindow
         await PriceEntryAsync(entry);
         Log.Info(chosen.IsUnique
             ? $"Price check, new item: the unique {chosen.Name} ({chosen.BaseName}), priced as that unique"
-            : $"Price check, new item: {chosen.Name} ({chosenRarity}, item level {chosenLevel}, {(chosenTicked ? "ticked" : "unticked")})");
+            : $"Price check, new item: {chosen.Name}{(chosen.AnyBase ? $" (made on {chosen.BaseName}, any base of its class searched)" : "")} ({chosenRarity}, item level {chosenLevel}, {(chosenTicked ? "ticked" : "unticked")})");
     }
 
     /// <summary>One row of New item's tiles (up to six bases or uniques): View builds the row's tiles each time the list shows the row, so a row scrolled
