@@ -456,24 +456,57 @@ public partial class MainWindow
         }
     }
 
-    readonly CancellationTokenSource _waystoneTable = new();
+    CancellationTokenSource? _waystoneTable, _tabletTable;
+    bool _tablesStopOnClose;
+
+    /// <summary>
+    /// Round 99: the two background table builds as their Settings switches say (Settings.WaystoneTableInBackground, TabletTableInBackground; his 12-21 18:54
+    /// UTC "can we add in the settings like a place to toggle the auto tablet, like table build and the waystone table build?") - at the start and after
+    /// Save: a build switched off is stopped at once, one switched on is started (its first search a minute after, as at the start). Never in a check run
+    /// or a snapshot.
+    /// </summary>
+    void ApplyBackgroundTables()
+    {
+        if (TestMode || SnapshotPath != null) return;
+        if (!_tablesStopOnClose)
+        {
+            _tablesStopOnClose = true;
+            Closed += (_, _) => { _waystoneTable?.Cancel(); _tabletTable?.Cancel(); };
+        }
+        _waystoneTable = SwitchTable(_waystoneTable, _e.Settings.WaystoneTableInBackground, "Waystone", StartWaystoneTable);
+        _tabletTable = SwitchTable(_tabletTable, _e.Settings.TabletTableInBackground, "tablet", StartTabletTable);
+    }
+
+    static CancellationTokenSource? SwitchTable(CancellationTokenSource? running, bool on, string what, Action<CancellationToken> start)
+    {
+        if (on == running is not null) return running;
+        if (!on)
+        {
+            running!.Cancel();
+            Log.Info($"The {what} table's background build: stopped (switched off in Settings).");
+            return null;
+        }
+        var cts = new CancellationTokenSource();
+        start(cts.Token);
+        Log.Info($"The {what} table's background build: on (its first search in a minute).");
+        return cts;
+    }
 
     /// <summary>Round 76: the Waystone table filled in the background while the app is open (WaystonePricer.RunBackgroundAsync, WaystonesBackground.cs) -
-    /// the cells of the Waystone pages read first. Never in a check run (StartAsync).</summary>
-    void StartWaystoneTable()
+    /// the cells of the Waystone pages read first. Never in a check run (StartAsync); round 99: only while its Settings switch is on.</summary>
+    void StartWaystoneTable(CancellationToken ct)
     {
-        Closed += (_, _) => _waystoneTable.Cancel();
         IReadOnlyList<WaystoneStats> Pages()
         {
             try { return Dispatcher.Invoke(() => _tabs.Where(t => t.WaystonePage).SelectMany(t => t.Items).Select(i => WaystoneStats.Of(i.Listing.Item)).OfType<WaystoneStats>().ToList()); }
             catch (Exception) { return []; } // the window closing
         }
-        _ = Task.Run(() => _e.Waystones.RunBackgroundAsync(Pages, _waystoneTable.Token));
+        _ = Task.Run(() => _e.Waystones.RunBackgroundAsync(Pages, ct));
     }
 
     /// <summary>Round 80: the tablet table's cells that his tabs use, searched again in the background over 12 hours (TabletPricer.RunBackgroundAsync,
-    /// TabletsTable.cs) - the tablets of every tab open in the app, his shop's left out. Never in a check run; stops with the Waystone table's.</summary>
-    void StartTabletTable()
+    /// TabletsTable.cs) - the tablets of every tab open in the app, his shop's left out. Never in a check run; round 99: only while its Settings switch is on.</summary>
+    void StartTabletTable(CancellationToken ct)
     {
         IReadOnlyList<TradeItem> Tablets()
         {
@@ -484,7 +517,7 @@ public partial class MainWindow
             }
             catch (Exception) { return []; } // the window closing
         }
-        _ = Task.Run(() => _e.Tablets.RunBackgroundAsync(Tablets, _waystoneTable.Token));
+        _ = Task.Run(() => _e.Tablets.RunBackgroundAsync(Tablets, ct));
     }
 
     /// <summary>"Search again": every price on the card searched anew, after the window naming the searches.</summary>

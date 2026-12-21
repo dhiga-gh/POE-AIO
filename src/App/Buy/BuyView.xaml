@@ -4,7 +4,14 @@
      pool, but only so many actually apply to the tablets, that I want you to select what tablet you're looking for. And then the the common prefixes of like
      monster rarity, rare monsters, item rarity, and then the specific suffixes that we've put together. You should be able to select any like prefix and
      suffix, but if you want to build like a common and uncommon section, that'd be helpful."
-     The layout is the Crafting bases page's (glass cards, the left one what is asked, the right one what the site lists).
+     ROUND 99, his 12-21 18:54 UTC words on it: "Can you put in buttons to buy or travel to Hideout, essentially, to buy them? And then the other thing... is,
+     can we have like a total hits? I don't know if we can filter on that, but like if there's waystones that still could be hit, sort of thing, be helpful.
+     ... The UI on the tablets one is bad. Just the way we've done this, it doesn't look good. We got to redo it. There's like white on white text going on
+     here. I don't like that it's just words at the top here. Like we have pictures for these things. Let's use them. ... Same thing, there needs to be like
+     a travel to hideout button. And also this should just be for in-person buyouts, so the prices are right, by the way. ... But definitely UI pass."
+     The layout is the Crafting bases page's (glass cards, the left one what is asked, the right one what the site lists); round 99 redraws the left card:
+     the two kinds of map and the eight tablets as their game pictures, a pool's hits as dots to click, the switches as the Settings pop-up's rows, the
+     uncommon lines under a quiet fold heading, and a Sellers switch over Search.
      CLAUDE-CHOICE(buy-page-columns): 4 of 12 columns for what you ask (at least 420 px), 8 for the listings, 16 between the cards | IMPLIES: at 1080p the
      tablet lines and the listings' table show side by side; the lines scroll.
      The searches: PoE2PriceTool.Pricing.MapBuyer (MapBuying.cs); the code: BuyView.xaml.cs and its parts. -->
@@ -49,33 +56,85 @@
             <Setter Property="Padding" Value="3"/>
             <Setter Property="HorizontalAlignment" Value="Left"/>
         </Style>
-        <!-- a tablet kind: outlined, lit indigo when picked (the Loot filter page's ChipToggle) -->
-        <Style x:Key="KindChip" TargetType="RadioButton">
+        <!-- a tablet kind (round 99, his "we have pictures for these things. Let's use them"): its game picture over its name in a faint bubble; the picked
+             one ringed in the aurora on the indigo glass (THE LOOK: the aurora only on what is picked) -->
+        <Style x:Key="KindTile" TargetType="RadioButton">
             <Setter Property="Foreground" Value="{StaticResource OnSurfaceMuted}"/>
-            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontSize" Value="{StaticResource LabelSm}"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Padding" Value="11,0"/>
-            <Setter Property="Height" Value="28"/>
-            <Setter Property="MinWidth" Value="36"/>
-            <Setter Property="Margin" Value="0,0,5,5"/>
+            <Setter Property="Margin" Value="0,0,6,6"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="Bd" CornerRadius="8" Background="{StaticResource BubbleFill}" BorderBrush="{StaticResource OutlineStrong}" BorderThickness="1"
-                                Padding="{TemplateBinding Padding}" theme:Motion.Ease="Select">
-                            <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center">
+                        <Border x:Name="Bd" CornerRadius="{StaticResource RadiusMd}" Background="{StaticResource BubbleFill}" BorderBrush="{StaticResource Outline}"
+                                BorderThickness="1" Padding="4,8,4,7" theme:Motion.Ease="Select">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center">
                                 <ContentPresenter.Resources><Style TargetType="TextBlock"/></ContentPresenter.Resources>
                             </ContentPresenter>
                         </Border>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="#1CFFFFFF"/></Trigger>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#336F7CFF"/>
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentIndigo}"/>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#14FFFFFF"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource OutlineStrong}"/>
                                 <Setter Property="Foreground" Value="{StaticResource OnSurface}"/>
                             </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource PickedFill}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource ProgressFill}"/>
+                                <Setter TargetName="Bd" Property="BorderThickness" Value="1.5"/>
+                                <Setter Property="Foreground" Value="{StaticResource OnSurface}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- a hit to click: a ring, filled with the aurora when it is asked for; the page sets Background and BorderBrush (BuyView.ShowPips) -->
+        <Style x:Key="PipButton" TargetType="Button">
+            <Setter Property="Width" Value="18"/>
+            <Setter Property="Height" Value="18"/>
+            <Setter Property="Margin" Value="0,0,4,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="{StaticResource OutlineStrong}"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid Background="Transparent">
+                            <Border x:Name="Dot" Width="14" Height="14" CornerRadius="7" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="1.5" theme:Motion.Ease="Hover"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Dot" Property="BorderBrush" Value="{StaticResource AccentIndigo}"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- the uncommon lines' fold heading (round 99: it was a plain toggle, drawn white with white words when open): a chevron and the section's words,
+             muted, lighter under the pointer; no fill of its own -->
+        <Style x:Key="FoldHead" TargetType="ToggleButton">
+            <Setter Property="Foreground" Value="{StaticResource OnSurfaceMuted}"/>
+            <Setter Property="FontSize" Value="{StaticResource LabelSm}"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="Bd" CornerRadius="{StaticResource RadiusMd}" Background="Transparent" BorderBrush="{StaticResource Outline}" BorderThickness="0,1,0,0"
+                                Padding="2,10,2,8" theme:Motion.Ease="Hover">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center">
+                                <ContentPresenter.Resources><Style TargetType="TextBlock"/></ContentPresenter.Resources>
+                            </ContentPresenter>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{StaticResource OnSurface}"/></Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -106,6 +165,33 @@
                 <TextBlock Text="{Binding Total}" Margin="3,0,0,0" VerticalAlignment="Center" Foreground="{Binding TotalBrush}" FontSize="{StaticResource LabelMd}"/>
             </StackPanel>
         </DataTemplate>
+        <!-- a listing's picture and its name: the item's game picture (the listing's own icon, else its base's), its name in its rarity's colour, a line under -->
+        <DataTemplate x:Key="ItemCell">
+            <Grid VerticalAlignment="Center" Margin="0,6">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="40"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Border Width="34" Height="34" CornerRadius="{StaticResource RadiusSm}" Background="{StaticResource BubbleFill}" BorderBrush="{StaticResource Outline}"
+                        BorderThickness="1" HorizontalAlignment="Left">
+                    <Image Source="{Binding Art}" Margin="2" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Name}" Foreground="{Binding NameBrush}" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="{Binding Sub}" Foreground="{StaticResource OnSurfaceMuted}" FontSize="{StaticResource LabelSm}" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
+        <!-- the buy column: Travel to hideout (instant buyout) or Whisper (in person), and under it what the press did (BuyView.Act_Click) -->
+        <DataTemplate x:Key="BuyCell">
+            <StackPanel VerticalAlignment="Center" Margin="0,6">
+                <Button Style="{StaticResource CompactButton}" MinHeight="28" HorizontalAlignment="Stretch" Click="Act_Click" IsEnabled="{Binding CanAct}" ToolTip="{Binding ActTip}">
+                    <TextBlock Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"><Run Text="{Binding ActGlyph, Mode=OneWay}" FontFamily="{StaticResource IconFont}"/><Run Text="  "/><Run Text="{Binding ActWords, Mode=OneWay}"/></TextBlock>
+                </Button>
+                <TextBlock Text="{Binding Said}" Foreground="{Binding SaidBrush}" FontSize="{StaticResource LabelSm}" TextWrapping="Wrap" Margin="2,3,0,0"
+                           Visibility="{Binding SaidShown}"/>
+            </StackPanel>
+        </DataTemplate>
     </UserControl.Resources>
 
     <Grid Margin="0,0,0,8">
@@ -120,59 +206,114 @@
                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
                     <Border DockPanel.Dock="Right" Style="{StaticResource SwitchPill}" VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal">
-                            <RadioButton x:Name="PickWaystones" Style="{StaticResource SegmentPill}" Content="Waystones" GroupName="BuyWhat" IsChecked="True" Checked="What_Checked"/>
-                            <RadioButton x:Name="PickTablets" Style="{StaticResource SegmentPill}" Content="Tablets" GroupName="BuyWhat" Checked="What_Checked"/>
+                            <RadioButton x:Name="PickWaystones" Style="{StaticResource SegmentPill}" Height="34" Padding="10,0,14,0" GroupName="BuyWhat" IsChecked="True" Checked="What_Checked">
+                                <StackPanel Orientation="Horizontal">
+                                    <Image x:Name="WaystoneArt" Width="22" Height="22" Margin="0,0,6,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                    <!-- the words take the pill's colour (dark on the picked white): a TextBlock of its own otherwise takes the app's white -->
+                                    <TextBlock Text="Waystones" VerticalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                                </StackPanel>
+                            </RadioButton>
+                            <RadioButton x:Name="PickTablets" Style="{StaticResource SegmentPill}" Height="34" Padding="10,0,14,0" GroupName="BuyWhat" Checked="What_Checked">
+                                <StackPanel Orientation="Horizontal">
+                                    <Image x:Name="TabletArt" Width="22" Height="22" Margin="0,0,6,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                    <TextBlock Text="Tablets" VerticalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                                </StackPanel>
+                            </RadioButton>
                         </StackPanel>
                     </Border>
                     <TextBlock Text="Buy maps" Style="{StaticResource TitleSmText}" VerticalAlignment="Center"/>
                 </DockPanel>
                 <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+                    <!-- Round 99, his "there needs to be like a travel to hideout button. And also this should just be for in-person buyouts, so the prices are
+                         right". CLAUDE'S READING (not his words): "in-person buyouts" read as the trade site's instant buyout, the listings Travel to hideout
+                         goes with. CLAUDE-CHOICE(buy-sellers-instant-default): the page asks instant buyout sellers until switched, and its own switch, not the
+                         Settings' price check one, says which | IMPLIES: the prices shown are ones a Travel to hideout can buy at; In person lists whisper
+                         sellers, each with a Whisper button instead. -->
+                    <DockPanel Margin="0,0,0,10">
+                        <TextBlock Text="SELLERS" Style="{StaticResource SectionLabel}" Margin="0" VerticalAlignment="Center"/>
+                        <Border Style="{StaticResource SwitchPill}" HorizontalAlignment="Right">
+                            <StackPanel x:Name="Sellers" Orientation="Horizontal">
+                                <RadioButton Style="{StaticResource SegmentPill}" Height="26" Content="Instant buyout" Tag="securable" GroupName="BuySellers" IsChecked="True" Checked="Ask_Changed"
+                                             ToolTip="Sellers you buy from at once: each listing has Travel to hideout"/>
+                                <RadioButton Style="{StaticResource SegmentPill}" Height="26" Content="In person" Tag="onlineleague" GroupName="BuySellers" Checked="Ask_Changed"
+                                             ToolTip="Sellers online in the league you trade with in person: each listing has Whisper"/>
+                            </StackPanel>
+                        </Border>
+                    </DockPanel>
                     <TextBlock x:Name="AskSummary" Style="{StaticResource SmallText}" TextWrapping="Wrap" Margin="0,0,0,8"/>
                     <Button x:Name="SearchButton" Style="{StaticResource PrimaryButton}" Click="Search_Click" MinHeight="40" HorizontalAlignment="Stretch"
-                            ToolTip="One trade search and up to four fetches (the 40 cheapest), only when you press it.">
+                            ToolTip="One trade search and its cheapest listings fetched, only when you press it.">
                         <TextBlock Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"><Run Text="&#xE721;" FontFamily="{StaticResource IconFont}" FontSize="13"/><Run Text="  Search"/></TextBlock>
                     </Button>
                 </StackPanel>
                 <ScrollViewer x:Name="AskScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
                     <Grid>
-                        <!-- WAYSTONES: tier, rarity, corrupted, and for each pool the least hits and the least total -->
+                        <!-- WAYSTONES: tier and rarity side by side, corrupted, each pool's least hits (dots) and least total, all pools' hits, and room -->
                         <StackPanel x:Name="WaystonePanel" Margin="0,0,6,0">
-                            <TextBlock Text="TIER" Style="{StaticResource SectionLabel}"/>
-                            <StackPanel Orientation="Horizontal" Margin="0,6,0,16">
-                                <Button Style="{StaticResource CompactButton}" Content="&#x2212;" Width="32" Click="TierDown_Click" ToolTip="A lower tier"/>
-                                <TextBlock x:Name="TierText" Text="15" MinWidth="34" TextAlignment="Center" VerticalAlignment="Center" FontSize="{StaticResource BodyMd}"
-                                           FontWeight="SemiBold" Foreground="{StaticResource OnSurface}"/>
-                                <Button Style="{StaticResource CompactButton}" Content="+" Width="32" Click="TierUp_Click" ToolTip="A higher tier"/>
-                                <TextBlock Text="and up" Margin="10,0,0,0" VerticalAlignment="Center" Foreground="{StaticResource OnSurfaceMuted}"/>
-                            </StackPanel>
-                            <TextBlock Text="RARITY" Style="{StaticResource SectionLabel}"/>
-                            <Border Style="{StaticResource SwitchPill}" Margin="0,6,0,16">
-                                <StackPanel x:Name="WayRarity" Orientation="Horizontal">
-                                    <RadioButton Style="{StaticResource SegmentPill}" Height="26" Content="Any" Tag="" GroupName="WayRarity" IsChecked="True" Checked="Ask_Changed"/>
-                                    <RadioButton Style="{StaticResource SegmentPill}" Height="26" Content="Magic" Tag="magic" GroupName="WayRarity" Checked="Ask_Changed"/>
-                                    <RadioButton Style="{StaticResource SegmentPill}" Height="26" Content="Rare" Tag="rare" GroupName="WayRarity" Checked="Ask_Changed"/>
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,24,0">
+                                    <TextBlock Text="TIER" Style="{StaticResource SectionLabel}" Margin="0,0,0,6"/>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Style="{StaticResource CompactButton}" Content="&#x2212;" Width="30" MinHeight="28" Click="TierDown_Click" ToolTip="A lower tier"/>
+                                        <TextBlock x:Name="TierText" Text="15" MinWidth="32" TextAlignment="Center" VerticalAlignment="Center" FontSize="{StaticResource BodyMd}"
+                                                   FontWeight="SemiBold" Foreground="{StaticResource OnSurface}"/>
+                                        <Button Style="{StaticResource CompactButton}" Content="+" Width="30" MinHeight="28" Click="TierUp_Click" ToolTip="A higher tier"/>
+                                        <TextBlock Text="and up" Margin="8,0,0,0" VerticalAlignment="Center" Foreground="{StaticResource OnSurfaceMuted}" FontSize="{StaticResource LabelSm}"/>
+                                    </StackPanel>
                                 </StackPanel>
-                            </Border>
-                            <TextBlock Text="CORRUPTED" Style="{StaticResource SectionLabel}"/>
-                            <Border Style="{StaticResource SwitchPill}" Margin="0,6,0,16">
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="RARITY" Style="{StaticResource SectionLabel}" Margin="0,0,0,6"/>
+                                    <Border Style="{StaticResource SwitchPill}">
+                                        <StackPanel x:Name="WayRarity" Orientation="Horizontal">
+                                            <RadioButton Style="{StaticResource SegmentPill}" Height="26" Content="Any" Tag="" GroupName="WayRarity" IsChecked="True" Checked="Ask_Changed"/>
+                                            <RadioButton Style="{StaticResource SegmentPill}" Height="26" Content="Magic" Tag="magic" GroupName="WayRarity" Checked="Ask_Changed"/>
+                                            <RadioButton Style="{StaticResource SegmentPill}" Height="26" Content="Rare" Tag="rare" GroupName="WayRarity" Checked="Ask_Changed"/>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </Grid>
+                            <TextBlock Text="CORRUPTED" Style="{StaticResource SectionLabel}" Margin="0,0,0,6"/>
+                            <Border x:Name="CorruptedPill" Style="{StaticResource SwitchPill}" Margin="0,0,0,12">
                                 <StackPanel x:Name="WayCorrupted" Orientation="Horizontal">
                                     <RadioButton Style="{StaticResource SegmentPill}" Height="26" Content="Either" Tag="" GroupName="WayCorrupted" IsChecked="True" Checked="Ask_Changed"/>
                                     <RadioButton Style="{StaticResource SegmentPill}" Height="26" Content="Not corrupted" Tag="false" GroupName="WayCorrupted" Checked="Ask_Changed"/>
                                     <RadioButton Style="{StaticResource SegmentPill}" Height="26" Content="Corrupted" Tag="true" GroupName="WayCorrupted" Checked="Ask_Changed"/>
                                 </StackPanel>
                             </Border>
-                            <TextBlock Text="POOLS - AT LEAST" Style="{StaticResource SectionLabel}"/>
-                            <TextBlock Style="{StaticResource SmallText}" TextWrapping="Wrap" Margin="0,4,0,10"
-                                       Text="A hit is one modifier that adds to the pool: 2 Effectiveness hits are two modifiers that each add Monster Effectiveness. The total is the Waystone's own line (Item Rarity: +30%); leave it empty for any."/>
-                            <Grid x:Name="PoolsGrid"/>
+                            <TextBlock Text="POOLS - AT LEAST" Style="{StaticResource SectionLabel}" Margin="0,0,0,4"/>
+                            <TextBlock Style="{StaticResource SmallText}" TextWrapping="Wrap" Margin="0,0,0,8"
+                                       ToolTip="Click the second dot for 2 hits or more, the same dot again for any. The total is the Waystone's own line (Item Rarity: +30%)."
+                                       Text="A dot is a hit, a modifier that adds to the pool; total is the Waystone's own line."/>
+                            <StackPanel x:Name="PoolsPanel"/>
+                            <!-- Round 99, his "can we have like a total hits?" and "if there's waystones that still could be hit": every pool's hits together, and
+                                 a Waystone with a modifier slot still empty. CLAUDE'S READING (not his words): "waystones that still could be hit" are ones that can
+                                 still take another modifier. -->
+                            <Border Style="{StaticResource Section}" Padding="0" Margin="0,4,0,0">
+                                <StackPanel>
+                                    <Grid x:Name="TotalHitsRow" Margin="12,8,12,8"/>
+                                    <Rectangle Height="1" Fill="{StaticResource Outline}"/>
+                                    <CheckBox x:Name="RoomBox" Style="{StaticResource SetToggleRow}" Checked="Room_Changed" Unchecked="Room_Changed"
+                                              ToolTip="Only Waystones that can still take another modifier: not corrupted, with at least one modifier slot empty (the trade site's own count).">
+                                        <StackPanel>
+                                            <TextBlock Text="Room for another modifier" FontSize="{StaticResource LabelMd}" FontWeight="Medium"/>
+                                            <TextBlock Text="not corrupted, a modifier slot still empty - can still be hit" FontSize="{StaticResource LabelSm}" FontWeight="Medium"
+                                                       Foreground="{StaticResource OnSurfaceMuted}" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </CheckBox>
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
 
-                        <!-- TABLETS: the kind, rarity, full uses, and the lines - his (common) and the rest of the kind's pool (uncommon) -->
+                        <!-- TABLETS: the kind as its picture, rarity and full uses, and the lines - his (common) and the rest of the kind's pool (uncommon, folded) -->
                         <StackPanel x:Name="TabletPanel" Margin="0,0,6,0" Visibility="Collapsed">
-                            <TextBlock Text="KIND" Style="{StaticResource SectionLabel}"/>
-                            <WrapPanel x:Name="KindPanel" Margin="0,6,0,12"/>
-                            <TextBlock Text="RARITY" Style="{StaticResource SectionLabel}"/>
-                            <Border Style="{StaticResource SwitchPill}" Margin="0,6,0,10">
+                            <TextBlock Text="KIND" Style="{StaticResource SectionLabel}" Margin="0,0,0,6"/>
+                            <UniformGrid x:Name="KindPanel" Columns="4" Margin="0,0,-6,10"/>
+                            <TextBlock Text="RARITY" Style="{StaticResource SectionLabel}" Margin="0,0,0,6"/>
+                            <Border Style="{StaticResource SwitchPill}" Margin="0,0,0,12">
                                 <StackPanel x:Name="TabRarity" Orientation="Horizontal">
                                     <!-- CLAUDE-CHOICE(buy-rarity-label): "Not unique" sends the site's nonunique | IMPLIES: with no line ticked, plain (normal) tablets are listed too. -->
                                     <RadioButton Style="{StaticResource SegmentPill}" Height="26" Content="Not unique" Tag="nonunique" GroupName="TabRarity" IsChecked="True" Checked="Ask_Changed"/>
@@ -180,8 +321,16 @@
                                     <RadioButton Style="{StaticResource SegmentPill}" Height="26" Content="Rare" Tag="rare" GroupName="TabRarity" Checked="Ask_Changed"/>
                                 </StackPanel>
                             </Border>
-                            <CheckBox x:Name="FullUses" Content="Full uses only (10 of 10)" IsChecked="True" Margin="0,0,0,14" Checked="Ask_Changed" Unchecked="Ask_Changed"
-                                      ToolTip="Tablets with some uses spent are left out (your words for pricing: the ones that are semi are people trying to scam)."/>
+                            <Border Style="{StaticResource Section}" Padding="0" Margin="0,0,0,14">
+                                <CheckBox x:Name="FullUses" Style="{StaticResource SetToggleRow}" IsChecked="True" Checked="Ask_Changed" Unchecked="Ask_Changed"
+                                          ToolTip="Tablets with some uses spent are left out (your words for pricing: the ones that are semi are people trying to scam).">
+                                    <StackPanel>
+                                        <TextBlock Text="Full uses only" FontSize="{StaticResource LabelMd}" FontWeight="Medium"/>
+                                        <TextBlock Text="every use left (10 of 10); tablets with uses spent are left out" FontSize="{StaticResource LabelSm}" FontWeight="Medium"
+                                                   Foreground="{StaticResource OnSurfaceMuted}" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </CheckBox>
+                            </Border>
                             <StackPanel x:Name="LinesPanel"/>
                         </StackPanel>
                     </Grid>
@@ -189,16 +338,16 @@
             </DockPanel>
         </Border>
 
-        <!-- RIGHT: what the trade site lists, cheapest first; a column's header sorts by it. -->
+        <!-- RIGHT: what the trade site lists, cheapest first; a column's header sorts by it; the last column buys. -->
         <Border Grid.Column="1" Margin="16,0,0,0" Style="{StaticResource GlassCard}">
             <DockPanel>
                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
                     <Button x:Name="OpenButton" DockPanel.Dock="Right" Click="Open_Click" Margin="10,0,0,0" MinHeight="36" Padding="14,0" IsEnabled="False"
-                            FontSize="{StaticResource LabelSm}" FontWeight="SemiBold" ToolTip="Opens this search on the Item search page's trade site, where you can buy">
+                            FontSize="{StaticResource LabelSm}" FontWeight="SemiBold" ToolTip="Opens this search on the Item search page's trade site">
                         <TextBlock Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"><Run Text="&#xE8A7;" FontFamily="{StaticResource IconFont}"/><Run Text="  Open on Item search"/></TextBlock>
                     </Button>
                     <Button x:Name="MoreButton" DockPanel.Dock="Right" Click="More_Click" Margin="10,0,0,0" MinHeight="36" Padding="14,0" IsEnabled="False"
-                            FontSize="{StaticResource LabelSm}" FontWeight="SemiBold" Content="Show 40 more" ToolTip="Fetches the next 40 cheapest of this search"/>
+                            FontSize="{StaticResource LabelSm}" FontWeight="SemiBold" Content="Show more" ToolTip="Fetches the next cheapest of this search"/>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock x:Name="ResultTitle" Text="Listed" Style="{StaticResource TitleSmText}" VerticalAlignment="Center"/>
                         <TextBlock x:Name="ResultCount" FontSize="{StaticResource BodyMd}" Foreground="{StaticResource OnSurfaceMuted}" VerticalAlignment="Center" Margin="10,0,0,0"/>
@@ -208,72 +357,59 @@
                            Text="Choose what you are looking for on the left, then press Search."/>
                 <Grid>
                     <DataGrid x:Name="WaystoneGrid" CanUserSortColumns="True" CanUserResizeColumns="False" CanUserReorderColumns="False" SelectionMode="Single"
-                              RowHeight="40" HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.ScrollUnit="Pixel">
+                              RowHeight="NaN" MinRowHeight="48" HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.ScrollUnit="Pixel">
                         <DataGrid.RowStyle>
                             <Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
                                 <Setter Property="ToolTip" Value="{Binding Lines}"/>
                             </Style>
                         </DataGrid.RowStyle>
                         <DataGrid.Columns>
-                            <DataGridTemplateColumn Header="PRICE" Width="96" SortMemberPath="SortEx" HeaderStyle="{StaticResource BuyHeadRight}">
+                            <DataGridTemplateColumn Header="PRICE" Width="90" SortMemberPath="SortEx" HeaderStyle="{StaticResource BuyHeadRight}">
                                 <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate><TextBlock Text="{Binding Asked}" HorizontalAlignment="Right" FontWeight="SemiBold" Foreground="{StaticResource OnSurface}"/></DataTemplate>
+                                    <DataTemplate><TextBlock Text="{Binding Asked}" HorizontalAlignment="Right" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{StaticResource OnSurface}"/></DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Header="WAYSTONE" Width="*" MinWidth="170" SortMemberPath="Tier" HeaderStyle="{StaticResource BuyHead}">
+                            <DataGridTemplateColumn Header="WAYSTONE" Width="*" MinWidth="190" SortMemberPath="Tier" HeaderStyle="{StaticResource BuyHead}" CellTemplate="{StaticResource ItemCell}"/>
+                            <DataGridTemplateColumn Header="MONSTER RARITY" Width="108" SortMemberPath="Sort0" HeaderStyle="{StaticResource BuyHeadCentre}">
                                 <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <StackPanel VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding Name}" Foreground="{Binding NameBrush}" TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Text="{Binding Sub}" Foreground="{StaticResource OnSurfaceMuted}" FontSize="{StaticResource LabelSm}"/>
-                                        </StackPanel>
-                                    </DataTemplate>
+                                    <DataTemplate><ContentPresenter Content="{Binding Pool0}" ContentTemplate="{StaticResource PoolCell}" VerticalAlignment="Center"/></DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Header="MONSTER RARITY" Width="118" SortMemberPath="Sort0" HeaderStyle="{StaticResource BuyHeadCentre}">
+                            <DataGridTemplateColumn Header="EFFECTIVENESS" Width="108" SortMemberPath="Sort1" HeaderStyle="{StaticResource BuyHeadCentre}">
                                 <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate><ContentPresenter Content="{Binding Pool0}" ContentTemplate="{StaticResource PoolCell}"/></DataTemplate>
+                                    <DataTemplate><ContentPresenter Content="{Binding Pool1}" ContentTemplate="{StaticResource PoolCell}" VerticalAlignment="Center"/></DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Header="EFFECTIVENESS" Width="118" SortMemberPath="Sort1" HeaderStyle="{StaticResource BuyHeadCentre}">
+                            <DataGridTemplateColumn Header="ITEM RARITY" Width="108" SortMemberPath="Sort2" HeaderStyle="{StaticResource BuyHeadCentre}">
                                 <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate><ContentPresenter Content="{Binding Pool1}" ContentTemplate="{StaticResource PoolCell}"/></DataTemplate>
+                                    <DataTemplate><ContentPresenter Content="{Binding Pool2}" ContentTemplate="{StaticResource PoolCell}" VerticalAlignment="Center"/></DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Header="ITEM RARITY" Width="118" SortMemberPath="Sort2" HeaderStyle="{StaticResource BuyHeadCentre}">
+                            <DataGridTemplateColumn Header="PACK SIZE" Width="108" SortMemberPath="Sort3" HeaderStyle="{StaticResource BuyHeadCentre}">
                                 <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate><ContentPresenter Content="{Binding Pool2}" ContentTemplate="{StaticResource PoolCell}"/></DataTemplate>
+                                    <DataTemplate><ContentPresenter Content="{Binding Pool3}" ContentTemplate="{StaticResource PoolCell}" VerticalAlignment="Center"/></DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Header="PACK SIZE" Width="118" SortMemberPath="Sort3" HeaderStyle="{StaticResource BuyHeadCentre}">
+                            <DataGridTemplateColumn Header="HITS" Width="54" SortMemberPath="AllHits" HeaderStyle="{StaticResource BuyHeadCentre}">
                                 <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate><ContentPresenter Content="{Binding Pool3}" ContentTemplate="{StaticResource PoolCell}"/></DataTemplate>
+                                    <DataTemplate><TextBlock Text="{Binding AllHits}" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{StaticResource OnSurface}"/></DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Header="HITS" Width="58" SortMemberPath="AllHits" HeaderStyle="{StaticResource BuyHeadCentre}">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate><TextBlock Text="{Binding AllHits}" HorizontalAlignment="Center" Foreground="{StaticResource OnSurface}"/></DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="BUY" Width="150" HeaderStyle="{StaticResource BuyHead}" CellTemplate="{StaticResource BuyCell}"/>
                         </DataGrid.Columns>
                     </DataGrid>
 
                     <DataGrid x:Name="TabletGrid" Visibility="Collapsed" CanUserSortColumns="True" CanUserResizeColumns="False" CanUserReorderColumns="False"
                               SelectionMode="Single" RowHeight="NaN" HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.ScrollUnit="Pixel">
                         <DataGrid.Columns>
-                            <DataGridTemplateColumn Header="PRICE" Width="96" SortMemberPath="SortEx" HeaderStyle="{StaticResource BuyHeadRight}">
+                            <DataGridTemplateColumn Header="PRICE" Width="90" SortMemberPath="SortEx" HeaderStyle="{StaticResource BuyHeadRight}">
                                 <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate><TextBlock Text="{Binding Asked}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,8,0,0" FontWeight="SemiBold" Foreground="{StaticResource OnSurface}"/></DataTemplate>
+                                    <DataTemplate><TextBlock Text="{Binding Asked}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,14,0,0" FontWeight="SemiBold" Foreground="{StaticResource OnSurface}"/></DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Header="TABLET" Width="200" SortMemberPath="Name" HeaderStyle="{StaticResource BuyHead}">
+                            <DataGridTemplateColumn Header="TABLET" Width="210" SortMemberPath="Name" HeaderStyle="{StaticResource BuyHead}">
                                 <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <StackPanel Margin="0,8">
-                                            <TextBlock Text="{Binding Name}" Foreground="{Binding NameBrush}" TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Text="{Binding Sub}" Foreground="{StaticResource OnSurfaceMuted}" FontSize="{StaticResource LabelSm}"/>
-                                        </StackPanel>
-                                    </DataTemplate>
+                                    <DataTemplate><ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource ItemCell}" VerticalAlignment="Top"/></DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
                             <DataGridTemplateColumn Header="LINES (YOURS LIT)" Width="*" SortMemberPath="LitCount" HeaderStyle="{StaticResource BuyHead}">
@@ -287,6 +423,11 @@
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
                                     </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="BUY" Width="150" HeaderStyle="{StaticResource BuyHead}">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate><ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource BuyCell}" VerticalAlignment="Top"/></DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
                         </DataGrid.Columns>

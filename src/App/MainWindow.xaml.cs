@@ -49,6 +49,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         SetUpWindowChrome(); // TM19: the app's own title bar and rounded corners (MainWindow.Chrome.cs)
         SetUpFullScreen(); // T97: the Compendium's expander - Esc leaves full screen (MainWindow.FullScreen.cs)
+        ShowHeaderFold(); // round 99: the price tiles folded into a thin line when he left them so (MainWindow.HeaderFold.cs)
         Backdrop.Held = _e.Settings.PerformanceMode; // TM18: Performance mode holds the aurora still (settings.json is read by the engine before this)
         FillMonitorIntervals();
         WatchGameMods(); // the game's modifier groups, when they come in (MainWindow.GameGroups.cs)
@@ -86,8 +87,9 @@ public partial class MainWindow : Window
             if (CopyFile != null) await CopiedTextAsync(await File.ReadAllTextAsync(CopyFile));
             if (SnapshotPath == null) StartLive();
             if (SnapshotPath == null) StartMonitors();
-            if (!TestMode && SnapshotPath == null) StartWaystoneTable(); // round 76: the Waystone table filled in the background; never in a check run
-            if (!TestMode && SnapshotPath == null) StartTabletTable(); // round 80: the tablet table's used cells refreshed in the background; never in a check run
+            // round 76 / round 80: the Waystone table filled and the tablet table's used cells refreshed in the background; never in a check run; round 99:
+            // each only while its Settings switch is on (MainWindow.WaystonePage.cs)
+            ApplyBackgroundTables();
             if (StartPage is { } page)
             {
                 ShowPageNumber(page);
@@ -2647,6 +2649,9 @@ public partial class MainWindow : Window
         ApplyStayActive(_e.Settings.StayActive);
         AutoWhisperBox.IsChecked = _e.Settings.AutoWhisper; // D-93 (MainWindow.LiveSearch.cs)
         AlchemyInOffersBox.IsChecked = _e.Settings.AlchemyInOffers; // D-96
+        // Round 99 (his 12-21 18:54 UTC "a place to toggle the auto tablet, like table build and the waystone table build"); put in use after Save
+        WaystoneTableBox.IsChecked = _e.Settings.WaystoneTableInBackground;
+        TabletTableBox.IsChecked = _e.Settings.TabletTableInBackground;
         // Dillon 12-06 05:09: "Can you make that a setting, what item level default is?"
         NewItemLevelBox.Text = pricing.NewItemLevel.ToString(CultureInfo.InvariantCulture);
         // Dillon 12-07 01:33 UTC: "maybe just put it in there regardless, even if it found it itself, just so that like it doesn't look like it's empty."
@@ -2731,6 +2736,8 @@ public partial class MainWindow : Window
         // D-93: read at the next ping; the tabs' Auto travel notes say it at once. D-96: read each time an offer box opens.
         _e.Settings.AutoWhisper = AutoWhisperBox.IsChecked == true;
         _e.Settings.AlchemyInOffers = AlchemyInOffersBox.IsChecked == true;
+        _e.Settings.WaystoneTableInBackground = WaystoneTableBox.IsChecked == true; // round 99: stopped or started below (ApplyBackgroundTables)
+        _e.Settings.TabletTableInBackground = TabletTableBox.IsChecked == true;
         ShowLiveAutoNotes();
         Backdrop.Held = _e.Settings.PerformanceMode;
         ApplyStayActive(_e.Settings.StayActive);
@@ -2752,6 +2759,7 @@ public partial class MainWindow : Window
         }
         if (notSaved is null) CloseSettings(); // saved: the pop-up closes (mock-up 08); what follows is told in the status line as well as the note
         _agent?.ApplySettings(); // the agent's hot mic key read again (Agent/MainWindow.Agent.cs)
+        ApplyBackgroundTables(); // round 99: a table build switched off stops now, one switched on starts (MainWindow.WaystonePage.cs)
         _e.FindGame();
         ShowGameFolder();
         ShowThreshold();

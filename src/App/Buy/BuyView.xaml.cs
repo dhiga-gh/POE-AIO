@@ -1,14 +1,18 @@
+using System.ComponentModel;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using PoE2PriceTool.App.Art;
 using PoE2PriceTool.Net;
 using PoE2PriceTool.Pricing;
 
 namespace PoE2PriceTool.App.Buy;
 
-/// <summary>What the Buy maps page needs of the window: the searches, the price words, the Item search page's trade site, and whether this is a check run.</summary>
+/// <summary>What the Buy maps page needs of the window: the searches, the price words, the Item search page's trade site, a listing's buy buttons, and
+/// whether this is a check run.</summary>
 public sealed class BuyHost
 {
     public required MapBuyer Buyer { get; init; }
@@ -17,22 +21,28 @@ public sealed class BuyHost
     public required Action<string, string> OpenSearch { get; init; }
     /// <summary>The app's stat list: a tablet line's other wordings on the site (an Overseer tablet's additional Shrine ...).</summary>
     public required Func<string, IReadOnlyList<string>> Alike { get; init; }
+    /// <summary>Round 99: a listing's Travel to hideout (true) or Whisper (false) for a search id, as the price check's buttons send them
+    /// (LiveSearchService.ListingActionAsync): what the press did, and a whisper to put on the clipboard when the site could not send it.</summary>
+    public Func<Listing, string, bool, Task<(string Said, string? Copy)>>? Act { get; init; }
     public bool Test { get; init; }
 }
 
 /// <summary>
 /// The Buy maps page (round 98): Waystones by how many of their modifiers add to each pool, and a kind of tablet by its lines. Dillon 12-21 17:32 UTC (the
-/// page's words, BuyView.xaml). Nothing is searched until he presses Search; Show more fetches the next 40; Open on Item search shows the search on the
-/// trade site, where he buys (the page itself never whispers or travels).
+/// page's words, BuyView.xaml). Nothing is searched until he presses Search; Show more fetches the next ones; round 99 (his 12-21 18:54 UTC "Can you put in
+/// buttons to buy or travel to Hideout, essentially, to buy them?"): each listing has Travel to hideout (instant buyout) or Whisper (in person), pressed
+/// only by him.
 /// </summary>
 public partial class BuyView : UserControl
 {
     BuyHost? _host;
     int _tier = 15;
     readonly int[] _hits = new int[WaystonePools.All.Count];
-    readonly TextBlock[] _hitTexts = new TextBlock[WaystonePools.All.Count];
+    int _totalHits;
     readonly TextBox[] _totals = new TextBox[WaystonePools.All.Count];
+    readonly List<Action> _showPips = [];
     string _kind = TabletPool.Kinds[0];
+    readonly Dictionary<string, Image> _kindArt = new(StringComparer.Ordinal);
     readonly Dictionary<string, (CheckBox Tick, TextBox? Min, TabletPoolLine Line)> _lines = new(StringComparer.Ordinal);
     readonly HashSet<string> _ticked = new(StringComparer.Ordinal);
     readonly Dictionary<string, string> _mins = new(StringComparer.Ordinal);
@@ -42,6 +52,7 @@ public partial class BuyView : UserControl
     HashSet<string> _asked = new(StringComparer.Ordinal);
     CancellationTokenSource? _cts;
     bool _ready; // false while the XAML loads: its pills raise Checked before the pool rows exist
+    int _artAsked, _artFound;
 
     public BuyView()
     {
@@ -49,10 +60,22 @@ public partial class BuyView : UserControl
         BuildPools();
         foreach (var kind in TabletPool.Kinds)
         {
-            var chip = new RadioButton { Content = kind, Tag = kind, GroupName = "TabKind", Style = (Style)Resources["KindChip"], IsChecked = kind == _kind };
-            chip.Checked += (_, _) => { _kind = kind; BuildLines(); ShowSummary(); };
-            KindPanel.Children.Add(chip);
+            var art = new Image { Width = 40, Height = 40, Stretch = Stretch.Uniform };
+            RenderOptions.SetBitmapScalingMode(art, BitmapScalingMode.HighQuality);
+            _kindArt[kind] = art;
+            var words = new TextBlock { Text = kind, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 5, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
+            var tile = new RadioButton
+            {
+                Content = new StackPanel { Children = { art, words } }, Tag = kind, GroupName = "TabKind", Style = (Style)Resources["KindTile"], IsChecked = kind == _kind,
+                ToolTip = $"{kind} Tablets: the {TabletPool.LinesFor(kind).Count} lines they can roll",
+            };
+            // the name takes the tile's colour (muted, white when picked or pointed at): a TextBlock of its own otherwise takes the app's white
+            words.SetBinding(TextBlock.ForegroundProperty, new System.Windows.Data.Binding(nameof(Foreground)) { Source = tile });
+            tile.Checked += (_, _) => { _kind = kind; TabletArt.Source = _kindArt[kind].Source; BuildLines(); ShowSummary(); };
+            KindPanel.Children.Add(tile);
+            _ = ArtAsync(art, TabletPool.BaseOf(kind), kind == _kind ? TabletArt : null);
         }
+        _ = ArtAsync(WaystoneArt, "Waystone (Tier 15)", null);
         BuildLines();
         _ready = true;
         ShowSummary();
@@ -63,63 +86,115 @@ public partial class BuyView : UserControl
 
     bool Tablets => PickTablets.IsChecked == true;
 
+    /// <summary>A base's game picture (GameArtImages, the pictures the other pages show), into the image and, when given, a second one.</summary>
+    async Task ArtAsync(Image into, string baseName, Image? also)
+    {
+        _artAsked++;
+        try
+        {
+            if (await GameArtImages.ForNameAsync(baseName) is not { } art) return;
+            into.Source = art;
+            if (also is not null) also.Source = art;
+            _artFound++;
+        }
+        catch (Exception ex) { Log.Detail($"Buy page: no picture for {baseName} ({ex.Message})"); }
+    }
+
     // ===============================================================================================================================================
     // What is asked
     // ===============================================================================================================================================
 
-    /// <summary>A row per pool: its name, the least hits (a stepper, 0 to 6) and the least total.</summary>
+    /// <summary>
+    /// A card per pool: its name, the least hits as dots to click (round 99, "the UI on the tablets one is bad ... UI pass"), and the least total; then all
+    /// four pools' hits together (his "can we have like a total hits?").
+    /// CLAUDE-CHOICE(buy-pips): a pool's least hits is a row of dots - click the third for 3 or more, the lit last one again for any - as many dots as the
+    /// pool has modifiers, at most 6 | IMPLIES: no number to type for hits; a pool's dots say at a glance what is asked.
+    /// </summary>
     void BuildPools()
     {
-        PoolsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        PoolsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        PoolsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         for (var i = 0; i < WaystonePools.All.Count; i++)
         {
             var pool = WaystonePools.All[i];
             var at = i;
-            PoolsGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            var name = new TextBlock { Text = pool.Name, VerticalAlignment = VerticalAlignment.Center, Foreground = Brush("OnSurface"), Margin = new Thickness(0, 0, 8, 8),
+            var row = new Grid();
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            // the pool's name and its count of modifiers on one line, so the four pools, Total hits and Room fit a 1080p window without scrolling
+            var name = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0), TextTrimming = TextTrimming.CharacterEllipsis,
                 ToolTip = $"{pool.Keys.Count} Waystone modifiers add to {pool.Name}" };
-            var hits = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 12, 8) };
-            var down = new Button { Content = "\u2212", Width = 30, Style = (Style)FindResource("CompactButton"), ToolTip = "One hit fewer" };
-            var up = new Button { Content = "+", Width = 30, Style = (Style)FindResource("CompactButton"), ToolTip = "One hit more" };
-            _hitTexts[i] = new TextBlock { MinWidth = 62, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = Brush("OnSurface") };
-            down.Click += (_, _) => { _hits[at] = Math.Max(0, _hits[at] - 1); ShowHits(); };
-            up.Click += (_, _) => { _hits[at] = Math.Min(6, _hits[at] + 1); ShowHits(); };
-            hits.Children.Add(down);
-            hits.Children.Add(_hitTexts[i]);
-            hits.Children.Add(up);
-            var total = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
-            total.Children.Add(new TextBlock { Text = "total +", VerticalAlignment = VerticalAlignment.Center, Foreground = Brush("OnSurfaceMuted"), Margin = new Thickness(0, 0, 4, 0) });
-            _totals[i] = new TextBox { Width = 52, Style = (Style)FindResource("NumberBox"), ToolTip = $"The least {pool.Name} the Waystone says (empty: any)" };
+            name.Inlines.Add(new System.Windows.Documents.Run(pool.Name) { Foreground = Brush("OnSurface"), FontWeight = FontWeights.SemiBold });
+            name.Inlines.Add(new System.Windows.Documents.Run($"   {pool.Keys.Count} modifiers") { Foreground = Brush("OnSurfaceFaint"), FontSize = (double)FindResource("LabelSm") });
+            var pips = PipRow(Math.Min(6, pool.Keys.Count), () => _hits[at], v => _hits[at] = v, pool.Name);
+            Grid.SetColumn(pips, 1);
+            var total = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 0, 0) };
+            total.Children.Add(new TextBlock { Text = "total +", VerticalAlignment = VerticalAlignment.Center, Foreground = Brush("OnSurfaceMuted"), FontSize = (double)FindResource("LabelSm"), Margin = new Thickness(0, 0, 4, 0) });
+            _totals[i] = new TextBox { Width = 46, Style = (Style)FindResource("NumberBox"), Padding = new Thickness(6, 3, 6, 3), ToolTip = $"The least {pool.Name} the Waystone says (empty: any)" };
             _totals[i].TextChanged += (_, _) => ShowSummary();
             total.Children.Add(_totals[i]);
-            total.Children.Add(new TextBlock { Text = "%", VerticalAlignment = VerticalAlignment.Center, Foreground = Brush("OnSurfaceMuted"), Margin = new Thickness(4, 0, 0, 0) });
-            Grid.SetRow(name, i);
-            Grid.SetRow(hits, i);
-            Grid.SetColumn(hits, 1);
-            Grid.SetRow(total, i);
+            total.Children.Add(new TextBlock { Text = "%", VerticalAlignment = VerticalAlignment.Center, Foreground = Brush("OnSurfaceMuted"), FontSize = (double)FindResource("LabelSm"), Margin = new Thickness(4, 0, 0, 0) });
             Grid.SetColumn(total, 2);
-            PoolsGrid.Children.Add(name);
-            PoolsGrid.Children.Add(hits);
-            PoolsGrid.Children.Add(total);
+            row.Children.Add(name);
+            row.Children.Add(pips);
+            row.Children.Add(total);
+            PoolsPanel.Children.Add(new Border { Style = (Style)FindResource("Bubble"), Padding = new Thickness(12, 6, 12, 6), Child = row });
         }
-        ShowHits();
+        TotalHitsRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        TotalHitsRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var all = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0), TextTrimming = TextTrimming.CharacterEllipsis,
+            ToolTip = "Every pool's hits together: the least modifiers that add to any of the four pools" };
+        all.Inlines.Add(new System.Windows.Documents.Run("Total hits") { Foreground = Brush("OnSurface"), FontWeight = FontWeights.SemiBold });
+        all.Inlines.Add(new System.Windows.Documents.Run("   all four pools together") { Foreground = Brush("OnSurfaceFaint"), FontSize = (double)FindResource("LabelSm") });
+        var allPips = PipRow(6, () => _totalHits, v => _totalHits = v, "modifier");
+        Grid.SetColumn(allPips, 1);
+        TotalHitsRow.Children.Add(all);
+        TotalHitsRow.Children.Add(allPips);
     }
 
-    void ShowHits()
+    /// <summary>A row of dots for a least number of hits: the first n lit in the aurora (THE LOOK: the aurora on what is picked), "any" or "n+" after them.</summary>
+    StackPanel PipRow(int most, Func<int> get, Action<int> set, string what)
     {
-        for (var i = 0; i < _hits.Length; i++) _hitTexts[i].Text = _hits[i] == 0 ? "any" : _hits[i] == 1 ? "1 hit" : $"{_hits[i]} hits";
-        ShowSummary();
+        var panel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        var pips = new Button[most];
+        var said = new TextBlock { MinWidth = 30, Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, FontSize = (double)FindResource("LabelSm"), FontWeight = FontWeights.SemiBold };
+        void Show()
+        {
+            var n = get();
+            for (var k = 0; k < most; k++)
+            {
+                pips[k].Background = k < n ? Brush("ProgressFill") : System.Windows.Media.Brushes.Transparent;
+                pips[k].BorderBrush = k < n ? System.Windows.Media.Brushes.Transparent : Brush("OutlineStrong");
+            }
+            said.Text = n == 0 ? "any" : $"{n}+";
+            said.Foreground = Brush(n == 0 ? "OnSurfaceFaint" : "OnSurface");
+        }
+        var noun = what == "modifier" ? "modifier" : what + " modifier";
+        for (var k = 1; k <= most; k++)
+        {
+            var at = k;
+            var pip = new Button { Style = (Style)Resources["PipButton"], ToolTip = $"At least {k} {noun}{(k == 1 ? "" : "s")} (click the last lit one again for any)" };
+            pip.Click += (_, _) => { set(get() == at ? 0 : at); Show(); ShowSummary(); };
+            pips[k - 1] = pip;
+            panel.Children.Add(pip);
+        }
+        panel.Children.Add(said);
+        _showPips.Add(Show);
+        Show();
+        return panel;
     }
+
+    void ShowPips() { foreach (var show in _showPips) show(); }
 
     /// <summary>
-    /// The kind's lines: his lines first ("Common", T153), then the rest of its pool ("Uncommon", folded), each split into prefixes and suffixes. A ticked line
-    /// is asked for; a line with a number takes a least roll (empty: any roll).
+    /// The kind's lines: his lines first ("Common", T153) in a section of their own, then the rest of its pool ("Uncommon", folded under a quiet heading),
+    /// each split into prefixes and suffixes. A ticked line is asked for; a line with a number takes a least roll (its box shows once it is ticked; empty:
+    /// any roll).
     /// CLAUDE-CHOICE(buy-uncommon-folded): the uncommon lines are folded under their heading until opened, the common ones always open | IMPLIES: a kind
     /// opens with only his lines in sight; a ticked uncommon line keeps the section open.
     /// CLAUDE-CHOICE(buy-ticks-per-kind): a line ticked on one kind stays ticked on another that has it (the 25 of any tablet) | IMPLIES: Waystones found,
     /// ticked on Breach, is still asked after switching to Ritual.
+    /// CLAUDE-CHOICE(buy-min-when-ticked): a line's least-roll box shows only while the line is ticked | IMPLIES: an unticked list is words only; the box
+    /// keeps what was typed while it is hidden.
     /// </summary>
     void BuildLines()
     {
@@ -130,54 +205,67 @@ public partial class BuyView : UserControl
         var all = TabletPool.LinesFor(_kind);
         var common = all.Where(l => l.Common).ToList();
         var uncommon = all.Where(l => !l.Common).ToList();
-        LinesPanel.Children.Add(new TextBlock { Text = "COMMON LINES", Style = (Style)FindResource("SectionLabel") });
-        LinesPanel.Children.Add(new TextBlock { Text = "The lines the tablet pricer counts (your T153 list).", Style = (Style)FindResource("SmallText"), Margin = new Thickness(0, 2, 0, 6) });
-        AddLines(LinesPanel, common);
-        var head = new ToggleButton { Margin = new Thickness(0, 10, 0, 6), HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(12, 4, 12, 4),
-            IsChecked = _uncommonOpen || uncommon.Any(l => _ticked.Contains(l.Key)), FontSize = (double)FindResource("LabelSm"), FontWeight = FontWeights.SemiBold };
-        var body = new StackPanel();
+        var commonBody = new StackPanel();
+        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 2) };
+        var note = new TextBlock { Text = "the tablet pricer's lines", Style = (Style)FindResource("SmallText"), Foreground = Brush("OnSurfaceFaint") };
+        DockPanel.SetDock(note, Dock.Right);
+        head.Children.Add(note);
+        head.Children.Add(new TextBlock { Text = $"COMMON LINES ({common.Count})", Style = (Style)FindResource("SectionLabel"), Margin = new Thickness(0) });
+        commonBody.Children.Add(head);
+        AddLines(commonBody, common);
+        LinesPanel.Children.Add(new Border { Style = (Style)FindResource("Section"), Padding = new Thickness(14, 12, 14, 8), Margin = new Thickness(0, 0, 0, 10), Child = commonBody });
+
+        var chevron = new TextBlock { FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 10, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 8, 0) };
+        var words = new TextBlock { Text = "UNCOMMON LINES", VerticalAlignment = VerticalAlignment.Center };
+        var count = new TextBlock { Text = $"  {uncommon.Count} more the {_kind} Tablet can roll", Foreground = Brush("OnSurfaceFaint"), VerticalAlignment = VerticalAlignment.Center };
+        var fold = new ToggleButton { Style = (Style)Resources["FoldHead"], Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { chevron, words, count } },
+            IsChecked = _uncommonOpen || uncommon.Any(l => _ticked.Contains(l.Key)), ToolTip = "Show or hide the lines the tablet pricer does not count" };
+        // the chevron and the words take the heading's colour (muted, white under the pointer): TextBlocks of their own otherwise take the app's white
+        chevron.SetBinding(TextBlock.ForegroundProperty, new System.Windows.Data.Binding(nameof(Foreground)) { Source = fold });
+        words.SetBinding(TextBlock.ForegroundProperty, new System.Windows.Data.Binding(nameof(Foreground)) { Source = fold });
+        var body = new StackPanel { Margin = new Thickness(14, 0, 14, 6) };
         AddLines(body, uncommon);
-        void Fold() { body.Visibility = head.IsChecked == true ? Visibility.Visible : Visibility.Collapsed; head.Content = $"{(head.IsChecked == true ? "\u25BE" : "\u25B8")}  UNCOMMON LINES ({uncommon.Count})"; }
-        head.Checked += (_, _) => { _uncommonOpen = true; Fold(); };
-        head.Unchecked += (_, _) => { _uncommonOpen = false; Fold(); };
+        void Fold() { body.Visibility = fold.IsChecked == true ? Visibility.Visible : Visibility.Collapsed; chevron.Text = fold.IsChecked == true ? "\uE70D" : "\uE76C"; }
+        fold.Checked += (_, _) => { _uncommonOpen = true; Fold(); };
+        fold.Unchecked += (_, _) => { _uncommonOpen = false; Fold(); };
         Fold();
-        LinesPanel.Children.Add(head);
+        LinesPanel.Children.Add(fold);
         LinesPanel.Children.Add(body);
     }
 
     void AddLines(Panel to, IReadOnlyList<TabletPoolLine> lines)
     {
-        foreach (var (words, side) in new[] { ("Prefixes", true), ("Suffixes", false) })
+        foreach (var (words, side) in new[] { ("PREFIXES", true), ("SUFFIXES", false) })
         {
             var some = lines.Where(l => l.Prefix == side).ToList();
             if (some.Count == 0) continue;
-            to.Children.Add(new TextBlock { Text = words, Foreground = Brush("OnSurfaceFaint"), FontSize = (double)FindResource("LabelSm"), Margin = new Thickness(0, 6, 0, 4) });
+            to.Children.Add(new TextBlock { Text = words, Foreground = Brush("OnSurfaceFaint"), FontSize = 10.5, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 6) });
             foreach (var line in some) to.Children.Add(LineRow(line));
         }
     }
 
     FrameworkElement LineRow(TabletPoolLine line)
     {
-        var grid = new Grid { Margin = new Thickness(0, 0, 0, 5), MinHeight = 30 }; // rows with and without a number box alike
+        var grid = new Grid { Margin = new Thickness(0, 0, 0, 4), MinHeight = 28 }; // rows with and without a number box alike
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var words = new TextBlock { Text = AsListed(line.Words), TextWrapping = TextWrapping.Wrap };
         if (line.Hypothesis) words.Inlines.Add(new System.Windows.Documents.Run("  ?") { Foreground = Brush("OnSurfaceFaint") });
         var tick = new CheckBox { Content = words, IsChecked = _ticked.Contains(line.Key), VerticalAlignment = VerticalAlignment.Center,
             ToolTip = line.Hypothesis ? "The game's files do not word this line; it is matched to the trade site's line by its meaning, not checked on a listing yet." : null };
-        tick.Checked += (_, _) => { _ticked.Add(line.Key); ShowSummary(); };
-        tick.Unchecked += (_, _) => { _ticked.Remove(line.Key); ShowSummary(); };
         grid.Children.Add(tick);
         TextBox? min = null;
         if (line.HasNumber)
         {
-            min = new TextBox { Width = 52, Margin = new Thickness(8, 0, 0, 0), Style = (Style)FindResource("NumberBox"), VerticalAlignment = VerticalAlignment.Center,
-                Text = _mins.GetValueOrDefault(line.Key, ""),
+            var box = min = new TextBox { Width = 50, Margin = new Thickness(8, 0, 0, 0), Style = (Style)FindResource("NumberBox"), VerticalAlignment = VerticalAlignment.Center,
+                Text = _mins.GetValueOrDefault(line.Key, ""), Visibility = tick.IsChecked == true ? Visibility.Visible : Visibility.Collapsed,
                 ToolTip = line.Reduced ? $"At least this much reduced ({-line.Worst}-{-line.Best}); empty: any roll" : $"At least this roll ({line.Worst}-{line.Best}); empty: any roll" };
-            min.TextChanged += (_, _) => { if (min.Text.Length > 0 && tick.IsChecked != true) tick.IsChecked = true; ShowSummary(); };
-            Grid.SetColumn(min, 1);
-            grid.Children.Add(min);
+            box.TextChanged += (_, _) => ShowSummary();
+            Grid.SetColumn(box, 1);
+            grid.Children.Add(box);
         }
+        tick.Checked += (_, _) => { _ticked.Add(line.Key); if (min is not null) min.Visibility = Visibility.Visible; ShowSummary(); };
+        tick.Unchecked += (_, _) => { _ticked.Remove(line.Key); if (min is not null) min.Visibility = Visibility.Collapsed; ShowSummary(); };
         _lines[line.Key] = (tick, min, line);
         return grid;
     }
@@ -191,7 +279,10 @@ public partial class BuyView : UserControl
     static int? Number(string text) =>
         int.TryParse(text.Trim().TrimStart('+').TrimEnd('%'), NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) && n > 0 ? n : null;
 
-    WaystoneBuyAsk WaystoneAsk() => new(_tier, Picked(WayRarity), Picked(WayCorrupted), [.. _hits], [.. _totals.Select(t => Number(t.Text) ?? 0)]);
+    bool Room => RoomBox.IsChecked == true;
+
+    WaystoneBuyAsk WaystoneAsk() => new(_tier, Picked(WayRarity), Room ? "false" : Picked(WayCorrupted), [.. _hits], [.. _totals.Select(t => Number(t.Text) ?? 0)],
+        _totalHits, Room, Picked(Sellers));
 
     /// <summary>The tablet search: its kind's base, the rarity, full uses or any, and each ticked line of the kind (at its least roll when one is given).</summary>
     TabletAsk TabletAskNow()
@@ -207,20 +298,33 @@ public partial class BuyView : UserControl
 
     static string Picked(Panel pills) => pills.Children.OfType<RadioButton>().FirstOrDefault(r => r.IsChecked == true)?.Tag as string ?? "";
 
+    string SellersWords => Picked(Sellers) == "securable" ? "instant buyout" : "in person";
+
     void ShowSummary()
     {
         if (!_ready || AskSummary is null) return;
         if (!Tablets)
         {
+            var a = WaystoneAsk();
             var asks = WaystonePools.All.Select((p, i) => (p, i)).Where(x => _hits[x.i] > 0 || Number(_totals[x.i].Text) is not null)
-                .Select(x => x.p.Short + (_hits[x.i] > 0 ? $" {_hits[x.i]}+ hit{(_hits[x.i] == 1 ? "" : "s")}" : "") + (Number(_totals[x.i].Text) is { } t ? $" (+{t}%)" : "")).ToList();
-            AskSummary.Text = $"Tier {_tier}+ Waystones" + (asks.Count == 0 ? ", any pools." : ": " + string.Join(", ", asks) + ".");
+                .Select(x => x.p.Short + (_hits[x.i] > 0 ? $" {_hits[x.i]}+" : "") + (Number(_totals[x.i].Text) is { } t ? $" (+{t}%)" : "")).ToList();
+            if (_totalHits > 0) asks.Add($"{_totalHits}+ hits in all");
+            if (Room) asks.Add("room for another modifier");
+            var (site, here, _) = MapBuyer.SplitPools(a);
+            var split = here.Count == 0 ? "" : $" The site counts {Names(site)}; {Names(here)} {(here.Count == 1 ? "is" : "are")} counted here on the listings fetched (the site refuses more at once).";
+            AskSummary.Text = $"Tier {_tier}+ {(a.Rarity.Length > 0 ? a.Rarity + " " : "")}Waystones, {SellersWords}" + (asks.Count == 0 ? ", any pools." : ": " + string.Join(", ", asks) + ".") + split;
         }
         else
         {
             var n = _lines.Values.Count(x => x.Tick.IsChecked == true);
-            AskSummary.Text = $"{_kind} Tablets{(FullUses.IsChecked == true ? ", full uses" : "")}: {(n == 0 ? "any lines." : n == 1 ? "the ticked line." : $"all {n} ticked lines.")}";
+            AskSummary.Text = $"{_kind} Tablets{(FullUses.IsChecked == true ? ", full uses" : "")}, {SellersWords}: {(n == 0 ? "any lines." : n == 1 ? "the ticked line." : $"all {n} ticked lines.")}";
         }
+    }
+
+    static string Names(IEnumerable<int> pools)
+    {
+        var names = pools.Select(i => WaystonePools.All[i].Short).ToList();
+        return names.Count == 0 ? "no pool" : names.Count == 1 ? names[0] : string.Join(", ", names.Take(names.Count - 1)) + " and " + names[^1];
     }
 
     void What_Checked(object sender, RoutedEventArgs e)
@@ -229,6 +333,16 @@ public partial class BuyView : UserControl
         WaystonePanel.Visibility = Tablets ? Visibility.Collapsed : Visibility.Visible;
         TabletPanel.Visibility = Tablets ? Visibility.Visible : Visibility.Collapsed;
         AskScroll.ScrollToTop();
+        ShowSummary();
+    }
+
+    /// <summary>Room asks for a Waystone not corrupted (a corrupted one takes no new modifier): the Corrupted switch is set to it and held while room is on.</summary>
+    void Room_Changed(object sender, RoutedEventArgs e)
+    {
+        if (CorruptedPill is null) return;
+        if (Room && WayCorrupted.Children.OfType<RadioButton>().FirstOrDefault(r => (r.Tag as string) == "false") is { } not) not.IsChecked = true;
+        CorruptedPill.IsEnabled = !Room;
+        CorruptedPill.Opacity = Room ? 0.55 : 1;
         ShowSummary();
     }
 
@@ -250,17 +364,22 @@ public partial class BuyView : UserControl
         ResultNote.Text = "Searching the trade site ...";
         try
         {
+            var sellers = Picked(Sellers);
             if (Tablets)
             {
                 var ask = TabletAskNow();
                 _asked = AskedIds(ask);
-                _result = _host.Test ? CheckResult(_host.Buyer.TabletQuery(ask), l => !TabletStats.IsSpent(l.Item) && HasLines(l, ask)) : await _host.Buyer.TabletsAsync(ask, cts.Token);
+                _result = _host.Test ? CheckResult(_host.Buyer.TabletQuery(ask, sellers), l => !TabletStats.IsSpent(l.Item) && HasLines(l, ask), sellers, [], [])
+                    : await _host.Buyer.TabletsAsync(ask, sellers, cts.Token);
                 _resultIsTablets = true;
             }
             else
             {
                 var ask = WaystoneAsk();
-                _result = _host.Test ? CheckResult(_host.Buyer.WaystoneQuery(ask), l => MapBuyer.HasHits(l.Item, ask.Hits)) : await _host.Buyer.WaystonesAsync(ask, cts.Token);
+                var (site, here, _) = MapBuyer.SplitPools(ask);
+                // a check run's made-up listings stand for the site's answer: every asked hit is filtered here (room is the site's alone)
+                _result = _host.Test ? CheckResult(_host.Buyer.WaystoneQuery(ask), l => MapBuyer.HasHits(l.Item, ask.Hits, null, ask.TotalHits) && !(ask.Room && l.Item.Corrupted), sellers, site, here)
+                    : await _host.Buyer.WaystonesAsync(ask, cts.Token);
                 _resultIsTablets = false;
             }
             ShowResult();
@@ -283,6 +402,36 @@ public partial class BuyView : UserControl
     {
         if (_host is null || _result is null || _result.Search.Id.Length == 0) return;
         _host.OpenSearch(_result.League, _result.Search.Id);
+    }
+
+    /// <summary>
+    /// His press of a listing's Travel to hideout or Whisper (round 99): the button off while it goes, the line under it says what is happening and then what
+    /// happened, as on a price check listing (MainWindow.ListingAct); a whisper the site could not send is put on the clipboard.
+    /// </summary>
+    async void Act_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: BuyRow row } || _host?.Act is not { } act) return;
+        row.CanAct = false;
+        row.Show(row.Travel ? "sending Travel to Hideout ..." : "sending Direct Whisper ...", Brush("OnSurfaceMuted"));
+        string text;
+        try
+        {
+            var (said, copy) = await act(row.Listing, row.SearchId, row.Travel);
+            text = said;
+            if (copy is not null)
+            {
+                try { global::System.Windows.Clipboard.SetText(copy); }
+                catch (Exception ex) { text = $"whisper not copied: the clipboard was busy ({ex.Message.TrimEnd('.')}) - press Whisper again"; }
+            }
+        }
+        catch (Exception ex)
+        {
+            text = "not sent: " + ex.Message;
+            Log.Warn($"Buy page listing {row.Listing.Item.DisplayName}: {(row.Travel ? "Travel" : "Whisper")} failed - {ex.Message}");
+        }
+        finally { row.CanAct = true; }
+        row.Show($"{text} (your click, {DateTime.Now:HH:mm:ss})", Brush(text.StartsWith("travelling", StringComparison.Ordinal) || text.StartsWith("whispered", StringComparison.Ordinal)
+            || text.StartsWith("whisper copied", StringComparison.Ordinal) ? "VerdictBetter" : text.StartsWith("no ", StringComparison.Ordinal) ? "OnSurfaceMuted" : "VerdictWorse"));
     }
 
     /// <summary>Every trade id that counts as one of the asked lines (the site words some lines two ways: an Overseer tablet's additional Shrine ...).</summary>
@@ -310,13 +459,21 @@ public partial class BuyView : UserControl
         if (_result is not { } r || _host is null) return;
         WaystoneGrid.Visibility = _resultIsTablets ? Visibility.Collapsed : Visibility.Visible;
         TabletGrid.Visibility = _resultIsTablets ? Visibility.Visible : Visibility.Collapsed;
-        if (_resultIsTablets) TabletGrid.ItemsSource = r.Listings.Select(l => TabletRow.Of(l, _host.Buyer.Ex(l), _asked, this)).ToList();
-        else WaystoneGrid.ItemsSource = r.Listings.Select(l => WaystoneRow.Of(l, _host.Buyer.Ex(l), this)).ToList();
+        var canAct = !_host.Test && _host.Act is not null && r.Search.Id.Length > 0;
+        List<BuyRow> rows = _resultIsTablets
+            ? [.. r.Listings.Select(l => TabletRow.Of(l, _host.Buyer.Ex(l), _asked, this, r.Search.Id, r.Instant, canAct))]
+            : [.. r.Listings.Select(l => WaystoneRow.Of(l, _host.Buyer.Ex(l), this, r.Search.Id, r.Instant, canAct))];
+        foreach (var row in rows) _ = row.ArtAsync();
+        if (_resultIsTablets) TabletGrid.ItemsSource = rows;
+        else WaystoneGrid.ItemsSource = rows;
         ResultTitle.Text = _resultIsTablets ? "Tablets listed" : "Waystones listed";
         ResultCount.Text = $"{r.Search.Total:N0} listed - {r.Listings.Count} shown";
-        ResultNote.Text = (r.Dropped ? "The trade site found the pool counts too complex, so this search asked without them and the hits are counted here: fewer may show than are listed. " : "")
-                          + $"The {r.Fetched} cheapest fetched{(r.Listings.Count < r.Fetched ? $", {r.Fetched - r.Listings.Count} left out ({(_resultIsTablets ? "yours, or some uses spent" : "yours, or short of the hits")})" : "")}. "
-                          + "A column's header sorts by it; Open on Item search to buy.";
+        var counted = !_resultIsTablets && r.Dropped
+            ? $"The site counted {Names(r.SiteCounted)}{(r.Retried > 0 ? $" (it said too complex {r.Retried} time{(r.Retried == 1 ? "" : "s")}, so it was asked with less)" : "")}; {Names(r.HereCounted)} counted here, so fewer show than are listed. "
+            : "";
+        var leftOut = r.Listings.Count < r.Fetched ? $", {r.Fetched - r.Listings.Count} left out ({(_resultIsTablets ? "yours, or some uses spent" : "yours, or short of the hits")})" : "";
+        ResultNote.Text = counted + $"The {r.Fetched} cheapest fetched{leftOut}. "
+                          + (r.Instant ? "Instant buyout sellers: Travel to hideout takes you to the seller's hideout to buy." : "In person sellers: Whisper sends the trade site's whisper (copied for you when it cannot be sent).");
         MoreButton.IsEnabled = !_host.Test && r.Fetched < r.Search.Ids.Count;
         OpenButton.IsEnabled = r.Search.Id.Length > 0 && !_host.Test;
     }
@@ -329,14 +486,57 @@ public partial class BuyView : UserControl
     internal Brush RarityBrush(string rarity) => Brush(rarity switch { "Magic" => "RarityMagic", "Rare" => "RarityRare", "Unique" => "RarityUnique", _ => "RarityNormal" });
 }
 
-/// <summary>One Waystone listing as the page shows it.</summary>
-public sealed class WaystoneRow
+/// <summary>A listing as the page shows it: its price, its picture and name, and its buy button with the line under it (round 99).</summary>
+public abstract class BuyRow : INotifyPropertyChanged
 {
+    public required Listing Listing { get; init; }
+    public required string SearchId { get; init; }
+    /// <summary>An instant buyout listing: Travel to hideout; else Whisper.</summary>
+    public bool Travel { get; init; }
     public required string Asked { get; init; }
     public double SortEx { get; init; }
     public required string Name { get; init; }
     public required Brush NameBrush { get; init; }
     public required string Sub { get; init; }
+    public string ActGlyph => Travel ? "\uE80F" : "\uE8BD"; // Home, Message (Segoe Fluent Icons)
+    public string ActWords => Travel ? "Travel to hideout" : "Whisper";
+    public string ActTip => !CanAct && Said.Length == 0 ? "Only in the app, after a search" : Travel ? "The trade site's Travel to Hideout: the game takes you to the seller's hideout to buy it"
+        : "The trade site's Direct Whisper to the seller (copied for you when the seller cannot be whispered)";
+
+    bool _canAct;
+    public bool CanAct { get => _canAct; set { _canAct = value; Changed(); } }
+    string _said = "";
+    public string Said => _said;
+    Brush? _saidBrush;
+    public Brush? SaidBrush => _saidBrush;
+    public Visibility SaidShown => _said.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    ImageSource? _art;
+    public ImageSource? Art => _art;
+
+    public void Show(string said, Brush brush)
+    {
+        _said = said;
+        _saidBrush = brush;
+        Changed(nameof(Said));
+        Changed(nameof(SaidBrush));
+        Changed(nameof(SaidShown));
+    }
+
+    /// <summary>The listing's picture: its own trade icon's art (nothing fetched), else its base's.</summary>
+    public async Task ArtAsync()
+    {
+        try { _art = await GameArtImages.ForIconAsync(Listing.Item.Icon) ?? await GameArtImages.ForNameAsync(Listing.Item.BaseType); }
+        catch (Exception) { _art = null; }
+        if (_art is not null) Changed(nameof(Art));
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+    void Changed([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+}
+
+/// <summary>One Waystone listing as the page shows it.</summary>
+public sealed class WaystoneRow : BuyRow
+{
     public int Tier { get; init; }
     public required PoolCellView Pool0 { get; init; }
     public required PoolCellView Pool1 { get; init; }
@@ -349,7 +549,7 @@ public sealed class WaystoneRow
     public int AllHits { get; init; }
     public required string Lines { get; init; }
 
-    internal static WaystoneRow Of(Listing l, double? ex, BuyView v)
+    internal static WaystoneRow Of(Listing l, double? ex, BuyView v, string searchId, bool travel, bool canAct)
     {
         var item = l.Item;
         var stats = WaystoneStats.Of(item);
@@ -361,6 +561,7 @@ public sealed class WaystoneRow
             v.Brush(totals[i] > 0 ? "OnSurface" : "OnSurfaceFaint"));
         return new WaystoneRow
         {
+            Listing = l, SearchId = searchId, Travel = travel, CanAct = canAct,
             Asked = v.Asked(l, ex), SortEx = ex ?? double.MaxValue,
             Name = item.Name.Length > 0 ? item.Name : item.TypeLine, NameBrush = v.RarityBrush(item.Rarity),
             Sub = $"Tier {stats?.Tier ?? WaystoneStats.TierOf(item) ?? 0}{(item.Corrupted ? " - corrupted" : "")}",
@@ -384,17 +585,12 @@ public sealed record PoolCellView(int Hits, int TotalNumber, string Tip, Brush T
 public sealed record TabletLineView(string Text, Brush Brush, FontWeight Weight);
 
 /// <summary>One tablet listing as the page shows it.</summary>
-public sealed class TabletRow
+public sealed class TabletRow : BuyRow
 {
-    public required string Asked { get; init; }
-    public double SortEx { get; init; }
-    public required string Name { get; init; }
-    public required Brush NameBrush { get; init; }
-    public required string Sub { get; init; }
     public required IReadOnlyList<TabletLineView> Lines { get; init; }
     public int LitCount { get; init; }
 
-    internal static TabletRow Of(Listing l, double? ex, HashSet<string> asked, BuyView v)
+    internal static TabletRow Of(Listing l, double? ex, HashSet<string> asked, BuyView v, string searchId, bool travel, bool canAct)
     {
         var item = l.Item;
         var own = item.Mods.Where(m => m.Kind is not ("implicit" or "pseudo") && TabletStats.UsesIn(m.Text) is null).ToList();
@@ -403,6 +599,7 @@ public sealed class TabletRow
         var uses = TabletStats.UsesOf(item);
         return new TabletRow
         {
+            Listing = l, SearchId = searchId, Travel = travel, CanAct = canAct,
             Asked = v.Asked(l, ex), SortEx = ex ?? double.MaxValue,
             Name = item.Name.Length > 0 ? item.Name : item.TypeLine, NameBrush = v.RarityBrush(item.Rarity),
             Sub = $"{item.Rarity}{(uses is { } u ? $" - {u}/{TabletStats.FullUses(item)} uses" : "")}",

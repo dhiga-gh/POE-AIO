@@ -22,14 +22,14 @@ public partial class BuyView
 {
     List<Listing>? _fixture;
 
-    BuyResult CheckResult(JsonObject query, Func<Listing, bool> keep)
+    BuyResult CheckResult(JsonObject query, Func<Listing, bool> keep, string sellers, IReadOnlyList<int> site, IReadOnlyList<int> here)
     {
         var json = query.ToJsonString();
         Log.Info("BUY PAGE QUERY: " + json);
         if (Environment.GetEnvironmentVariable("POE2PT_BUY_QUERY_OUT") is { Length: > 0 } outFile) File.WriteAllText(outFile, json);
         _fixture ??= LoadFixture();
         var shown = _fixture.Where(keep).ToList();
-        return new BuyResult("Standard", new SearchResult("", _fixture.Count, [.. _fixture.Select(l => l.Id)]), shown) { Fetched = _fixture.Count };
+        return new BuyResult("Standard", new SearchResult("", _fixture.Count, [.. _fixture.Select(l => l.Id)]), shown, sellers) { Fetched = _fixture.Count, SiteCounted = site, HereCounted = here };
     }
 
     static List<Listing> LoadFixture()
@@ -48,6 +48,8 @@ public partial class BuyView
             .ToDictionary(p => p[0].Trim(), p => p[1].Trim(), StringComparer.OrdinalIgnoreCase);
         string Get(string k) => set.GetValueOrDefault(k, "");
         void Pick(Panel pills, string tag) { if (pills.Children.OfType<RadioButton>().FirstOrDefault(r => (r.Tag as string ?? "") == tag) is { } r) r.IsChecked = true; }
+        // round 99: "sellers=onlineleague" (in person), "total=5" (all pools' hits), "room=1" (room for another modifier)
+        if (set.ContainsKey("sellers")) Pick(Sellers, Get("sellers"));
         if (Get("view") == "tablets")
         {
             PickTablets.IsChecked = true;
@@ -65,6 +67,12 @@ public partial class BuyView
                 shown = line.Tick;
             }
             if (shown is not null) { await Dispatcher.Yield(DispatcherPriority.ApplicationIdle); shown.BringIntoView(); } // the picture shows the ticked line
+            // round 99: "scroll=uncommon" - the picture shows the uncommon lines' heading (his "white on white" picture was of it)
+            if (Get("scroll") == "uncommon" && LinesPanel.Children.OfType<ToggleButton>().FirstOrDefault() is { } head)
+            {
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                head.BringIntoView(new Rect(0, 0, head.ActualWidth, head.ActualHeight + 260));
+            }
         }
         else
         {
@@ -76,7 +84,10 @@ public partial class BuyView
             for (var i = 0; i < totals.Length && i < _totals.Length; i++) _totals[i].Text = totals[i] == "0" ? "" : totals[i];
             if (set.ContainsKey("rarity")) Pick(WayRarity, Get("rarity"));
             if (set.ContainsKey("corrupted")) Pick(WayCorrupted, Get("corrupted"));
-            ShowHits();
+            if (int.TryParse(Get("total"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var total)) _totalHits = total;
+            if (Get("room") == "1") RoomBox.IsChecked = true;
+            ShowPips();
+            ShowSummary();
         }
         await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
         Search_Click(this, new RoutedEventArgs());
@@ -88,13 +99,18 @@ public partial class BuyView
             grid.Items.SortDescriptions.Add(new SortDescription(column.SortMemberPath, ListSortDirection.Descending));
             column.SortDirection = ListSortDirection.Descending;
         }
+        await Task.Delay(1500); // the listings' pictures come in as they are made
         await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        var pictures = grid.Items.OfType<BuyRow>().Count(r => r.Art is not null);
         var rows = grid.Items.Cast<object>().Take(12).Select(r => r switch
         {
             WaystoneRow w => $"{w.Asked} [{w.Pool0.Hits},{w.Pool1.Hits},{w.Pool2.Hits},{w.Pool3.Hits}] {w.Pool0.Total}/{w.Pool1.Total}/{w.Pool2.Total}/{w.Pool3.Total}",
             TabletRow t => $"{t.Asked} {t.Sub} lit {t.LitCount}/{t.Lines.Count}",
             _ => "?",
         });
-        Log.Info($"BUY PAGE CHECK: {(Tablets ? $"{_kind} tablets" : "Waystones")}, asked: {AskSummary.Text} {ResultCount.Text}. Rows: {string.Join(" | ", rows)}");
+        var split = _result is { } res && !Tablets ? $" Site counted: {Names(res.SiteCounted)}; here: {Names(res.HereCounted)}." : "";
+        var first = grid.Items.OfType<BuyRow>().FirstOrDefault();
+        Log.Info($"BUY PAGE CHECK: {(Tablets ? $"{_kind} tablets" : "Waystones")}, asked: {AskSummary.Text} {ResultCount.Text}.{split} Pictures: page {_artFound} of {_artAsked}, "
+                 + $"listings {pictures} of {grid.Items.Count}; buy button {(first is null ? "none" : $"'{first.ActWords}', on {first.CanAct}")}. Note: {ResultNote.Text} Rows: {string.Join(" | ", rows)}");
     }
 }

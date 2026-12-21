@@ -198,6 +198,34 @@
                         </Setter.Value>
                     </Setter>
                 </Style>
+                <!-- round 99: the fold and unfold buttons of the price tiles (MainWindow.HeaderFold.cs) - quiet as the tiles' history button: no fill until
+                     the pointer is on them, then a faint one with the outline, the words indigo -->
+                <Style x:Key="HeaderFoldButton" TargetType="Button">
+                    <Setter Property="Foreground" Value="{StaticResource OnSurfaceFaint}"/>
+                    <Setter Property="FontSize" Value="{StaticResource LabelSm}"/>
+                    <Setter Property="FontWeight" Value="Medium"/>
+                    <Setter Property="Cursor" Value="Hand"/>
+                    <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="Bd" CornerRadius="8" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" Padding="6,0"
+                                        theme:Motion.Ease="Hover" theme:Motion.Press="True">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <ContentPresenter.Resources><Style TargetType="TextBlock"/></ContentPresenter.Resources>
+                                    </ContentPresenter>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Bd" Property="Background" Value="#14FFFFFF"/>
+                                        <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource OutlineStrong}"/>
+                                        <Setter Property="Foreground" Value="{StaticResource AccentIndigo}"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
             </StackPanel.Resources>
 
             <!-- Row 1, the title bar. CLAUDE-CHOICE(title-bar-wraps): when the window is too narrow for both halves on one line, the right half (Judge by,
@@ -319,8 +347,8 @@
             </app:HeaderSplitRow>
             </DockPanel>
 
-            <!-- Row 2: "PRICES IN" and the price tiles. -->
-            <DockPanel Margin="0,12,0,0">
+            <!-- Row 2: "PRICES IN" and the price tiles; round 99: folded into HeaderSlim below by the button under Edit prices (MainWindow.HeaderFold.cs). -->
+            <DockPanel x:Name="HeaderTilesRow" Margin="0,12,0,0">
                 <!-- Dillon 12-06 07:21: "It'd be great if there was like buttons maybe in the top left here, like where the little cube is, to cycle between
                      like the divine prices, the chaos prices, and the exalted prices. If you want to like click those to sort of shuffle, it would shuffle it
                      for like the whole tool, not just for like the top bar, but that would be the idea." 01b: "PRICES IN" over three round orb buttons,
@@ -384,7 +412,17 @@
                 <!-- Dillon 12-06 07:19: "I'd love to like make this top bar configurable for the different currencies, and you can select them from a list."
                      01b's last tile: a faint dashed tile, a pencil over "Edit prices", 72 px wide (MainWindow.Header.cs, EditPrices_Click). It sits at the
                      tiles' right, as high as their row. -->
-                <Button x:Name="EditPricesButton" DockPanel.Dock="Right" Style="{StaticResource DashedButton}" Width="72" Margin="8,0,0,0" Padding="4,8"
+                <!-- Round 99, Dillon 12-21 18:54 UTC: "Something else I'd love to put in this top section actually too is like a minimize button for the trades
+                     here and the prices if you want to just, if like we can collapse it into like a really skinny line. Might be a bit easier."
+                     CLAUDE-CHOICE(header-fold-place): the fold button sits under Edit prices, in its column (Edit prices a little shorter), and the thin line's
+                     unfold button at that line's right end, where Edit prices was | IMPLIES: both buttons are in the same corner of the header; folded, the
+                     switch, Prices in and Edit prices are hidden with the tiles until it is unfolded. -->
+                <Grid DockPanel.Dock="Right" Width="72" Margin="8,0,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                <Button x:Name="EditPricesButton" Style="{StaticResource DashedButton}" Padding="4,8"
                         Click="EditPrices_Click" ToolTip="Choose the sets of prices across the top: each set's name, its prices and their order (saved in header.json)">
                     <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
                         <!-- CLAUDE-CHOICE(edit-glyph): 01b's "✎" drawn with Windows' own Edit icon (Segoe Fluent Icons E70F) | IMPLIES: the same pencil in every
@@ -394,6 +432,11 @@
                         <TextBlock Text="prices" FontSize="{StaticResource LabelSm}" HorizontalAlignment="Center"/>
                     </StackPanel>
                 </Button>
+                    <Button x:Name="HeaderFoldButton" Grid.Row="1" Style="{StaticResource HeaderFoldButton}" Height="24" Margin="0,6,0,0" Click="HeaderFold_Click"
+                            ToolTip="Fold the price tiles into one thin line (the button at its right end brings them back)">
+                        <TextBlock><Run Text="&#xE70E;" FontFamily="{StaticResource IconFont}" FontSize="10"/><Run Text="  Fold"/></TextBlock>
+                    </Button>
+                </Grid>
                 <!-- The price tiles, UPT4 (design/mockups/16c_header_tiles_upt4.png; Dillon 12-06: "I think UPT4 is the best one in terms of laying out the
                      different ratios"): the item's picture, the big figure in the way the switch picked with the currency's picture, the name; then the three
                      markets as lined-up rows - the market currency's picture, its ratio, the amount traded, one's price in the big figure's currency - the
@@ -522,6 +565,37 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
             </DockPanel>
+            <!-- Round 99: the price tiles folded (Settings.HeaderFolded, MainWindow.HeaderFold.cs) - one thin glass line of the same tiles, each its item's
+                 picture, its big figure with the currency's picture and the change since the last pull; the tile's tooltip as before. A line too long for the
+                 window is cut at its right end. -->
+            <Border x:Name="HeaderSlim" Margin="0,10,0,0" Height="34" Visibility="Collapsed" CornerRadius="{StaticResource RadiusLg}" Background="{StaticResource GlassFill}"
+                    BorderBrush="{StaticResource GlassRim}" BorderThickness="1" Padding="12,0,4,0" SnapsToDevicePixels="True">
+                <DockPanel ClipToBounds="True">
+                    <Button x:Name="HeaderUnfoldButton" DockPanel.Dock="Right" Style="{StaticResource HeaderFoldButton}" Height="26" Margin="8,0,0,0" Click="HeaderFold_Click"
+                            ToolTip="Show the price tiles again">
+                        <TextBlock><Run Text="&#xE70D;" FontFamily="{StaticResource IconFont}" FontSize="10"/><Run Text="  Show tiles"/></TextBlock>
+                    </Button>
+                    <ItemsControl x:Name="HeaderSlimItems" ItemsSource="{Binding ItemsSource, ElementName=HeaderItems}" VerticalAlignment="Center" Focusable="False">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,20,0" VerticalAlignment="Center" Background="Transparent" ToolTip="{Binding Tip}"
+                                            Typography.NumeralAlignment="Tabular">
+                                    <Image Width="20" Height="20" Margin="0,0,7,0" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality" Loaded="HeaderTileArt_Loaded"/>
+                                    <Image Tag="{Binding LeadArt}" Width="14" Height="14" Margin="0,0,3,0" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"
+                                           Loaded="HeaderNamedArt_Loaded"/>
+                                    <TextBlock Text="{Binding Shown}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource OnSurface}" VerticalAlignment="Center"/>
+                                    <Image Tag="{Binding TrailArt}" Width="14" Height="14" Margin="3,0,0,0" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"
+                                           Loaded="HeaderNamedArt_Loaded"/>
+                                    <TextBlock Text="{Binding Change}" FontSize="11" FontWeight="SemiBold" Foreground="{Binding ChangeColour}" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </DockPanel>
+            </Border>
         </StackPanel>
 
         <!-- THE STATUS LINE (01l's bottom line; 01b's footer: 28 px, label-sm, muted, no panel): the log's last line on the left, and on the right the
@@ -3047,6 +3121,30 @@
                                             <StackPanel>
                                                 <TextBlock Text="Stay active when not clicked" FontSize="{StaticResource LabelMd}" FontWeight="Medium"/>
                                                 <TextBlock Text="full speed while the game is the active window; off: Windows may slow the app and the background holds still until you click it" FontSize="{StaticResource LabelSm}" FontWeight="Medium"
+                                                           Foreground="{StaticResource OnSurfaceMuted}" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                        </CheckBox>
+                                        <!-- Round 99, Dillon 12-21 18:54 UTC: "can we add in the settings like a place to toggle the auto tablet, like table build and the
+                                             waystone table build?" Settings.WaystoneTableInBackground and TabletTableInBackground (settings.json waystoneTableInBackground,
+                                             tabletTableInBackground; on to start, as they ran before); Save stops or starts them at once (MainWindow.WaystonePage.cs,
+                                             ApplyBackgroundTables).
+                                             CLAUDE-CHOICE(table-switches-in-speed): the two switches are the last rows of "Loading and speed" (they are what the app
+                                             does in the background) | IMPLIES: no new list; the Files card is two rows taller. -->
+                                        <Rectangle Height="1" Fill="{StaticResource Outline}"/>
+                                        <CheckBox x:Name="WaystoneTableBox" Style="{StaticResource SetToggleRow}"
+                                                  ToolTip="On: while the app is open, the Waystone price table is searched in the background, a cell at a time, at a pace that leaves most of the trade site's limit for your own searches. Off: the table is only searched when you price Waystones.">
+                                            <StackPanel>
+                                                <TextBlock Text="Build the Waystone table in the background" FontSize="{StaticResource LabelMd}" FontWeight="Medium"/>
+                                                <TextBlock Text="Waystone prices kept fresh while the app is open; off: searched only when you price Waystones" FontSize="{StaticResource LabelSm}" FontWeight="Medium"
+                                                           Foreground="{StaticResource OnSurfaceMuted}" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                        </CheckBox>
+                                        <Rectangle Height="1" Fill="{StaticResource Outline}"/>
+                                        <CheckBox x:Name="TabletTableBox" Style="{StaticResource SetToggleRow}"
+                                                  ToolTip="On: the tablet prices your tabs use are searched again in the background over 12 hours. Off: tablets are only searched when you price them.">
+                                            <StackPanel>
+                                                <TextBlock Text="Build the tablet table in the background" FontSize="{StaticResource LabelMd}" FontWeight="Medium"/>
+                                                <TextBlock Text="the tablet prices your tabs use kept fresh; off: searched only when you price tablets" FontSize="{StaticResource LabelSm}" FontWeight="Medium"
                                                            Foreground="{StaticResource OnSurfaceMuted}" TextWrapping="Wrap"/>
                                             </StackPanel>
                                         </CheckBox>

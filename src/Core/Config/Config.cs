@@ -121,6 +121,23 @@ public sealed class Settings
     /// </summary>
     public bool AlchemyInOffers { get; set; } = true;
 
+    /// <summary>
+    /// Round 99: the Waystone table's background build (WaystonePricer.RunBackgroundAsync, round 76) and the tablet table's (TabletPricer.RunBackgroundAsync,
+    /// round 80) each run only while its switch is on. Dillon 12-21 18:54 UTC: "can we add in the settings like a place to toggle the auto tablet, like table
+    /// build and the waystone table build?" On by default, as they ran before (a settings.json without them reads on); a switch turned off stops its build
+    /// at once and on starts it again (a minute after), with Save.
+    /// </summary>
+    public bool WaystoneTableInBackground { get; set; } = true;
+    /// <summary>The tablet table's background build: see WaystoneTableInBackground.</summary>
+    public bool TabletTableInBackground { get; set; } = true;
+
+    /// <summary>
+    /// Round 99: the header's price tiles folded into one thin line. Dillon 12-21 18:54 UTC: "Something else I'd love to put in this top section actually too
+    /// is like a minimize button for the trades here and the prices if you want to just, if like we can collapse it into like a really skinny line. Might be
+    /// a bit easier." Off by default; saved as soon as the fold button is pressed, so the app opens as he left it.
+    /// </summary>
+    public bool HeaderFolded { get; set; }
+
     public PricingSettings Pricing { get; set; } = new();
 
     /// <summary>The agent: its hot mic key, mic, Whisper model and the claude command (AgentSettings.cs).</summary>

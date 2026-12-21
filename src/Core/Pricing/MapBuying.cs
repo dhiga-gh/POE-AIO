@@ -84,8 +84,11 @@ public static class WaystonePools
 }
 
 /// <summary>A Waystone buy search: its tier and up, its rarity ("" any, "magic", "rare"), corrupted ("" either, "true", "false"), and for each pool (All's
-/// order) the least hits and the least total ("Item Rarity: +30%"); 0 asks for none.</summary>
-public sealed record WaystoneBuyAsk(int Tier, string Rarity, string Corrupted, IReadOnlyList<int> Hits, IReadOnlyList<int> Totals);
+/// order) the least hits and the least total ("Item Rarity: +30%"); 0 asks for none. Round 99: TotalHits, the least hits of all four pools together;
+/// Room, a Waystone that can still take another modifier (not corrupted, a modifier slot empty); Sellers, the site's status ("securable" instant
+/// buyout, "onlineleague" in person; "" the settings' own).</summary>
+public sealed record WaystoneBuyAsk(int Tier, string Rarity, string Corrupted, IReadOnlyList<int> Hits, IReadOnlyList<int> Totals, int TotalHits = 0, bool Room = false,
+    string Sellers = "");
 
 /// <summary>A line a tablet of a kind can roll (round 98): its trade stat, prefix or suffix, its rolls from the worst to the best (none when the site's line has
 /// no number; a "reduced" line is the site's negative number, so its best is the lowest), how the game writes it, its kind ("" any tablet). Hypothesis: the
@@ -221,13 +224,22 @@ public static class TabletPool
 }
 
 /// <summary>A buy search's answer: its league, the site's search, how many it lists, and the listings fetched so far (the cheapest first, his own left out).
-/// Dropped: the site refused the pool counts as too complex, so they were searched without them and the listings filtered here.</summary>
-public sealed record BuyResult(string League, SearchResult Search, List<Listing> Listings, bool Dropped = false)
+/// Round 99: Sellers, the status it asked ("securable" instant buyout: its listings take Travel to hideout; else Whisper); SiteCounted and HereCounted, the
+/// pools (WaystonePools.All's order) whose hits the site counted and those counted here on the fetched listings (the site refuses a search past its
+/// complexity, MapBuyer.MostComplexity); Retried, how many times the site said "too complex" before it answered.</summary>
+public sealed record BuyResult(string League, SearchResult Search, List<Listing> Listings, string Sellers = "")
 {
     /// <summary>How many of the search's ids are fetched so far.</summary>
     public int Fetched { get; set; }
     /// <summary>Which fetched listings are shown (none: every one).</summary>
     public Func<Listing, bool>? Keep { get; init; }
+    public IReadOnlyList<int> SiteCounted { get; init; } = [];
+    public IReadOnlyList<int> HereCounted { get; init; } = [];
+    public int Retried { get; init; }
+    /// <summary>Some asked hits are counted here, on the fetched listings: fewer may show than are listed.</summary>
+    public bool Dropped => HereCounted.Count > 0;
+    /// <summary>Instant buyout listings (Travel to hideout); else in person (Whisper).</summary>
+    public bool Instant => Sellers == "securable";
 }
 
 /// <summary>
@@ -235,18 +247,70 @@ public sealed record BuyResult(string League, SearchResult Search, List<Listing>
 /// goes through the trade site's pacing as every other search (RequestGuard).
 /// CLAUDE-CHOICE(buy-fetch-40): a search fetches its 40 cheapest (one search and four fetches), Show more 40 more | IMPLIES: sorting by hits sorts those
 /// fetched, not every listing the site has.
+/// Round 99, Dillon 12-21 18:54 UTC: "Immediately got an error, nothing is showing up on the waystone one." VERIFIED 12-21 (real searches, the log's
+/// "trade search complexity" lines): the site gives an answered search a complexity of 10, plus 10 and one for each line of each count group (one group of
+/// 6 lines: 26, of 11: 31, two of 5 and 6: 41); 52 (one group of all 32 Waystone lines) and 62 (his search: groups of 5, 6 and 11) were refused as "too
+/// complex"; an "and" group of the two modifier counts below: 16. So a search's pools are split (SplitPools): the most telling ones the site counts while
+/// the search stays at 41 or under, the rest are counted here on the fetched listings, which are then fetched until 20 show (ShowAtLeast).
 /// </summary>
 public sealed class MapBuyer(Engine e)
 {
     public const int FetchEach = 40;
 
-    string Sellers => e.Settings.Pricing.SellersForChecks;
+    /// <summary>
+    /// CLAUDE-CHOICE(buy-fetch-until-20): when some of the asked hits are counted here, the page fetches 40 at a time until 20 listings show or 120 are
+    /// fetched (at most 12 fetches; the request guard paces them as every fetch) | IMPLIES: a search whose pools the site could not all count still
+    /// shows a page of Waystones, at the price of up to two more rounds of fetches; a rarer ask may show fewer than 20.
+    /// </summary>
+    public const int ShowAtLeast = 20, FetchAtMost = 120;
 
-    /// <summary>The Waystone search: its tier and up, its rarity and corruption, at least the totals asked, and a count of each pool's modifiers - at least the
-    /// hits asked (the site's "count" group) - the cheapest first, one listing a seller. counts false: no count groups (the fallback when the site refuses).</summary>
-    public JsonObject WaystoneQuery(WaystoneBuyAsk a, bool counts = true)
+    /// <summary>
+    /// CLAUDE-CHOICE(buy-complexity-41): a search is kept at the highest complexity seen answered (41) | IMPLIES: a search that would be 42 to 51 - where
+    /// the site's limit lies, not known closer - counts one pool fewer on the site than it might; a refusal is still tried again with one group fewer
+    /// (at most twice), so a limit lower than 41 when signed in or on another day costs a search, not the page.
+    /// </summary>
+    public const int MostComplexity = 41;
+    const int SearchCost = 10, GroupCost = 10;
+
+    /// <summary>An "and" group of n lines: 6 for the two modifier counts (VERIFIED, 16 in all); HYPOTHESIS 4 and one a line (5 for one line).</summary>
+    static int AndCost(int n) => 4 + n;
+
+    string SellersOr(string asked) => asked.Length > 0 ? asked : e.Settings.Pricing.SellersForChecks;
+
+    /// <summary>The least modifiers a Waystone asked for has: the total hits asked, or the pools' hits together when more (each modifier adds to one pool).</summary>
+    public static int LeastModifiers(WaystoneBuyAsk a) => Math.Max(a.TotalHits, a.Hits.Sum());
+
+    /// <summary>
+    /// Which asked pools the site counts and which are counted here: the pools in the order that tells the most (hits asked over the pool's lines: 2 of
+    /// Monster Rarity's 5 before 1 of Item Rarity's 11), each counted on the site while the search stays at MostComplexity or under. The modifier counts
+    /// (# Modifiers, # Empty Modifiers) go first when he asked for total hits or room, else after the pools when there is room for them.
+    /// </summary>
+    public static (List<int> Site, List<int> Here, bool Counts) SplitPools(WaystoneBuyAsk a)
+    {
+        var asked = Enumerable.Range(0, Math.Min(a.Hits.Count, WaystonePools.All.Count)).Where(i => a.Hits[i] > 0)
+            .OrderByDescending(i => (double)a.Hits[i] / WaystonePools.All[i].Keys.Count).ThenBy(i => WaystonePools.All[i].Keys.Count).ToList();
+        var countLines = (LeastModifiers(a) > 0 ? 1 : 0) + (a.Room ? 1 : 0);
+        var used = SearchCost;
+        var counts = false;
+        if (countLines > 0 && (a.Room || a.TotalHits > a.Hits.Sum())) { used += AndCost(countLines); counts = true; }
+        List<int> site = [], here = [];
+        foreach (var i in asked)
+        {
+            var cost = GroupCost + WaystonePools.All[i].Keys.Count;
+            if (used + cost <= MostComplexity) { site.Add(i); used += cost; } else here.Add(i);
+        }
+        if (!counts && countLines > 0 && used + AndCost(countLines) <= MostComplexity) counts = true;
+        return (site, here, counts);
+    }
+
+    /// <summary>The Waystone search: its tier and up, its rarity and corruption, at least the totals asked, a count group for each pool the site counts (at
+    /// least the hits asked), and the modifier counts (at least LeastModifiers; one empty for Room) - the cheapest first, one listing a seller.</summary>
+    public JsonObject WaystoneQuery(WaystoneBuyAsk a, IReadOnlyCollection<int>? sitePools = null, bool? modifierCounts = null)
     {
         static JsonObject Min(int v) => new() { ["min"] = v };
+        var split = SplitPools(a);
+        var pools = sitePools ?? split.Site;
+        var counts = modifierCounts ?? split.Counts;
         var map = new JsonObject { ["map_tier"] = Min(Math.Max(1, a.Tier)) };
         string[] totals = ["map_rare_monsters", "map_magic_monsters", "map_iir", "map_packsize"];
         for (var i = 0; i < totals.Length && i < a.Totals.Count; i++)
@@ -259,67 +323,103 @@ public sealed class MapBuyer(Engine e)
             ["map_filters"] = new JsonObject { ["filters"] = map },
             ["trade_filters"] = new JsonObject { ["filters"] = new JsonObject { ["collapse"] = new JsonObject { ["option"] = "true" } } },
         };
-        if (a.Corrupted.Length > 0) filters["misc_filters"] = new JsonObject { ["filters"] = new JsonObject { ["corrupted"] = new JsonObject { ["option"] = a.Corrupted } } };
-        var q = new JsonObject { ["status"] = new JsonObject { ["option"] = Sellers }, ["filters"] = filters };
+        // Room: a corrupted Waystone takes no new modifier, so room asks for one not corrupted.
+        var corrupted = a.Room ? "false" : a.Corrupted;
+        if (corrupted.Length > 0) filters["misc_filters"] = new JsonObject { ["filters"] = new JsonObject { ["corrupted"] = new JsonObject { ["option"] = corrupted } } };
+        var q = new JsonObject { ["status"] = new JsonObject { ["option"] = SellersOr(a.Sellers) }, ["filters"] = filters };
+        var stats = new JsonArray();
+        foreach (var i in pools.Where(i => i < a.Hits.Count && a.Hits[i] > 0))
+            stats.Add(new JsonObject
+            {
+                ["type"] = "count", ["value"] = Min(a.Hits[i]),
+                ["filters"] = new JsonArray(WaystonePools.All[i].Keys.Select(k => (JsonNode)new JsonObject { ["id"] = "explicit." + k }).ToArray()),
+            });
         if (counts)
         {
-            var stats = new JsonArray();
-            for (var i = 0; i < WaystonePools.All.Count && i < a.Hits.Count; i++)
-                if (a.Hits[i] > 0)
-                    stats.Add(new JsonObject
-                    {
-                        ["type"] = "count", ["value"] = Min(a.Hits[i]),
-                        ["filters"] = new JsonArray(WaystonePools.All[i].Keys.Select(k => (JsonNode)new JsonObject { ["id"] = "explicit." + k }).ToArray()),
-                    });
-            if (stats.Count > 0) q["stats"] = stats;
+            // VERIFIED 12-21 (a real search: tier 15 and up, rare, not corrupted, at least 5 modifiers and at least 1 empty - Waystones listed): the site
+            // counts both on Waystones (data/cache/trade-stats.json: "# Modifiers", "# Empty Modifiers").
+            var every = new JsonArray();
+            if (LeastModifiers(a) is var least and > 0) every.Add(new JsonObject { ["id"] = "pseudo.pseudo_number_of_affix_mods", ["value"] = Min(least) });
+            if (a.Room) every.Add(new JsonObject { ["id"] = "pseudo.pseudo_number_of_empty_affix_mods", ["value"] = Min(1) });
+            if (every.Count > 0) stats.Add(new JsonObject { ["type"] = "and", ["filters"] = every });
         }
+        if (stats.Count > 0) q["stats"] = stats;
         return new JsonObject { ["query"] = q, ["sort"] = new JsonObject { ["price"] = "asc" } };
     }
 
-    /// <summary>Whether a listing has the hits asked (the fallback's own filter).</summary>
-    public static bool HasHits(TradeItem item, IReadOnlyList<int> hits)
+    /// <summary>Whether a listing has the hits asked of these pools (those counted here) and the total hits asked.</summary>
+    public static bool HasHits(TradeItem item, IReadOnlyList<int> hits, IEnumerable<int>? pools = null, int totalHits = 0)
     {
         var h = WaystonePools.HitsOf(item);
-        return hits.Select((n, i) => i >= h.Length || h[i] >= n).All(x => x);
+        var those = pools?.ToHashSet() ?? [.. Enumerable.Range(0, hits.Count)];
+        return h.Sum() >= totalHits && hits.Select((n, i) => !those.Contains(i) || i >= h.Length || h[i] >= n).All(x => x);
     }
 
     /// <summary>The tablet search: full ones of its kind and rarity ("nonunique": magic or rare) with every line asked, as the tablet pricer asks
-    /// (TabletPricer.QueryFor: a line at a number asks that or more, a "reduced" one that much reduced or more).</summary>
-    public JsonObject TabletQuery(TabletAsk a) => e.Tablets.QueryFor(a);
+    /// (TabletPricer.QueryFor: a line at a number asks that or more, a "reduced" one that much reduced or more); round 99: of the sellers asked.</summary>
+    public JsonObject TabletQuery(TabletAsk a, string sellers = "")
+    {
+        var j = e.Tablets.QueryFor(a);
+        if (j["query"] is JsonObject q) q["status"] = new JsonObject { ["option"] = SellersOr(sellers) };
+        return j;
+    }
 
-    /// <summary>The Waystone search made now; when the site says it is too complex, made again without the pool counts and filtered here.</summary>
+    /// <summary>The Waystone search made now, its pools split to the site's complexity (SplitPools); when the site still says it is too complex, made again
+    /// with one site group fewer (counted here instead), at most twice, then with no group at all.</summary>
     public async Task<BuyResult> WaystonesAsync(WaystoneBuyAsk a, CancellationToken ct)
     {
-        try { return await SearchAsync(WaystoneQuery(a), null, ct); }
-        catch (TradeException ex) when (ex.Message.Contains("complex", StringComparison.OrdinalIgnoreCase) && a.Hits.Any(n => n > 0))
+        var (site, here, counts) = SplitPools(a);
+        for (var retried = 0; ; retried++)
         {
-            Log.Info("Buy page: the Waystone search with its pool counts was too complex for the site; searched without them, the hits counted here.");
-            return await SearchAsync(WaystoneQuery(a, counts: false), l => HasHits(l.Item, a.Hits), ct, dropped: true);
+            var sitePools = site.ToList();
+            var herePools = here.ToList();
+            // Room: a corrupted Waystone is never shown, whatever came back (the site's own filter asks it already; this holds it on the page as well)
+            bool Keep(Listing l) => HasHits(l.Item, a.Hits, herePools, counts ? 0 : a.TotalHits) && !(a.Room && l.Item.Corrupted);
+            try
+            {
+                return await SearchAsync(WaystoneQuery(a, sitePools, counts), herePools.Count > 0 || (!counts && a.TotalHits > 0) || a.Room ? Keep : null, ct, SellersOr(a.Sellers),
+                    sitePools, herePools, retried);
+            }
+            // Room cannot be counted here (how many modifiers a Waystone can take is the site's), so a search asking it keeps its modifier counts.
+            catch (TradeException ex) when (ex.Message.Contains("complex", StringComparison.OrdinalIgnoreCase) && retried < 3 && (site.Count > 0 || (counts && !a.Room)))
+            {
+                if (site.Count > 0) { here.Add(site[^1]); site.RemoveAt(site.Count - 1); }
+                else counts = false; // the total hits are counted here then
+                Log.Info($"Buy page: the Waystone search was too complex for the site (try {retried + 1}); searching again with the site counting "
+                         + $"{(site.Count == 0 ? "no pool" : string.Join(", ", site.Select(i => WaystonePools.All[i].Short)))}{(counts ? " and the modifiers" : "")}.");
+            }
         }
     }
 
-    public Task<BuyResult> TabletsAsync(TabletAsk a, CancellationToken ct) =>
-        SearchAsync(TabletQuery(a), l => !TabletStats.IsSpent(l.Item), ct);
+    public Task<BuyResult> TabletsAsync(TabletAsk a, string sellers, CancellationToken ct) =>
+        SearchAsync(TabletQuery(a, sellers), l => !TabletStats.IsSpent(l.Item), ct, SellersOr(sellers), [], [], 0);
 
-    async Task<BuyResult> SearchAsync(JsonObject q, Func<Listing, bool>? keep, CancellationToken ct, bool dropped = false)
+    async Task<BuyResult> SearchAsync(JsonObject q, Func<Listing, bool>? keep, CancellationToken ct, string sellers, IReadOnlyList<int> site, IReadOnlyList<int> here, int retried)
     {
         var league = e.Settings.League;
         var search = await e.Trade.SearchAsync(league, q, ct);
-        var r = new BuyResult(league, search, [], dropped) { Keep = keep };
+        var r = new BuyResult(league, search, [], sellers) { Keep = keep, SiteCounted = site, HereCounted = here, Retried = retried };
         await MoreAsync(r, ct);
-        Log.Info($"Buy page search: {search.Total} listed, {r.Listings.Count} of the {r.Fetched} fetched shown{(dropped ? " (pool counts filtered here)" : "")}");
+        Log.Info($"Buy page search: {search.Total} listed, {r.Listings.Count} of the {r.Fetched} fetched shown{(here.Count > 0 ? $" ({string.Join(", ", here.Select(i => WaystonePools.All[i].Short))} counted here)" : "")}");
         return r;
     }
 
-    /// <summary>The next 40 listings of a search (fewer at its end); his own and (a tablet's) spent ones left out.</summary>
+    /// <summary>The next 40 listings of a search (fewer at its end); his own and (a tablet's) spent ones left out. When hits are counted here, 40 more at a
+    /// time until ShowAtLeast show or FetchAtMost are fetched (buy-fetch-until-20).</summary>
     public async Task MoreAsync(BuyResult r, CancellationToken ct)
     {
-        var ids = r.Search.Ids.Skip(r.Fetched).Take(FetchEach).ToList();
-        if (ids.Count == 0) return;
-        var fetched = await e.Trade.FetchAsync(r.Search, ids, ct);
-        r.Fetched += ids.Count;
-        var account = e.Settings.AccountName.Trim();
-        r.Listings.AddRange(fetched.Where(l => (account.Length == 0 || !string.Equals(l.Account, account, StringComparison.OrdinalIgnoreCase)) && (r.Keep?.Invoke(l) ?? true)));
+        var shownBefore = r.Listings.Count;
+        var fetchedBefore = r.Fetched;
+        do
+        {
+            var ids = r.Search.Ids.Skip(r.Fetched).Take(FetchEach).ToList();
+            if (ids.Count == 0) return;
+            var fetched = await e.Trade.FetchAsync(r.Search, ids, ct);
+            r.Fetched += ids.Count;
+            var account = e.Settings.AccountName.Trim();
+            r.Listings.AddRange(fetched.Where(l => (account.Length == 0 || !string.Equals(l.Account, account, StringComparison.OrdinalIgnoreCase)) && (r.Keep?.Invoke(l) ?? true)));
+        }
+        while (r.Keep is not null && r.Listings.Count - shownBefore < ShowAtLeast && r.Fetched - fetchedBefore < FetchAtMost);
     }
 
     /// <summary>A listing's price in exalted orbs; null when it has none, or its currency is not known.</summary>
