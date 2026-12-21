@@ -359,11 +359,13 @@ static partial class WaystoneCheck
         const double chaos = 15.3; // exalts in a chaos orb, about as on 12-19
         var edges = PriceBrackets.Edges(22.2 * chaos, chaos);
         string In(IEnumerable<double> x, double unit) => string.Join(", ", x.Select(v => Math.Round(v / unit, 6).ToString(CultureInfo.InvariantCulture)));
-        Say("the price brackets at his 22.2 chaos: 100, 50, 20 and 10 chaos", In(edges, chaos) == "100, 50, 20, 10, 0", In(edges, chaos));
-        Say("prices put in their brackets (108, 50, 43.1, 20, 12.5 and 9.9 chaos)", new[] { 108, 50, 43.1, 20, 12.5, 9.9 }.Select(c => PriceBrackets.Of(edges, c * chaos)).SequenceEqual([0, 1, 2, 2, 3, 4]),
-            string.Join(" ", new[] { 108, 50, 43.1, 20, 12.5, 9.9 }.Select(c => PriceBrackets.Of(edges, c * chaos))));
-        Say("at a notable price of 1 divine: 5, 2, 1 and 0.5 divine", In(PriceBrackets.Edges(310, 310), 310) == "5, 2, 1, 0.5, 0", In(PriceBrackets.Edges(310, 310), 310));
-        Say("in exalts at 150 ex: 1000, 300 rounds to 200, 150 to 200 (one bracket fewer), 75 to 100", In(PriceBrackets.Edges(150, 1), 1) == "1000, 200, 100, 0", In(PriceBrackets.Edges(150, 1), 1));
+        // Round 94 (stash-brackets-down-to-3): two more edges under 10 chaos, at 5 and 3 chaos.
+        Say("the price brackets at his 22.2 chaos: 100, 50, 20, 10, 5 and 3 chaos", In(edges, chaos) == "100, 50, 20, 10, 5, 3, 0", In(edges, chaos));
+        var prices = new[] { 108, 50, 43.1, 20, 12.5, 9.9, 5, 4.2, 3, 2.9 };
+        Say("prices put in their brackets (108, 50, 43.1, 20, 12.5, 9.9, 5, 4.2, 3 and 2.9 chaos)", prices.Select(c => PriceBrackets.Of(edges, c * chaos)).SequenceEqual([0, 1, 2, 2, 3, 4, 4, 5, 5, 6]),
+            string.Join(" ", prices.Select(c => PriceBrackets.Of(edges, c * chaos))));
+        Say("at a notable price of 1 divine: 5, 2, 1, 0.5 and 0.2 divine (0.15 rounds to 0.2 as well: one bracket fewer)", In(PriceBrackets.Edges(310, 310), 310) == "5, 2, 1, 0.5, 0.2, 0", In(PriceBrackets.Edges(310, 310), 310));
+        Say("in exalts at 150 ex: 1000, 300 rounds to 200, 150 to 200 (one bracket fewer), 75 to 100, 37.5 to 50, 22.5 to 20", In(PriceBrackets.Edges(150, 1), 1) == "1000, 200, 100, 50, 20, 0", In(PriceBrackets.Edges(150, 1), 1));
         Say("no notable price: one bracket", PriceBrackets.Edges(0, chaos).SequenceEqual([0.0]), In(PriceBrackets.Edges(0, chaos), chaos));
     }
 

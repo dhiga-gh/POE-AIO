@@ -352,6 +352,11 @@ public partial class MainWindow
     {
         if ((args.OriginalSource as FrameworkElement)?.DataContext is not WaystoneLine line) return;
         _waystoneGroup = _waystoneGroup == line.Group || line.Here == "-" ? null : line.Group;
+        if (_waystoneGroup is not null && _bracketOn)
+        {
+            _bracketOn = false; // round 94: the line takes over from a lit bracket (stash-bracket-lit-every-page)
+            ShowBracketSub();
+        }
         if (TabList.SelectedItem is TabRow shown) DrawTab(shown.Tab);
         ShowHighlightRow();
         ShowTabOverlay(); // the game's own page rings the same ones

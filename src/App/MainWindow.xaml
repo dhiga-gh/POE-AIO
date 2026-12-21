@@ -1111,12 +1111,12 @@
                         </DockPanel>
                     </Border>
                     <!-- Round 82 - Dillon 12-19 23:35 UTC: "the right side of the thing is pretty useless, the notable section. If we want to do like different price
-                         brackets, that's probably better." The priced items of every tab by price bracket (PriceBrackets in Core): a bracket picked above, its items
+                         brackets, that's probably better." The priced items of the tab shown by price bracket (round 94, his 12-21 00:11 UTC words; every tab before) (PriceBrackets in Core): a bracket picked above, its items
                          below, priciest first; a click finds the item, as the notable list did (ShowBrackets in MainWindow.xaml.cs). -->
                     <Border x:Name="NotableCard" Grid.Row="1" Style="{StaticResource GlassCard}">
                         <DockPanel>
                             <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
-                                <TextBlock DockPanel.Dock="Right" Text="pick a bracket &#x00B7; click an item to find it" Style="{StaticResource SmallText}" VerticalAlignment="Center"/>
+                                <TextBlock DockPanel.Dock="Right" Text="click a bracket to light it up &#x00B7; click an item to find it" Style="{StaticResource SmallText}" VerticalAlignment="Center"/>
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <TextBlock Text="Price brackets" Style="{StaticResource TitleSmText}" VerticalAlignment="Center"/>
                                     <TextBlock x:Name="NotableCountText" FontSize="{StaticResource BodyMd}" Foreground="{StaticResource OnSurfaceMuted}" VerticalAlignment="Center" Margin="10,0,0,0"/>
@@ -1124,7 +1124,7 @@
                             </DockPanel>
                             <!-- CLAUDE-CHOICE(stash-brackets-picked): one bracket is open at a time, the dearest with items in it at first; it stays picked as the tabs are
                                  priced and loaded again | IMPLIES: the cheap items are a click away and never crowd the dear ones; a bracket with none says so. -->
-                            <ListBox x:Name="BracketList" DockPanel.Dock="Top" Margin="0,0,0,2" SelectionChanged="BracketList_SelectionChanged"
+                            <ListBox x:Name="BracketList" DockPanel.Dock="Top" Margin="0,0,0,2" SelectionChanged="BracketList_SelectionChanged" PreviewMouseLeftButtonDown="BracketList_PreviewMouseLeftButtonDown"
                                      ScrollViewer.VerticalScrollBarVisibility="Disabled">
                                 <ListBox.ItemsPanel>
                                     <ItemsPanelTemplate>

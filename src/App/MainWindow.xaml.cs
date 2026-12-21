@@ -1106,6 +1106,7 @@ public partial class MainWindow : Window
     {
         if (_work == null) PriceTabsButton.IsEnabled = StashItemCount > 0;
         var selectedTab = keepSelection ? (TabList.SelectedItem as TabRow)?.Tab : null;
+        var keepItem = keepSelection ? (NotableList.SelectedItem as NotableRow)?.Item : null; // before the tab's selection redraws the card
         var selected = selectedTab?.Name;
         var rows = _tabs.Select(t => new TabRow(t,
             t.PricedCount == 0 ? "not priced" : _e.Format(t.TotalEx),
@@ -1122,7 +1123,7 @@ public partial class MainWindow : Window
         StashCountText.Text = _tabs.Count == 0 ? "nothing loaded" : $"{_tabs.Count} tab{(_tabs.Count == 1 ? "" : "s")} · {StashItemCount} items";
         ShowStashAllTotal();
 
-        ShowBrackets(keepSelection ? (NotableList.SelectedItem as NotableRow)?.Item : null);
+        ShowBrackets(keepItem);
     }
 
     // ---------- round 82: the price brackets card, in the notable list's place ----------
@@ -1141,16 +1142,87 @@ public partial class MainWindow : Window
     IReadOnlyList<double> _bracketEdges = [];
     bool _bracketsDrawing;
 
-    /// <summary>The card drawn from every tab's priced items; keep: the item picked in its list, picked again when it is still there.</summary>
+    /// <summary>
+    /// Round 94: the picked bracket is lit, on the grid and in the game. Dillon 12-20 23:52 UTC: "I have the other bracket selected here, which is the 10 to
+    /// 20, but the overlay is stuck on showing me the highest bracket. Like when I change the bracket inside of the tool, it also needs to change what it's
+    /// showing me in game." ... "Also, when you select the brackets, I'd like to see the main section also highlighted with all those ones."
+    /// CLAUDE-CHOICE(stash-bracket-lit-on-click): it is lit once he clicks a bracket (another one, or the one picked), and a second click on it puts it out;
+    /// until then the grid and the game's rings are as before (an ordinary tab from his notable price, a Waystone or tablet page every priced one, T161) |
+    /// IMPLIES: the card opening on the dearest bracket lights nothing by itself; a new notable price or "Prices in" currency puts it out.
+    /// CLAUDE-CHOICE(stash-bracket-lit-every-page): while lit, the game's rings on every page but his shop are the bracket's items of that page, and a line
+    /// clicked on the Waystone prices card takes over from it, as the bracket takes over from that line | IMPLIES: one thing is lit at a time; the card
+    /// counts the tab shown in the app (his 12-21 00:11 UTC words, ShowBrackets), the game's step the page open in the game.
+    /// CLAUDE-CHOICE(stash-bracket-turns-highlight-on): lighting a bracket in the app switches the game's highlight on, so it shows there at once | IMPLIES: a
+    /// page put away with its x stays put away.
+    /// </summary>
+    bool _bracketOn;
+
+    /// <summary>An item lies in the lit bracket.</summary>
+    bool InBracket(PricedItem item) => _bracketOn && item.Price?.Ex is { } ex && ex > 0 && _bracketPicked >= 0 && PriceBrackets.Of(_bracketEdges, ex) == _bracketPicked;
+
+    /// <summary>The bracket lit or put out: the grid, the card's line, the Waystone card's line and the game's rings follow.</summary>
+    void LightBracket(bool on)
+    {
+        _bracketOn = on && _bracketPicked >= 0 && _bracketPicked < _bracketItems.Count;
+        if (_bracketOn)
+        {
+            _waystoneGroup = null;
+            _highlightOn = true;
+        }
+        ShowBracketSub();
+        if (TabList.SelectedItem is TabRow shown) DrawTab(shown.Tab);
+        ShowHighlightRow();
+        ShowTabOverlay();
+        Log.Detail($"Price brackets: {(_bracketOn ? $"{BracketWords(_bracketPicked)} lit on the grid and in the game" : "none lit")}.");
+    }
+
+    /// <summary>The next bracket with items from the picked one: +1 the cheaper side, -1 the dearer; -1 when there is none. on: that page's items (the page
+    /// open in the game), else the card's (the tab shown).</summary>
+    int NextBracket(int dir, StashTab? on = null)
+    {
+        for (var b = _bracketPicked + dir; b >= 0 && b < _bracketItems.Count; b += dir)
+            if (on is null ? _bracketItems[b].Count > 0 : on.Items.Any(i => i.Price?.Ex is { } ex && ex > 0 && PriceBrackets.Of(_bracketEdges, ex) == b)) return b;
+        return -1;
+    }
+
+    /// <summary>The bracket picked from the game's step: the card's chip and list follow, and it stays lit.</summary>
+    void PickBracket(int b)
+    {
+        _bracketPicked = b;
+        _bracketsDrawing = true;
+        BracketList.SelectedIndex = b;
+        _bracketsDrawing = false;
+        ShowBracketItems(null);
+        LightBracket(true);
+    }
+
+    /// <summary>The tab the card was last drawn for.</summary>
+    StashTab? _bracketTab;
+
+    /// <summary>
+    /// The card drawn from the priced items of the tab shown; keep: the item picked in its list, picked again when it is still there.
+    /// Round 94, Dillon 12-21 00:11 UTC: "Also, the Notable tab just needs to be for whatever tab you're looking at, because otherwise you're looking at
+    /// waystones like I've had those waystones corrupted them into the new set. So if you're not looking at this, then it's not. helpful because it pulls back
+    /// to waystones that no longer exist." Before, it counted every tab loaded.
+    /// CLAUDE-CHOICE(stash-brackets-repick-per-tab): another tab shown opens on its dearest bracket with items, unless a bracket is lit, which stays lit |
+    /// IMPLIES: a lit 10 to 20 chaos stays 10 to 20 chaos from tab to tab, with none on a tab that has none in it.
+    /// </summary>
     void ShowBrackets(PricedItem? keep)
     {
         var unitEx = _e.ExPer(_e.FormatUnit(_e.ThresholdEx)) ?? 1;
         var edges = PriceBrackets.Edges(_e.ThresholdEx, unitEx);
-        var priced = _tabs.SelectMany(t => t.Items.Where(i => i.Price?.Ex is > 0).Select(i => (Tab: t, Item: i))).ToList();
-        var notYet = _tabs.Sum(t => t.Items.Count(i => i.Price?.Ex is not > 0));
+        var tab = (TabList.SelectedItem as TabRow)?.Tab is { ShopPage: false } shown ? shown : null;
+        var priced = tab is null ? [] : tab.Items.Where(i => i.Price?.Ex is > 0).Select(i => (Tab: tab, Item: i)).ToList();
+        var notYet = tab?.Items.Count(i => i.Price?.Ex is not > 0) ?? 0;
         var items = Enumerable.Range(0, edges.Count).Select(b => priced.Where(x => PriceBrackets.Of(edges, x.Item.Price!.Ex!.Value) == b).OrderByDescending(x => x.Item.Price!.Ex).ToList()).ToList();
-        if (_bracketPicked < 0 || _bracketPicked >= edges.Count || !edges.SequenceEqual(_bracketEdges)) _bracketPicked = Math.Max(0, items.FindIndex(g => g.Count > 0));
-        (_bracketItems, _bracketEdges) = (items, edges);
+        var wasOn = _bracketOn;
+        if (_bracketPicked < 0 || _bracketPicked >= edges.Count || !edges.SequenceEqual(_bracketEdges))
+        {
+            _bracketPicked = Math.Max(0, items.FindIndex(g => g.Count > 0));
+            _bracketOn = false; // new brackets: nothing of the old pick stays lit (stash-bracket-lit-on-click)
+        }
+        else if (!ReferenceEquals(tab, _bracketTab) && !_bracketOn) _bracketPicked = Math.Max(0, items.FindIndex(g => g.Count > 0)); // stash-brackets-repick-per-tab
+        (_bracketItems, _bracketEdges, _bracketTab) = (items, edges, tab);
 
         // One hue for one measure: the prices' currency colour, fainter for each cheaper bracket (a sequential ramp).
         var hue = (PriceBrush(edges[0]) as SolidColorBrush)?.Color ?? Colors.White;
@@ -1163,7 +1235,8 @@ public partial class MainWindow : Window
             ink.Freeze();
             return new BracketRow(b, range, icon, ink, g.Count.ToString(CultureInfo.InvariantCulture), StashRes(g.Count == 0 ? "OnSurfaceFaint" : "OnSurfaceMuted"),
                 g.Count == 0 ? "-" : _e.Format(sum), g.Count == 0 ? null : StashCurrencyIcon(sum), g.Count == 0 ? StashRes("OnSurfaceFaint") : PriceBrush(sum),
-                $"{BracketWords(b)}: {(g.Count == 0 ? "none of your priced items" : $"{g.Count} of your priced items, {_e.Format(sum)} together")}.");
+                $"{BracketWords(b)}: {(g.Count == 0 ? "none of this tab's priced items" : $"{g.Count} of this tab's priced items, {_e.Format(sum)} together")}. "
+                + "Click it to light them up on the tab and in the game; click it again to stop.");
         }).ToList();
         _bracketsDrawing = true;
         BracketList.ItemsSource = rows;
@@ -1171,9 +1244,16 @@ public partial class MainWindow : Window
         _bracketsDrawing = false;
         var any = priced.Count > 0;
         BracketList.Visibility = BracketSub.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
-        NotableCountText.Text = _tabs.Count == 0 ? "" : $"{priced.Count} priced in {_tabs.Count} tab{(_tabs.Count == 1 ? "" : "s")}" + (notYet > 0 ? $" · {notYet} not yet" : "");
+        NotableCountText.Text = tab is null ? "" : $"{priced.Count} priced on this tab" + (notYet > 0 ? $" · {notYet} not yet" : "");
         NotableEmpty.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
         ShowBracketItems(keep);
+        if (wasOn && !_bracketOn)
+        {
+            // Put out by new brackets: the grid and the game's rings as before.
+            if (TabList.SelectedItem is TabRow drawn) DrawTab(drawn.Tab);
+            ShowHighlightRow();
+            ShowTabOverlay();
+        }
         if (TestMode)
             Log.Info($"PRICE BRACKETS: {string.Join("; ", rows.Select(r => $"{r.Range} {r.Count} {r.Total}"))}; picked {(rows.Count > 0 ? rows[_bracketPicked].Range : "none")}");
     }
@@ -1189,9 +1269,17 @@ public partial class MainWindow : Window
         var rows = picked.Select(x => NotableRowFor(x.Tab, x.Item)).ToList();
         NotableList.ItemsSource = rows;
         NotableList.SelectedItem = rows.FirstOrDefault(n => ReferenceEquals(n.Item, keep));
+        ShowBracketSub();
+    }
+
+    /// <summary>The line under the chips: the picked bracket, its items and what they add up to, and whether it is lit.</summary>
+    void ShowBracketSub()
+    {
+        var picked = _bracketPicked >= 0 && _bracketPicked < _bracketItems.Count ? _bracketItems[_bracketPicked] : [];
         var words = BracketWords(_bracketPicked);
         BracketSub.Text = picked.Count == 0 ? $"{words}: none priced yet."
-            : $"{words}: {picked.Count} item{(picked.Count == 1 ? "" : "s")}, {_e.Format(picked.Sum(x => x.Item.Price!.Ex!.Value))} together, priciest first";
+            : $"{words}: {picked.Count} item{(picked.Count == 1 ? "" : "s")}, {_e.Format(picked.Sum(x => x.Item.Price!.Ex!.Value))} together, "
+              + (_bracketOn ? "lit on the tab and in the game" : "priciest first");
     }
 
     void BracketList_SelectionChanged(object sender, SelectionChangedEventArgs args)
@@ -1199,6 +1287,14 @@ public partial class MainWindow : Window
         if (_bracketsDrawing || BracketList.SelectedItem is not BracketRow row) return;
         _bracketPicked = row.At;
         ShowBracketItems(null);
+        LightBracket(true); // round 94: another bracket picked is lit (stash-bracket-lit-on-click)
+    }
+
+    /// <summary>Round 94: a click on the bracket already picked lights it, or puts it out (another bracket clicked is lit by the selection's change).</summary>
+    void BracketList_PreviewMouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs args)
+    {
+        if ((args.OriginalSource as FrameworkElement)?.DataContext is BracketRow row && row.At == _bracketPicked && BracketList.SelectedIndex == row.At)
+            LightBracket(!_bracketOn);
     }
 
     /// <summary>
@@ -1326,6 +1422,7 @@ public partial class MainWindow : Window
     void TabList_SelectionChanged(object sender, SelectionChangedEventArgs args)
     {
         Theme.Motion.Switched(StashView, "stash tab", (TabList.SelectedItem as TabRow)?.Tab.Name, TabList.SelectedIndex, closed: TabList.Items.Count == 0); // UAN12: the tab shown slides in from its side (keyed by its name: F1; an emptied list forgets it: R1)
+        ShowBrackets(null); // round 94: the Price brackets card is the tab shown's
         if (TabList.SelectedItem is TabRow row) DrawTab(row.Tab);
         else
         {
@@ -1372,6 +1469,8 @@ public partial class MainWindow : Window
             ApplyStashZoom();
         }
         var ringed = tab.WaystonePage ? _waystoneGroup : null; // the group clicked on the Waystone prices card
+        var bracketLit = _bracketOn && !tab.ShopPage; // round 94: the bracket lit on the Price brackets card (stash-bracket-lit-on-click)
+        var lit = ringed is not null || bracketLit;
         ShopLegend.Visibility = tab.ShopPage ? Visibility.Visible : Visibility.Collapsed;
         NotableLegend.Visibility = NotableLegendText.Visibility = tab.ShopPage ? Visibility.Collapsed : Visibility.Visible;
         var gap = cell * 0.04; // the mock-up's 2 px round a 52 px cell
@@ -1447,7 +1546,7 @@ public partial class MainWindow : Window
                         Foreground = pricing || spent is not null ? StashRes("OnSurfaceMuted") : ask is { } a1 ? a1.Ink : notable ? divine : StashRes("OnSurface"),
                     },
                 });
-            var inGroup = ringed is { } g0 && InGroup(item, g0);
+            var inGroup = ringed is { } g0 && InGroup(item, g0) || bracketLit && InBracket(item);
             var found = ReferenceEquals(item, _stashFound) && ringed is null || inGroup;
             var box = new Border
             {
@@ -1460,7 +1559,7 @@ public partial class MainWindow : Window
                 Effect = notable ? new System.Windows.Media.Effects.DropShadowEffect { Color = glow, BlurRadius = 14, ShadowDepth = 0, Opacity = 0.35 } : null,
                 Child = content,
                 Cursor = System.Windows.Input.Cursors.Hand,
-                Opacity = ringed is null && spent is null || inGroup ? 1 : spent is not null ? 0.4 : 0.3,
+                Opacity = !lit && spent is null || inGroup ? 1 : spent is not null ? 0.4 : 0.3,
             };
             // The hover card (03b) is built when it opens, from the item as it is then (its latest price), so a redraw while a run prices costs nothing.
             // CLAUDE-CHOICE(hover-built-on-open): the ToolTip is made empty and filled on ToolTipOpening. | IMPLIES: a card already open is not rebuilt

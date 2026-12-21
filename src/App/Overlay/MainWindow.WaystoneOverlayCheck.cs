@@ -167,6 +167,7 @@ public partial class MainWindow
                 _e.Settings.NotableThreshold = was;
                 _overlaySaid = null;
             }
+            BracketCheck(page, State);
         }
         _highlightFrom.Clear();
         // Two taken out, one new, and an item's box over the middle.
@@ -225,5 +226,53 @@ public partial class MainWindow
         ShowHighlightRow();
         Log.Info($"WAYSTONE OVERLAY CHECK the card's switch: {(shop ? AskMarkBox : HighlightBox).IsChecked}, \"{(shop ? AskMarkSub : HighlightSub).Text}\"");
         Log.Info($"WAYSTONE OVERLAY CHECK a look at the screen, the game 2160 high: {string.Join(", ", WaystoneTabWatcher.TimeForCheck(2160).Select(x => $"{x.What} {x.Ms:0.0} ms"))}");
+    }
+
+    /// <summary>
+    /// Round 94: a bracket lit on the Price brackets card rings this page's items in it in the game and lights them on the grid (stash-bracket-lit-on-click);
+    /// the game's step goes to the next bracket with items and the card follows; a second click puts it out and the rings are the price step's again.
+    /// </summary>
+    void BracketCheck(StashTab page, Action<string, BarView, List<SlotRing>, TabState?> state)
+    {
+        int In(int b) => page.Items.Count(i => i.Price?.Ex is { } ex && ex > 0 && PriceBrackets.Of(_bracketEdges, ex) == b);
+        var lit0 = Enumerable.Range(0, _bracketItems.Count).Where(b => In(b) > 0).ToList();
+        Log.Info($"WAYSTONE OVERLAY CHECK the brackets: {string.Join(", ", _bracketEdges.Select(e => _e.Format(e)))}; this page's items in each: {string.Join(" ", Enumerable.Range(0, _bracketItems.Count).Select(In))}");
+        if (lit0.Count == 0) { Log.Warn("WAYSTONE OVERLAY CHECK FAIL: no priced item of the page in a bracket"); return; }
+        // The page's items with no price yet get one with no number for these lines (in no bracket), so the button shows the step and its arrows.
+        var unpriced = page.Items.Where(i => i.Price is null).ToList();
+        foreach (var i in unpriced) i.Price = new PriceResult("none", null, 0, "made up for the check: no price");
+        var rest = Wanted(page).Count;
+        var b0 = lit0[0];
+        // A click on another bracket than the one picked (the selection's change), or on the one picked (the press): as his clicks do.
+        if (BracketList.SelectedIndex != b0) BracketList.SelectedIndex = b0;
+        else LightBracket(true);
+        var accent = StashRes("AccentIndigo");
+        int Lit() => _stashBoxes.Where(kv => page.Items.Contains(kv.Key)).Count(kv => ReferenceEquals(((Border)kv.Value).BorderBrush, accent) && kv.Value.Opacity == 1);
+        int Dim() => _stashBoxes.Where(kv => page.Items.Contains(kv.Key)).Count(kv => kv.Value.Opacity < 1);
+        var rings = RingsOf(_tabState.Known!);
+        var bar = MakeBar(_tabState);
+        state("9b_bracket_lit", bar, rings, null);
+        Log.Info($"WAYSTONE OVERLAY CHECK {(_bracketOn && rings.Count == In(b0) && Lit() == In(b0) && Dim() == page.Items.Count - In(b0) && bar.Step is not null && _highlightOn ? "ok" : "FAIL")} a bracket lit, "
+            + $"{BracketWords(b0)}: {rings.Count} rings (in it: {In(b0)}), {Lit()} lit on the grid and {Dim()} dimmed of {page.Items.Count}; the step \"{bar.Step?.Title}\" / \"{bar.Step?.Sub}\", up {(bar.CanUp ? "on" : "off")}, down {(bar.CanDown ? "on" : "off")}; the card: \"{BracketSub.Text}\"");
+        var next = NextBracket(1, page);
+        if (next >= 0)
+        {
+            StepHighlight(-1); // the game's down arrow: the cheaper bracket with items
+            rings = RingsOf(_tabState.Known!);
+            bar = MakeBar(_tabState);
+            state("9c_bracket_step_down", bar, rings, null);
+            Log.Info($"WAYSTONE OVERLAY CHECK {(_bracketPicked == next && BracketList.SelectedIndex == next && rings.Count == In(next) && Lit() == In(next) && bar.CanUp ? "ok" : "FAIL")} the game's down arrow: "
+                + $"{BracketWords(_bracketPicked)}, the card's chip {BracketList.SelectedIndex}, {rings.Count} rings (in it: {In(next)}), {Lit()} lit on the grid, the step \"{bar.Step?.Title}\" / \"{bar.Step?.Sub}\", up {(bar.CanUp ? "on" : "off")}, down {(bar.CanDown ? "on" : "off")}");
+        }
+        else Log.Info("WAYSTONE OVERLAY CHECK the game's down arrow: no cheaper bracket with items, not stepped");
+        LightBracket(false); // a second click on it
+        Log.Info($"WAYSTONE OVERLAY CHECK {(!_bracketOn && Wanted(page).Count == rest && Dim() == page.Items.Count(i => TabletStats.IsSpent(i.Listing.Item)) ? "ok" : "FAIL")} put out: {Wanted(page).Count} rings as before ({rest}), {Dim()} dimmed on the grid");
+        foreach (var i in unpriced) i.Price = null;
+        // POE2PT_BRACKET_LIT: the first bracket lit again, so the window's picture shows the grid lit.
+        if (Environment.GetEnvironmentVariable("POE2PT_BRACKET_LIT") is { Length: > 0 })
+        {
+            PickBracket(b0);
+            Log.Info($"WAYSTONE OVERLAY CHECK left lit for the picture: {BracketWords(b0)}");
+        }
     }
 }

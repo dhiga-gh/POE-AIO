@@ -30,6 +30,19 @@ public sealed partial class WaystonePricer
 {
     const int EnoughAsGood = 5, EnoughOwn = 6;
 
+    /// <summary>
+    /// Round 94: a Waystone the price table prices at a fair share of his notable price or more gets its own search as well. Dillon 12-21 00:13 UTC: "steel
+    /// order was also just wrong it read it at 11 then after a search was 15 thats a fairly notable price 11 chaos" / "it should probably check in that case".
+    /// (The trace: a tier 16 Waystone of Effectiveness 41, Item Rarity 12, Pack Size 15 had 7 of the table's listings as good as it, so the table priced it,
+    /// 12 chaos at 12.8 exalts a chaos; its own search 8 minutes later said 15.5.)
+    /// CLAUDE-CHOICE(waystone-own-when-notable-ish): the share is 40% of his notable price | IMPLIES: at his 1 divine (24.5 chaos on 12-21) a table price of 9.8
+    /// chaos or more is checked by its own search; the window before a run counts those searches (ExactAbout); one searched stays priced by it while fresh.
+    /// </summary>
+    public const double OwnShareOfNotable = 0.4;
+
+    /// <summary>A table price worth checking by its own search (waystone-own-when-notable-ish).</summary>
+    bool WorthOwn(WaystonePrice p) => p.Search is null && p.Ex is { } ex && e.ThresholdEx > 0 && ex >= e.ThresholdEx * OwnShareOfNotable;
+
     public static WaystoneGroup Exact(WaystoneStats s) => new(s.Tier, s.MonsterRarity, s.Effectiveness, s.ItemRarity, s.PackSize);
 
     List<WaystoneSearch> At(int tier, DateTime oldest)
@@ -109,11 +122,11 @@ public sealed partial class WaystonePricer
         var oldest = since ?? DateTime.UtcNow - FreshFor;
         if (!ownSearch)
         {
-            if (Settled(stats, oldest) is { AtLeast: false } settled) return settled;
+            if (Settled(stats, oldest) is { AtLeast: false } settled && !WorthOwn(settled)) return settled;
             // Round 76: the cell it falls in, searched when it is not at hand (the background table has it at hand most times, WaystonesBackground.cs).
             foreach (var cell in CellsUnder(stats).Prepend(new WaystoneGroup(stats.Tier, 0, 0, 0)).Distinct())
                 if (!(Known(cell) is { } known && known.AtUtc >= oldest)) await SearchAsync(cell, ct, fresh: true);
-            if (Settled(stats, oldest) is { AtLeast: false } table) return table;
+            if (Settled(stats, oldest) is { AtLeast: false } table && !WorthOwn(table)) return table;
             // CLAUDE-CHOICE(waystone-outlier-own): with fewer than 5 of the table's listings as good on its own numbers it gets its own search (his 12-18
             // 08:31 UTC: "in the case that they're out of the range, it sounds like we'll just do an individual search for them") | IMPLIES: a page's rare
             // combinations cost a search each when it is priced (the window counts them first, ExactAbout); a common one costs none.
@@ -134,10 +147,11 @@ public sealed partial class WaystonePricer
     public IReadOnlyList<WaystoneStats> ExactFor(IEnumerable<WaystoneStats> page) =>
         page.DistinctBy(Exact).OrderByDescending(s => Price(WaystoneGroup.Of(s))?.Ex ?? 0).ThenByDescending(s => s.MonsterRarity + 2 * s.Effectiveness + s.ItemRarity + s.PackSize).ToList();
 
-    /// <summary>About how many of them need a search of their own (round 76, waystone-outlier-own): those the table at hand prices only "at least" and with
-    /// no fresh search of their own. One whose cell is not at hand yet is not counted (the table may settle it).</summary>
+    /// <summary>About how many of them need a search of their own (round 76, waystone-outlier-own): those the table at hand prices only "at least", or
+    /// (round 94) at 40% of his notable price or more, and with no fresh search of their own. One whose cell is not at hand yet is not counted (the table
+    /// may settle it).</summary>
     public int ExactAbout(IEnumerable<WaystoneStats> page) =>
-        page.DistinctBy(Wanted).Count(s => !(Known(Wanted(s)) is { } k && DateTime.UtcNow - k.AtUtc < FreshFor) && Settled(s, tableOnly: true) is { AtLeast: true });
+        page.DistinctBy(Wanted).Count(s => !(Known(Wanted(s)) is { } k && DateTime.UtcNow - k.AtUtc < FreshFor) && Settled(s, tableOnly: true) is { } p && (p.AtLeast || WorthOwn(p)));
 
     /// <summary>Every Waystone's price read from the price table, one after another, after its searches (PrepareAsync); each is reported when it is done.</summary>
     public async Task PrepareExactAsync(IReadOnlyList<WaystoneStats> page, IProgress<(WaystoneStats Stats, WaystonePrice Price)>? progress, CancellationToken ct, DateTime? since = null)

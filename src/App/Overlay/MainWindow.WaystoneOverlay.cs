@@ -131,9 +131,13 @@ public partial class MainWindow
         return (steps, HighlightSteps.Start(steps, _highlightFrom.TryGetValue(tab.Page, out var from) ? from : tab.TabletPage || tab.WaystonePage ? 0 : _e.ThresholdEx));
     }
 
+    /// <summary>Round 94: the bracket lit on the app's Price brackets card rings this page's items in it (stash-bracket-lit-every-page).</summary>
+    bool BracketOn(StashTab tab) => _bracketOn && !tab.ShopPage;
+
     List<PricedItem> Wanted(StashTab tab)
     {
         if (PickedOn(tab) is { } g) return tab.Items.Where(i => InGroup(i, g)).ToList();
+        if (BracketOn(tab)) return tab.Items.Where(InBracket).ToList();
         var (steps, at) = StepsOf(tab);
         return at < 0 ? [] : tab.Items.Where(i => i.Price?.Ex is { } ex && ex >= steps[at] * (1 - 1e-6) - 1e-9).ToList();
     }
@@ -166,6 +170,15 @@ public partial class MainWindow
             // The x: the line picked in the app is let go, and the price step stands again.
             _waystoneGroup = null;
             if (TabList.SelectedItem is TabRow shown) DrawTab(shown.Tab);
+        }
+        else if (BracketOn(tab))
+        {
+            // Round 94: the step goes from bracket to bracket, and the app's card follows; up is the dearer one, which comes first on the card.
+            // CLAUDE-CHOICE(bracket-step-skips-empty): a bracket with none of his priced items in it is stepped over | IMPLIES: the step can land on a bracket
+            // with items on other tabs and none on this page ("Highlighting 0").
+            var next = NextBracket(-by, tab);
+            if (next < 0) return;
+            PickBracket(next);
         }
         else
         {
@@ -277,9 +290,20 @@ public partial class MainWindow
         var count = RingsOf(known).Count;
         var (steps, at) = StepsOf(tab);
         var picked = PickedOn(tab);
-        (string, string)? step = !_highlightOn ? null : picked is { } g ? ("Picked in the app", g.Words) : steps.Count <= 1 || at < 0 ? null : at == 0 ? ("All of them", $"from {_e.Format(steps[0])}") : (_e.Format(steps[at]), "and up");
+        var bracket = picked is null && BracketOn(tab);
+        (string, string)? step = !_highlightOn ? null : picked is { } g ? ("Picked in the app", g.Words) : bracket ? BracketStep()
+            : steps.Count <= 1 || at < 0 ? null : at == 0 ? ("All of them", $"from {_e.Format(steps[0])}") : (_e.Format(steps[at]), "and up");
         return new BarView(_highlightOn ? $"Highlighting {count}" : $"Highlight {count}", s.Unread > 0 ? $"{s.Unread} new, not read" : _highlightOn ? "press to hide" : "press to show",
-            On: _highlightOn, Again: true, Step: step, Picked: picked is not null, CanDown: at > 0, CanUp: at < steps.Count - 1);
+            On: _highlightOn, Again: true, Step: step, Picked: picked is not null,
+            CanDown: bracket ? NextBracket(1, tab) >= 0 : at > 0, CanUp: bracket ? NextBracket(-1, tab) >= 0 : at < steps.Count - 1);
+    }
+
+    /// <summary>Round 94: the step's two lines for the lit bracket: "10 chaos" / "to 20 chaos", "100 chaos" / "and up", "Under 3 chaos" / "the cheapest".</summary>
+    (string, string) BracketStep()
+    {
+        var (b, e) = (_bracketPicked, _bracketEdges);
+        return e.Count <= 1 ? ("Any price", "bracket") : b == 0 ? (_e.Format(e[0]), "and up") : b == e.Count - 1 ? ($"Under {_e.Format(e[^2])}", "the cheapest")
+            : (_e.Format(e[b]), $"to {_e.Format(e[b - 1])}");
     }
 
     /// <summary>The overlay as it should be now: the button while the tab is open and its place is free, the rings while the highlight is on.</summary>
@@ -444,6 +468,7 @@ public partial class MainWindow
         HighlightSub.Text = !HighlightBox.IsEnabled ? "switched off in Settings"
             : PutAwayOn(tab) ? "put away on this page: press the eye in the game, or off and on here"
             : PickedOn(tab) is { } g ? $"the {count} with {g.Words}"
+            : BracketOn(tab) ? $"the {count} of the bracket lit on the Price brackets card, {BracketWords(_bracketPicked)}"
             : at < 0 ? "once the page has prices"
             : $"the {count} at {_e.Format(steps[at])} and up, or the line you click below";
     }

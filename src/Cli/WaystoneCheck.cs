@@ -146,7 +146,8 @@ static partial class WaystoneCheck
         var page = new WaystoneStats[] { new(15, 41, 0, 35, 9), new(15, 41, 0, 35, 9), new(15, 45, 31, 0, 10), new(15, 47, 32, 0, 0), new(15, 49, 0, 0, 30) };
         var order = w.ExactFor(page);
         var groups = WaystonePricer.GroupsFor(page);
-        Say("a page: one of its own (the 47/32, too few as good), its cells among its groups, one cell to search", order.Count == 4 && w.ExactAbout(page) == 1
+        // Round 94 (waystone-own-when-notable-ish): the 45/31 the table prices at half his notable price is checked by its own search as well.
+        Say("a page: two of their own (the 47/32, too few as good; the 45/31, at half his notable price), its cells among its groups, one cell to search", order.Count == 4 && w.ExactAbout(page) == 2
             && groups.Contains(G(40, 0, 34)) && groups.Contains(G(40, 26, 0)) && groups.Contains(G(48, 0, 0)) && w.SearchesAtMost(WaystonePricer.CellsFor(page)) == 1,
             $"{order.Count} different, {w.ExactAbout(page)} of their own, {w.SearchesAtMost(WaystonePricer.CellsFor(page))} cell to search; groups {string.Join(" / ", groups.Select(g => g.Words))}");
         var table = w.Table(15);
@@ -175,6 +176,8 @@ static partial class WaystoneCheck
             Made(G(67, 0, 0), Many(10, cheap * 2.4, 67, 0, 0, 25)),
             // what the first read searched: the cell the 49/0/0 falls in, the 47/32's own search, and his steps alone
             Made(G(48, 0, 0), Many(10, cheap * 1.1, 49, 0, 0, 0)), Made(G(47, 32, 0), Many(6, cheap * 3, 47, 32, 0, 0)),
+            // round 94: the 45/31's own search (its table price, half his notable price, is checked)
+            Made(G(45, 31, 0), Many(6, cheap * 2.5, 45, 31, 0, 0)),
         }.Concat(WaystonePricer.Singles(15).Where(g => g != G(60, 0, 0)).Select(g => Made(g, Many(10, cheap * 0.05, g.MonsterRarity, 0, 0, 0))))));
         var again = new WaystonePricer(e);
         var reread = page.Append(new WaystoneStats(15, 47, 32, 0, 14)).ToList();
@@ -187,12 +190,13 @@ static partial class WaystoneCheck
         bool Is(int i, double times, bool own) => prices[i] is { AtLeast: false } p && Near(p.Ex, times) && (p.Search?.Group == WaystonePricer.Wanted(reread[i])) == own;
         Say("a page read again: the same numbers priced with no search (from the table, or the search of its own the first read made)",
             searched.Count == 0 && again.ExactAbout(reread) == 0 && again.SearchesAtMost(WaystonePricer.GroupsFor(reread)) == 0
-            && Is(0, 0.12, false) && Is(1, 0.12, false) && Is(2, 5, false) && Is(3, 3, true) && Is(4, 1.1, false) && Is(5, 3, true),
+            && Is(0, 0.12, false) && Is(1, 0.12, false) && Is(2, 2.5, true) && Is(3, 3, true) && Is(4, 1.1, false) && Is(5, 3, true),
             searched.Count > 0 ? $"searched: {string.Join(", ", searched)}" : string.Join(" | ", prices.Select((p, i) => p is null ? "none" : $"{p.Ex / cheap:0.##} x cheap{(p.Search?.Group == WaystonePricer.Wanted(reread[i]) ? " (its own search)" : "")}")));
         // Round 77: the tracer's "table alone" leaves the Waystone's own search out (in round 76 it counted it, so it always said the same as the own search).
         var alone = again.Settled(new WaystoneStats(15, 47, 32, 0, 0), tableOnly: true, withoutOwn: true);
         var withOwn = again.Settled(new WaystoneStats(15, 47, 32, 0, 0), tableOnly: true);
-        Say("the tracer's table alone: its own search left out", alone is { AtLeast: true } && Near(alone.Ex, 1) && withOwn is { AtLeast: false } && Near(withOwn.Ex, 3),
+        // Round 94: the 45/31's own search (above) is under the 47/32 too, so the table alone says at least what it goes for (2.5 x cheap; 1 x before).
+        Say("the tracer's table alone: its own search left out", alone is { AtLeast: true } && Near(alone.Ex, 2.5) && withOwn is { AtLeast: false } && Near(withOwn.Ex, 3),
             $"alone {Said(alone)}; with its own search {Said(withOwn)}");
         Say("a page read again: one whose numbers changed (47/32 corrupted to 52/32) is priced anew", again.Settled(new WaystoneStats(15, 52, 32, 0, 0)) is null,
             Said(again.Settled(new WaystoneStats(15, 52, 32, 0, 0))));
