@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
+using PoE2PriceTool.App.Theme;
 using PoE2PriceTool.Stash;
 
 namespace PoE2PriceTool.App.Overlay;
@@ -97,6 +98,38 @@ public sealed class WaystoneRings : Window
             var light = shown ? 1 : Faint;
             if (ring.Opacity != light) ring.Opacity = light;
         }
+    }
+
+    /// <summary>A fade-out of the rings is under way (HideFaded); ShowFaded meanwhile calls it back, and then the window stays.</summary>
+    bool _fadingOut;
+
+    /// <summary>
+    /// T166 (his pick A of 12-21 21:36 UTC: "the small pop-ups and the overlays fade in and out"): the rings appear as a whole - the window shown when
+    /// hidden and its canvas faded in (Motion.Appear, MotionPopInMs; at once in Performance mode). Nothing when they are already up, so it can be called on
+    /// every look. A ring that comes or goes while the rest stay (InSight, a new set) changes at once, as before.
+    /// CLAUDE-CHOICE(waystone-rings-fade): the rings fade in together when the highlight comes on (his press, a page opened with it on) and out together
+    /// when it goes (MotionPopOutMs, 120 ms) | IMPLIES: the rings come and go as one soft step; the looks at the tab, which see this window, read the lines
+    /// between the slots, where no ring is drawn (RingInset), faded or not.
+    /// </summary>
+    public void ShowFaded()
+    {
+        if (IsVisible && !_fadingOut && _canvas.Visibility == Visibility.Visible) return;
+        _fadingOut = false;
+        Motion.Appear(_canvas);
+        if (!IsVisible) Show();
+    }
+
+    /// <summary>The rings go: they fade out (Motion.Hide, MotionPopOutMs; at once in Performance mode), then the window is hidden. Nothing when it is
+    /// hidden or already going, so it can be called on every look.</summary>
+    public void HideFaded()
+    {
+        if (_fadingOut || !IsVisible) return;
+        _fadingOut = true;
+        Motion.Hide(_canvas, () =>
+        {
+            _fadingOut = false;
+            if (IsVisible) Hide(); // not when it was closed during the fade (switched off): a closed window cannot be hidden
+        });
     }
 
     void Draw()

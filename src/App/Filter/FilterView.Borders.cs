@@ -44,6 +44,8 @@ public partial class FilterView
         var pick = new ColourPick(now, Editor.Borders.Steps.Select(s => DropLabel.ColourOf(s.Colour)).OfType<Color>().Distinct().ToList());
         pick.Trying += c => { picked = c; label.BorderBrush = new SolidColorBrush(c); };
         var popup = new Popup { PlacementTarget = label, Placement = PlacementMode.Top, VerticalOffset = -6, StaysOpen = false, AllowsTransparency = true, Child = pick };
+        // T166 (his pick A: "the small pop-ups and the overlays fade in and out"): on the shared timings; ColourPick has its own opaque Surface fill.
+        Theme.Motion.SetPopupFade(popup, true);
         popup.Closed += async (_, _) => { if (picked != now) await SetBorders($"the border of item level {words}", Editor.Borders.With(from, FilterStyles.Colour(picked.R, picked.G, picked.B, picked.A))); };
         popup.IsOpen = true;
     }

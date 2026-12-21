@@ -30,6 +30,7 @@ public partial class CompendiumView
         var pairs = new List<KeywordPair>();
         for (var i = 0; i < shown.Count; i += 2) pairs.Add(new KeywordPair(shown[i], i + 1 < shown.Count ? shown[i + 1] : null));
         KeywordPairs.ItemsSource = pairs;
+        Theme.Motion.RiseNew(KeywordPairs, "compendium KeywordPairs", p => p is KeywordPair x ? new object?[] { x.Left, x.Right } : p); // T166: compendium-lists-rise (CompendiumView.Uniques.cs)
         KeywordCount.Text = shown.Count == 1 ? "1 keyword" : $"{shown.Count:N0} keywords";
         KeywordEmpty.Text = _index.Keywords.All.Count == 0 ? "No keywords: keywords.json is not in data/game yet (it is built from the game's files)." : "No keyword matches.";
         KeywordEmpty.Visibility = shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;

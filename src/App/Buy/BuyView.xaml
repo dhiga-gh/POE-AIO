@@ -20,8 +20,12 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:theme="clr-namespace:PoE2PriceTool.App.Theme">
     <UserControl.Resources>
-        <!-- one side of a switch: picked white with dark text (the Loot filter page's SegmentPill) -->
+        <!-- one side of a switch: picked white with dark text (the Loot filter page's SegmentPill)
+             CLAUDE-CHOICE(buy-text-ease): the switch sides, the tablet tiles and the fold heading ease on the control itself (Motion.Ease on the RadioButton or
+             ToggleButton, as the theme's TabItem and DashedButton do), so the words' colour eases with the fill that already eased | IMPLIES: a side picked,
+             a tile pointed at or the Uncommon heading pointed at brightens its words smoothly instead of snapping; Performance mode: at once. -->
         <Style x:Key="SegmentPill" TargetType="RadioButton">
+            <Setter Property="theme:Motion.Ease" Value="Select"/>
             <Setter Property="Foreground" Value="{StaticResource OnSurfaceMuted}"/>
             <Setter Property="FontSize" Value="12.5"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
@@ -59,6 +63,7 @@
         <!-- a tablet kind (round 99, his "we have pictures for these things. Let's use them"): its game picture over its name in a faint bubble; the picked
              one ringed in the aurora on the indigo glass (THE LOOK: the aurora only on what is picked) -->
         <Style x:Key="KindTile" TargetType="RadioButton">
+            <Setter Property="theme:Motion.Ease" Value="Hover"/>
             <Setter Property="Foreground" Value="{StaticResource OnSurfaceMuted}"/>
             <Setter Property="FontSize" Value="{StaticResource LabelSm}"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
@@ -117,6 +122,7 @@
         <!-- the uncommon lines' fold heading (round 99: it was a plain toggle, drawn white with white words when open): a chevron and the section's words,
              muted, lighter under the pointer; no fill of its own -->
         <Style x:Key="FoldHead" TargetType="ToggleButton">
+            <Setter Property="theme:Motion.Ease" Value="Hover"/>
             <Setter Property="Foreground" Value="{StaticResource OnSurfaceMuted}"/>
             <Setter Property="FontSize" Value="{StaticResource LabelSm}"/>
             <Setter Property="FontWeight" Value="Medium"/>

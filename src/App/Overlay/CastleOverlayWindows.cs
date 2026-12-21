@@ -5,6 +5,7 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using PoE2PriceTool.App.Theme;
 using PoE2PriceTool.CastleWar;
 
 namespace PoE2PriceTool.App.Overlay;
@@ -64,9 +65,52 @@ public sealed class CastleBar : Window
     readonly TextBlock _sub = new() { FontSize = 11 };
     readonly Button _mark, _size, _hide, _off;
     readonly ScaleTransform _scale = new(1, 1);
+    readonly Border _face;
     Rect _over;
+    /// <summary>A fade-out of the face is under way (HideFaded); ShowFaded meanwhile calls it back, and then the window stays.</summary>
+    bool _fadingOut;
 
     public event Action? MarkPressed, SizePressed, HidePressed, OffPressed;
+
+    /// <summary>
+    /// T166 (his pick A of 12-21 21:36 UTC: "the small pop-ups and the overlays fade in and out"): the bar appears - the window shown when hidden and its face
+    /// faded in (Motion.Appear, MotionPopInMs; at once in Performance mode). Nothing when it is already up (the 16 ms tick can call it on every look); false
+    /// then, true when it appeared now.
+    /// CLAUDE-CHOICE(castle-bar-fade): the bar fades in when the game comes in front and out when it leaves (MotionPopOutMs, 120 ms) or the arrows are
+    /// switched off; the marks over the Atlas (redrawn as he drags) and the pick come and go at once as before | IMPLIES: after Alt+Tab away from the
+    /// game the bar lingers 120 ms over the window he went to, taking no clicks; the bar never moves his mouse.
+    /// </summary>
+    public bool ShowFaded()
+    {
+        if (IsVisible && !_fadingOut && _face.Visibility == Visibility.Visible) return false;
+        _fadingOut = false;
+        // The face made visible before the window is shown, so its first layout has the face's size (the castle bar is centred on its own width).
+        Motion.Appear(_face);
+        if (!IsVisible) Show();
+        return true;
+    }
+
+    /// <summary>
+    /// The bar goes: its face stops taking clicks at once and fades out (Motion.Hide, MotionPopOutMs; at once in Performance mode), then the window is hidden
+    /// and <paramref name="then"/> runs (the arrows switched off: Close). Nothing more when it is already going, but a <paramref name="then"/> is still run
+    /// at its end; when it is hidden, <paramref name="then"/> runs at once.
+    /// </summary>
+    public void HideFaded(Action? then = null)
+    {
+        if (!IsVisible)
+        {
+            then?.Invoke();
+            return;
+        }
+        if (_fadingOut && then is null) return;
+        _fadingOut = true;
+        Motion.Hide(_face, () =>
+        {
+            _fadingOut = false;
+            if (IsVisible) Hide(); // not when it was closed during the fade (switched off): a closed window cannot be hidden
+            then?.Invoke();
+        });
+    }
 
     public CastleBar()
     {
@@ -99,7 +143,7 @@ public sealed class CastleBar : Window
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         row.Children.Add(words);
         foreach (var b in new[] { _mark, _size, _hide, _off }) row.Children.Add(b);
-        Content = new Border
+        Content = _face = new Border
         {
             Background = new SolidColorBrush(Color.FromArgb(0xE0, 0x0E, 0x0F, 0x14)), BorderBrush = new SolidColorBrush(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF)),
             BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Padding = new Thickness(2), Child = row, LayoutTransform = _scale,
@@ -276,6 +320,12 @@ public sealed class CastlePick : Window
             });
         }
         Content = grid;
+        // T166 (his pick A of 12-21 21:36 UTC: "the small pop-ups and the overlays fade in and out"): the line and the list fade in as the pick opens
+        // (Motion.Appear, MotionPopInMs; at once in Performance mode). The window takes his click from its first moment (its own near-nothing fill is not faded).
+        // CLAUDE-CHOICE(castle-pick-closes-at-once): the pick fades in but closes at once, with no closing picture (not Motion.PopIn, whose fading picture of
+        // the window would stay over the game for 120 ms) | IMPLIES: the castle's picture, cut from the screen once the pick has gone (round 86), never has a
+        // fading line or list in it; the pick never moves his mouse.
+        Loaded += (_, _) => Motion.Appear(grid);
         MouseLeftButtonDown += (_, e) =>
         {
             if (_done || _choosing) return;

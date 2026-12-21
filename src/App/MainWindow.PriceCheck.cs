@@ -756,6 +756,9 @@ public partial class MainWindow
     void ShowCheck(CheckEntry entry)
     {
         var d = CheckDetail.Children;
+        // T166 (his pick A, 12-21 21:36 UTC): the lines as drawn now, so the draw below can slide in and light the new and changed ones and fold the
+        // ones gone (Theme.Motion.RowsAfter at the end).
+        var drawn = Theme.Motion.RowsBefore(CheckDetail, entry);
         d.Clear();
         _shownTicks = null;
         _ticksTouched = false;
@@ -988,6 +991,10 @@ public partial class MainWindow
             var note = string.Join(" · ", new[] { whyShort, yours, parts, best }.Where(x => x.Length > 0));
             var row = new DockPanel();
             var holder = new Border { Child = row, Padding = compact ? new Thickness(0, 1, 0, 1) : new Thickness(14, 4, 10, 4), Tag = "check-line" };
+            // T166: the line's key across draws (its tick key; a line with no stat by its words without numbers) and what it says (a changed value or
+            // "changed by you" lights it).
+            Theme.Motion.SetRowKey(holder, $"line|{mod.Kind}|" + (mod.StatId != null ? NotableMatcher.TickKey(mod) : System.Text.RegularExpressions.Regex.Replace(mod.Text, @"\d+(\.\d+)?", "#")));
+            Theme.Motion.SetRowLook(holder, mod.Text + "|" + yours);
             // The line's star before its box (MainWindow.Stars.cs); a line that cannot have one keeps the star's room, so the boxes stay in a column.
             if (showStars)
             {
@@ -1095,6 +1102,16 @@ public partial class MainWindow
         AddNotLines(d, entry, planned);
 
         ShowCheckListings(entry);
+        // T166: the same check drawn again - its new lines slide in and light, its changed ones light, its dropped ones fold away (line-new-motion,
+        // line-lit, line-gone-fold in Theme/Motion.cs); another check - its item, price and listings slide in from its side, as a switch does (UAN12).
+        // CLAUDE-CHOICE(check-switch-slide): picking another check in the list (or a new copy landing) slides the item card's content, its price and
+        // its listings in by the check's place in the list, the same 10 px and 180 ms as a tab | IMPLIES: the same check drawn again (a price
+        // arriving, a tick) moves nothing; a check opened while the page is hidden does not slide.
+        Theme.Motion.RowsAfter(CheckDetail, drawn, entry);
+        var place = CheckList.Items.IndexOf(entry);
+        Theme.Motion.Switched(CheckDetail, "check detail", entry, place);
+        Theme.Motion.Switched(CheckPriceArea, "check price", entry, place);
+        Theme.Motion.Switched(CheckListings, "check listings", entry, place);
     }
 
     /// <summary>
@@ -1516,6 +1533,7 @@ public partial class MainWindow
                 },
             };
             list.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler((_, _) => popup.IsOpen = false));
+            Theme.Motion.SetPopupFade(popup, true); // T166: fades in and out on the shared timings, as the other small pop-ups (popup-fade-shared)
             popup.IsOpen = true;
         };
         return more;
@@ -2065,9 +2083,28 @@ public partial class MainWindow
     {
         if (folded) _foldedListingGroups.Add(info.Words);
         else _foldedListingGroups.Remove(info.Words);
+        void Pin()
+        {
+            if (CheckListings.Parent is ScrollViewer viewer)
+                _ = Dispatcher.BeginInvoke(() => PinListingHeads(viewer), System.Windows.Threading.DispatcherPriority.Loaded);
+        }
+        // T166 (his pick A: "every fold and editor closes as smoothly as it opens"): his click folds a group's cards away (Theme.Motion.ExpandOut) and
+        // opens them by growing (ExpandIn); a group drawn folded or open (a new check, a redraw) is as before, at once.
+        if (folded && info.Body is FrameworkElement { IsVisible: true } closing)
+        {
+            ShowListingGroupFolded(head, closing, false);
+            info.Folded = true;
+            info.Chevron.Text = ListingChevron(true);
+            Theme.Motion.ExpandOut(closing, () =>
+            {
+                if (info.Folded && ReferenceEquals(info.Body, closing)) closing.Visibility = Visibility.Collapsed;
+                Pin();
+            });
+            return;
+        }
         ShowListingGroupFolded(head, info.Body!, folded);
-        if (CheckListings.Parent is ScrollViewer viewer)
-            _ = Dispatcher.BeginInvoke(() => PinListingHeads(viewer), System.Windows.Threading.DispatcherPriority.Loaded);
+        if (!folded && info.Body is FrameworkElement opening) Theme.Motion.ExpandIn(opening);
+        Pin();
     }
 
     /// <summary>Where a jump to a heading's group scrolls: the heading in its own place, under the headings stacked above it.</summary>

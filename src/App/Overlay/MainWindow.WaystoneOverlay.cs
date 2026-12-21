@@ -314,8 +314,9 @@ public partial class MainWindow
         var game = GameWindow.Find();
         if (!s.Open || s.Sight is not { } sight || GameWindow.ClientRectPx(game) is not { } px)
         {
-            Hide(_tabBar);
-            Hide(_tabRings);
+            // T166 (his pick A: "the overlays fade in and out"): the button and the rings fade as a whole (waystone-bar-fade, waystone-rings-fade).
+            _tabBar?.HideFaded();
+            _tabRings?.HideFaded();
             _overlaySaid = null;
             return;
         }
@@ -343,9 +344,9 @@ public partial class MainWindow
             _tabBar.Dim(under && !_readingPage, !sight.StepFree);
             _tabBar.ShowStep((sight.StepFree || sight.Hovered) && !_readingPage);
             _tabBar.PlaceOver(at, sight.Place, PageLayout.Of(sight.Kind));
-            if (!_tabBar.IsVisible) _tabBar.Show();
+            _tabBar.ShowFaded();
         }
-        else Hide(_tabBar);
+        else _tabBar.HideFaded();
 
         int? ringed = null;
         if (_highlightOn && !_readingPage && !_tabWatch.Dismissed(s) && s.Known is { } known && GameWindow.ToDips(px, _tabRings) is { } over)
@@ -355,12 +356,10 @@ public partial class MainWindow
             _tabRings.Show(rings);
             _tabRings.PlaceOver(over, (int)px.Height, sight.Place, PageLayout.Of(sight.Kind));
             _tabRings.InSight(s);
-            if (!_tabRings.IsVisible) _tabRings.Show();
+            _tabRings.ShowFaded();
         }
-        else Hide(_tabRings);
+        else _tabRings.HideFaded();
         SayOverlay(s, sight, bar, ringed);
-
-        static void Hide(Window? w) { if (w is { IsVisible: true }) w.Hide(); }
     }
 
     /// <summary>The overlay's last line in his log, so it is written again only when it changes; null when no page is open.</summary>

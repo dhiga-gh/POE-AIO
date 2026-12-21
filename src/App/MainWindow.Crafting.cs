@@ -627,6 +627,8 @@ public partial class MainWindow
             var bases = _e.Bases.Bases;
             for (var i = 0; i < bases.Count; i++) _baseRows.Add(RowFor(i, bases[i]));
             if (BasesGrid.ItemsSource != _baseRows) BasesGrid.ItemsSource = _baseRows;
+            // T166 (his pick A: "the lists that appear at once rise in like the others"): a base added rises in; the bases drawn again stay still.
+            Theme.Motion.RiseNew(BasesGrid, "crafting bases", x => x is BaseRow r ? SearchKey(r.Base) : null);
             BasesGrid.SelectedIndex = keep >= 0 && keep < _baseRows.Count ? keep : -1;
         }
         finally

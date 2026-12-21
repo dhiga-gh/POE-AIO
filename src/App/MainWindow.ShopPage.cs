@@ -221,6 +221,8 @@ public partial class MainWindow
         }
         var keep = (AskList.SelectedItem as AskRow)?.Item;
         AskList.ItemsSource = rows;
+        // T166: an item not shown before (by its place on the tab and its name) rises in; a redraw (its picture arriving) moves nothing.
+        Theme.Motion.RiseNew(AskList, "shop asks", x => x is AskRow r ? $"{r.Item.Listing.X}|{r.Item.Listing.Y}|{r.Item.Listing.Item.TypeLine}" : null);
         AskList.SelectedItem = rows.FirstOrDefault(r => ReferenceEquals(r.Item, keep));
         var (low, high, right, not, none) = AskCounts(shop);
         var priced = shop.Items.All(i => i.Price is not null);

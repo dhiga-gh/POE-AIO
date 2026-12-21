@@ -3,10 +3,10 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using PoE2PriceTool.App.Game;
+using PoE2PriceTool.App.Theme;
 
 namespace PoE2PriceTool.App.Agent;
 
@@ -15,8 +15,11 @@ namespace PoE2PriceTool.App.Agent;
 /// clicks and no focus (WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW, as the Alt overlay), so the game keeps the keyboard.
 /// CLAUDE-CHOICE(agent-panel-place): the top centre of the game's window, 6% of its height down (the screen's work area when the game is not found) |
 /// IMPLIES: it sits over the game's top bar area, away from the life and mana globes and the item under the pointer.
-/// CLAUDE-CHOICE(agent-panel-fade): the answer stays 8 s (and 1 s more per 60 characters past 120), then fades over 0.6 s; "didn't catch that" and errors
+/// CLAUDE-CHOICE(agent-panel-fade): the answer stays 8 s (and 1 s more per 60 characters past 120), then fades out; "didn't catch that" and errors
 /// stay 4 s / 10 s | IMPLIES: a long answer has time to be read; nothing has to be closed by hand.
+/// T166 (his pick A of 12-21 21:36 UTC, whose list said "the agent panel and the stray timings moved onto the shared ones, all obeying Performance
+/// mode"): the panel's face (Pane) fades in when it appears (Motion.Appear, MotionPopInMs) and out when its time is up (Motion.Hide, MotionPopOutMs), on the
+/// app's one curve; in Performance mode it comes and goes at once. Before, it showed at once and faded out over its own 0.6 s, straight (never stopped).
 /// THREADS: a window - every member on its own thread.
 /// </summary>
 public partial class AgentPanel : Window
@@ -140,8 +143,16 @@ public partial class AgentPanel : Window
         Set(HeardText, heard);
         Set(AnswerText, answer);
         Set(DidText, did);
-        BeginAnimation(OpacityProperty, null);
-        Opacity = 1;
+        // T166: the face fades in when the panel appears - from hidden, or called back while it fades out (a new question within the fade). The face is made
+        // visible before Place, which measures it.
+        // CLAUDE-CHOICE(agent-panel-refill-still): a panel already up (Listening -> Thinking -> a step -> the answer) is only filled again, never faded
+        // again | IMPLIES: it fades in once per question and out once when its time is up; a line that changes under it changes at once.
+        if (!IsVisible || _fadingOut || Pane.Visibility != Visibility.Visible)
+        {
+            _fadingOut = false;
+            Motion.Appear(Pane);
+            UnpinHitTest();
+        }
         Place();
         if (!IsVisible) Show();
         _fade.Stop();
@@ -158,13 +169,32 @@ public partial class AgentPanel : Window
         block.Visibility = text is { Length: > 0 } ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    /// <summary>A fade-out of the face is under way (FadeOut); a Show meanwhile calls it back (Motion.Appear), and then the window stays.</summary>
+    bool _fadingOut;
+
+    /// <summary>
+    /// The panel's time is up: its face fades out (Motion.Hide, MotionPopOutMs; at once in Performance mode) and the window is hidden when the fade ends, as
+    /// it was after the old 0.6 s fade. A Show during the fade brings the face back and the window is not hidden.
+    /// </summary>
     void FadeOut()
     {
         _fade.Stop();
-        var anim = new DoubleAnimation(1, 0, TimeSpan.FromSeconds(0.6));
-        anim.Completed += (_, _) => { if (Opacity <= 0.01) Hide(); };
-        BeginAnimation(OpacityProperty, anim);
+        if (_fadingOut) return;
+        _fadingOut = true;
+        Motion.Hide(Pane, () =>
+        {
+            _fadingOut = false;
+            UnpinHitTest();
+            if (IsVisible) Hide(); // not when it was closed during the fade (switched off): a closed window cannot be hidden
+        });
     }
+
+    /// <summary>
+    /// The face follows the window's IsHitTestVisible again (it has no value of its own in the XAML): the window is not hit-testable between questions, and
+    /// SetBusy makes it so only while a question runs, so the Cancel button must take its clicks from the window. Motion.Hide and Appear now put back the
+    /// face's own value (none); this is kept as a second guard.
+    /// </summary>
+    void UnpinHitTest() => Pane.ClearValue(IsHitTestVisibleProperty);
 
     void Place()
     {
@@ -185,6 +215,11 @@ public partial class AgentPanel : Window
     /// <summary>A picture of the panel as it shows now (Claude's check).</summary>
     public void SavePicture(string path)
     {
+        // CLAUDE-CHOICE(check-picture-at-rest): a picture taken while the face fades in (the check takes one right after ShowListening) is of the face at
+        // rest - the fade's hold or the fade itself is let go for the picture (a fade not yet begun still plays after it); one taken while it fades out is
+        // as drawn | IMPLIES: the check's pictures of the panel are whole, as before the fade moved onto the face (the old fade was the window's, which a
+        // picture of the face never saw); Claude's check runs only, the player's app never calls it.
+        if (!_fadingOut) Pane.BeginAnimation(OpacityProperty, null);
         Pane.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         Pane.Arrange(new Rect(Pane.DesiredSize));
         var w = Math.Max(1, (int)Math.Ceiling(Pane.ActualWidth));

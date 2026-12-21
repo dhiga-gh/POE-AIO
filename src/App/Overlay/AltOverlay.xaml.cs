@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using PoE2PriceTool.App.Theme;
 using PoE2PriceTool.Overlay;
 
 namespace PoE2PriceTool.App.Overlay;
@@ -120,6 +121,16 @@ public partial class AltOverlay : Window
     /// <param name="pointer">The pointer, in this window's units.</param>
     public void ShowBeside(Rect game, Point pointer)
     {
+        // T166 (his pick A of 12-21 21:36 UTC: "the small pop-ups and the overlays fade in and out"): the panel's face (Root) fades in when it appears - from
+        // hidden, or called back while it fades out - made visible before it is measured below. A panel already up is not faded again.
+        // CLAUDE-CHOICE(alt-overlay-fade): the Alt panel fades in (MotionPopInMs, 160 ms, after its first frame) and out when Alt is let go (MotionPopOutMs,
+        // 120 ms), at once in Performance mode; it is placed once, beside the pointer, and never follows it | IMPLIES: the lines are there from its first
+        // frame, faint for about a sixth of a second; after Alt it lingers 120 ms, taking no clicks (it never takes any).
+        if (!IsVisible || _fadingOut || Root.Visibility != Visibility.Visible)
+        {
+            _fadingOut = false;
+            Motion.Appear(Root);
+        }
         _scale = Math.Max(0.5, game.Height / DesignHeight);
         Scale.ScaleX = Scale.ScaleY = _scale;
         Root.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
@@ -130,6 +141,24 @@ public partial class AltOverlay : Window
         Left = at.X - PadLeft * _scale;
         Top = at.Y - PadTop * _scale;
         if (!IsVisible) Show();
+    }
+
+    /// <summary>A fade-out of the face is under way (HideFaded); ShowBeside meanwhile calls it back, and then the window stays.</summary>
+    bool _fadingOut;
+
+    /// <summary>
+    /// Alt let go (AltOverlayMode): the face fades out (Motion.Hide, MotionPopOutMs; at once in Performance mode or when it is not on screen) and the window
+    /// is hidden when the fade ends. ShowBeside during the fade brings the face back and the window is not hidden.
+    /// </summary>
+    public void HideFaded()
+    {
+        if (_fadingOut || !IsVisible) return;
+        _fadingOut = true;
+        Motion.Hide(Root, () =>
+        {
+            _fadingOut = false;
+            if (IsVisible) Hide(); // not when it was closed during the fade (switched off): a closed window cannot be hidden
+        });
     }
 
     /// <summary>
@@ -343,6 +372,10 @@ public partial class AltOverlay : Window
     /// <summary>The panel as drawn now, its shadow pad included, at 96 dpi and its present scale (1 = the design's 1080p pixels).</summary>
     internal BitmapSource Snapshot()
     {
+        // CLAUDE-CHOICE(check-picture-at-rest): the check's picture (taken 150 ms after ShowBeside, inside the 160 ms fade-in) is of the face at rest - the
+        // fade's hold or the fade itself is let go for it; one taken while it fades out is as drawn | IMPLIES: the check's pictures of the panel are whole,
+        // as before T166; Claude's check runs only.
+        if (!_fadingOut) Root.BeginAnimation(OpacityProperty, null);
         UpdateLayout();
         var w = Math.Max(1, (int)Math.Ceiling(Root.ActualWidth * _scale));
         var h = Math.Max(1, (int)Math.Ceiling(Root.ActualHeight * _scale));

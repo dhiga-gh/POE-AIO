@@ -94,6 +94,7 @@ public partial class CompendiumView
     /// <summary>Fills a grid: its groups cut to its width now, the columns kept on the grid (Tag) so a width change or a fold cuts again.</summary>
     void FillGrid(ItemsControl grid, IReadOnlyList<CardGroup> groups, bool headers)
     {
+        CancelFold(); // a section still folding away (FoldAway) is drawn as it now is at once
         var columns = ColumnsFor(grid.ActualWidth);
         grid.Tag = (groups, headers, columns);
         // round 79 (T152 design 1): the Modifiers grid draws its prefixes and suffixes side by side (CompendiumView.ModRows.cs ModRows)
@@ -206,16 +207,87 @@ public partial class CompendiumView
         for (DependencyObject? up = element; up is not null && grid is null; up = System.Windows.Media.VisualTreeHelper.GetParent(up))
             if (up == FamilyGrid || up == GemGrid) grid = (ItemsControl)up;
             else if (up == FamilyStickyBand) grid = FamilyGrid;
-        if (FoldsFor(grid) is var folds && !folds.Remove(band.Name)) folds.Add(band.Name);
         var fromPinned = grid == FamilyGrid && element.IsDescendantOf(FamilyStickyBand);
-        if (grid?.Tag is (IReadOnlyList<CardGroup> groups, bool headers, int _)) FillGrid(grid, groups, headers);
-        // Folded from the pinned band: its own band is brought to the top, so the next section follows it.
-        if (fromPinned && FamilyGrid.ItemsSource is List<object> now && now.FindIndex(r => r is SectionBand b && b.Name == band.Name) is var at and >= 0
-            && FindChild<VirtualizingStackPanel>(FamilyGrid) is { } stack)
-            stack.BringIndexIntoViewPublic(at);
-        if (grid == FamilyGrid && _pickedFamily is { } picked && !GridCards(FamilyGrid).Contains(picked)) PickFamily(null);
+        FinishFold(); // a click while a section still folds away: that fold is drawn done at once
+        if (FoldsFor(grid) is var folds && !folds.Remove(band.Name)) folds.Add(band.Name);
+        void Refill()
+        {
+            if (grid?.Tag is (IReadOnlyList<CardGroup> groups, bool headers, int _)) FillGrid(grid, groups, headers);
+            // Folded from the pinned band: its own band is brought to the top, so the next section follows it.
+            if (fromPinned && FamilyGrid.ItemsSource is List<object> now && now.FindIndex(r => r is SectionBand b && b.Name == band.Name) is var at and >= 0
+                && FindChild<VirtualizingStackPanel>(FamilyGrid) is { } stack)
+                stack.BringIndexIntoViewPublic(at);
+            if (grid == FamilyGrid && _pickedFamily is { } picked && !GridCards(FamilyGrid).Contains(picked)) PickFamily(null);
+        }
+        // T166 (his pick A: "every fold and editor closes as smoothly as it opens"): a section opened rises in (RiseNew, FillGrid); one folded folds away.
+        if (grid is null || !folds.Contains(band.Name) || !FoldAway(grid, band.Name, Refill)) Refill();
         if (grid == FamilyGrid) FamilyGrid.Focus(); // the keys work after a band's click, as after a card's (compendium-keys-open-section)
         e.Handled = true;
+    }
+
+    /// <summary>The rows of a section folding away now (FoldAway), the fill that follows them, and the turn they belong to.</summary>
+    readonly List<FrameworkElement> _folding = [];
+    Action? _foldRefill;
+    int _foldTurn;
+
+    /// <summary>
+    /// A section folded by its band's click: its rows on screen ease to nothing and fade (Motion.ExpandOut, 160 ms) while the rows under them move up,
+    /// and the grid is filled without them when they have gone (`refill`). False when nothing of the section is on screen (or Performance mode): the
+    /// caller fills at once.
+    /// CLAUDE-CHOICE(compendium-section-fold-away): the fold is read at once (his folds, the keys), the rows' fill waits for their fold to end; a click on
+    /// any band, a search, a class or a width change meanwhile draws the grid as it now is at once | IMPLIES: a folded section's cards close up under
+    /// its band like the price check's removed lines; its band shows its folded look (chevron, rounded foot) when the 160 ms end; two quick clicks show
+    /// the first fold done at once.
+    /// </summary>
+    bool FoldAway(ItemsControl grid, string section, Action refill)
+    {
+        if (Theme.Motion.Limited || !grid.IsVisible || grid.ItemsSource is not List<object> rows) return false;
+        var at = rows.FindIndex(r => r is SectionBand b && b.Name == section);
+        if (at < 0) return false;
+        var going = new List<FrameworkElement>();
+        for (var i = at + 1; i < rows.Count && rows[i] is not SectionBand; i++)
+            if (grid.ItemContainerGenerator.ContainerFromIndex(i) is FrameworkElement { IsLoaded: true, IsVisible: true, ActualHeight: > 0 } row) going.Add(row);
+        if (going.Count == 0) return false;
+        CancelFold();
+        var turn = _foldTurn;
+        var left = going.Count;
+        _folding.AddRange(going);
+        _foldRefill = refill;
+        foreach (var row in going)
+            Theme.Motion.ExpandOut(row, () =>
+            {
+                if (--left > 0 || turn != _foldTurn) return;
+                var then = _foldRefill;
+                _foldRefill = null;
+                _folding.Clear();
+                then?.Invoke();
+            });
+        return true;
+    }
+
+    /// <summary>A fold still moving is drawn done now: its rows put back as they were and the grid filled as it now is.</summary>
+    void FinishFold()
+    {
+        if (_foldRefill is not { } refill) return;
+        CancelFold();
+        refill();
+    }
+
+    /// <summary>A fold still moving is let go (the grid is about to be filled anew): its rows' motion stopped, its fill dropped.</summary>
+    void CancelFold()
+    {
+        _foldTurn++;
+        _foldRefill = null;
+        foreach (var row in _folding)
+        {
+            row.BeginAnimation(HeightProperty, null);
+            row.BeginAnimation(MarginProperty, null);
+            row.BeginAnimation(OpacityProperty, null);
+            // ExpandOut's own end (which a stopped motion never reaches) puts these back: a row the new fill reuses takes clicks at once (the rows have no value of their own).
+            row.ClearValue(IsHitTestVisibleProperty);
+            row.ClearValue(ClipToBoundsProperty);
+        }
+        _folding.Clear();
     }
 
     /// <summary>The cards a grid shows now (in its rows' order).</summary>

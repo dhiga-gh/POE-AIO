@@ -499,6 +499,7 @@ public partial class MainWindow
         var rows = _monitors.Runs.Select(r => new MonitorRow(r)).ToList();
         foreach (var row in rows) UpdateMonitorRow(row);
         MonitorList.ItemsSource = rows;
+        Theme.Motion.RiseNew(MonitorList, "monitor list", x => ((MonitorRow)x).Run); // T166: a monitor added rises in; the ones it had stay still
         MonitorList.SelectedItem = rows.FirstOrDefault(x => x.Run == selected) ?? rows.FirstOrDefault();
         return true;
     }
@@ -547,7 +548,12 @@ public partial class MainWindow
 
     MonitorRun? SelectedMonitor => (MonitorList.SelectedItem as MonitorRow)?.Run;
 
-    void MonitorList_SelectionChanged(object sender, SelectionChangedEventArgs args) => ShowMonitorDetail();
+    void MonitorList_SelectionChanged(object sender, SelectionChangedEventArgs args)
+    {
+        ShowMonitorDetail();
+        // T166 (his pick A; UAN12): another monitor picked - its detail and change cards slide in from its side in the list (the same one redrawn moves nothing).
+        Theme.Motion.Switched(MonitorDetailBody, "monitor detail", SelectedMonitor, MonitorList.SelectedIndex, closed: SelectedMonitor is null);
+    }
 
     /// <summary>
     /// The selected monitor - Dillon 12-06 06:50: "we should probably put the generic statistics at the top instead for it all, just so you can see it as

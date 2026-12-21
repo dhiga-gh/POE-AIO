@@ -303,6 +303,7 @@ public partial class MainWindow
                 + (x.Here > 0 ? $"\n{x.Here} on this page: click to ring {(x.Here == 1 ? "it" : "them")}" : "\nNone on this page"),
         }).ToList();
         WaystoneList.ItemsSource = lines;
+        Theme.Motion.RiseNew(WaystoneList, "waystone groups", x => ((WaystoneLine)x).Group); // T166: a group not shown before rises in; a redraw moves nothing
         WaystoneList.SelectedItem = _waystoneGroup is { } ringed ? lines.FirstOrDefault(l => l.Group == ringed) : null;
         var times = groups.Select(x => x.Price?.FromSearch.AtUtc.ToLocalTime()).OfType<DateTime>().ToList();
         WaystoneSub.Text = times.Count == 0 ? "not searched yet"

@@ -24,13 +24,14 @@ public partial class CompendiumView
     void WaystoneRegexOpen_Click(object sender, RoutedEventArgs e)
     {
         if (_regexEditorOpen) CloseRegexEditor();
-        WaystoneRegexPanel.Visibility = Visibility.Visible;
+        OpenPane(WaystoneRegexPanel);
         ShowWaystoneRegex();
         Theme.Motion.Switched(WaystoneRegexPanel, "compendium waystone regex", "open");
         Dispatcher.BeginInvoke(DispatcherPriority.Input, () => WsItemRarity.Focus());
     }
 
-    void WaystoneRegexClose_Click(object sender, RoutedEventArgs e) => WaystoneRegexPanel.Visibility = Visibility.Collapsed;
+    // T166: the builder fades out and is collapsed (ClosePane, compendium-pane-close-fade); its group forgets "open", so it slides in each time it opens.
+    void WaystoneRegexClose_Click(object sender, RoutedEventArgs e) => ClosePane(WaystoneRegexPanel, "compendium waystone regex");
 
     void WaystoneRegexBox_Changed(object sender, TextChangedEventArgs e) => ShowWaystoneRegex();
 

@@ -60,6 +60,7 @@ public partial class CompendiumView
         var words = SearchWords(Campaign);
         var zones = words.Length == 0 ? _act.Zones : _index.Acts.SelectMany(a => a.Zones).Where(z => CompendiumIndex.Matches(z.Search, words)).ToList();
         ZoneList.ItemsSource = zones;
+        Theme.Motion.RiseNew(ZoneList, "compendium ZoneList", z => z); // T166: compendium-lists-rise (CompendiumView.Uniques.cs); a zone is its row
         ZoneList.SelectedItem = _zone is not null && zones.Contains(_zone) ? _zone : zones.FirstOrDefault();
         ShowZone();
     }
@@ -177,6 +178,9 @@ public partial class CompendiumView
                 pictures.Add(new ZonePicture { Caption = $"{group.Key} {i + 1} of {list.Count}", Url = list[i].Url });
         }
         ZonePictures.ItemsSource = pictures;
+        // T166: compendium-lists-rise (CompendiumView.Uniques.cs) - a picture is known by its address (its row is made again at every draw), a note by its
+        // title and lines, so the guide's reading drawing the same zone again moves nothing
+        Theme.Motion.RiseNew(ZonePictures, "compendium ZonePictures", p => p is ZonePicture x ? x.Url : p);
         var layouts = pictures.Count(p => p.Caption.StartsWith(GuidePicture.Layout, StringComparison.Ordinal));
         ZonePictureCount.Text = pictures.Count == 0 ? "" : $"{layouts} {(layouts == 1 ? "layout" : "layouts")}" + (pictures.Count > layouts ? $" · {pictures.Count - layouts} clues" : "");
         NoPictures.Visibility = pictures.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -190,6 +194,7 @@ public partial class CompendiumView
                 : "The guide has no page for this zone.";
         var sections = zones.SelectMany(z => z.Sections).Where(s => s.Lines.Count > 0).ToList();
         ZoneNotes.ItemsSource = sections.Select(s => new { Title = s.Title.ToUpperInvariant(), s.Lines }).ToList();
+        Theme.Motion.RiseNew(ZoneNotes, "compendium ZoneNotes", n => n);
         NotesEmpty.Visibility = sections.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         NotesEmpty.Text = actMissing is not null ? "The guide's notes come with its act's page." : "The guide has no notes for this zone.";
         foreach (var p in pictures) _ = FetchPictureAsync(p);

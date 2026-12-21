@@ -8,6 +8,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Media.Media3D;
 using System.Windows.Threading;
 using PoE2PriceTool.App.Game;
+using PoE2PriceTool.App.Theme;
 
 namespace PoE2PriceTool.App.Campaign;
 
@@ -90,6 +91,8 @@ public partial class CampaignPanel : Window
     int _picture, _pictureLoad;
     bool _open, _allNotes, _clickThrough;
     bool _byF3; // open because he pressed F3 (not opened by itself on a new zone): only then do the notes take the mouse
+    // T166: shown over the game (its face appeared, Motion.Appear), and its face fading out (Motion.Hide) as the game left the front.
+    bool _overGame, _fadingOut;
 
     /// <summary>The check's stand-in for the game (a rectangle in this window's units, always "in front"); null in his game.</summary>
     public Rect? StandInGame { get; set; }
@@ -211,10 +214,33 @@ public partial class CampaignPanel : Window
         }
         if (game is not { } g)
         {
-            // Not in front (or minimised, or not running): nothing shows.
-            if (IsVisible) Hide();
+            // Not in front (or minimised, or not running): nothing shows. T166 (his pick A of 12-21 21:36 UTC: "the small pop-ups and the overlays fade in
+            // and out"): the face fades out (Motion.Hide, MotionPopOutMs; at once in Performance mode) and the window is hidden when the fade ends. The
+            // window lets every click through from the first moment of the fade, so a click there reaches what is in front, not the fading panel.
+            // CLAUDE-CHOICE(campaign-panel-fade): the panel fades in when the game comes in front (MotionPopInMs, 160 ms, after its first frame) and out
+            // when it leaves (MotionPopOutMs, 120 ms); opening and folding it (F3, a new zone, Fold) do not fade it | IMPLIES: after Alt+Tab away from the
+            // game the panel lingers 120 ms over the window he went to, taking no clicks; back in the game it fades in where it sits.
+            if (_overGame)
+            {
+                _overGame = false;
+                _fadingOut = true;
+                SetClickThrough(true);
+                Motion.Hide(Root, () =>
+                {
+                    _fadingOut = false;
+                    if (IsVisible) Hide(); // not when it was closed during the fade (switched off): a closed window cannot be hidden
+                });
+            }
+            else if (IsVisible && !_fadingOut) Hide();
             SetPollFast(false);
             return;
+        }
+        // A panel shown off the screen only to be measured (GameToDips) appears over the game here, faded in as one shown from hidden.
+        if (!_overGame || !IsVisible)
+        {
+            _overGame = true;
+            _fadingOut = false;
+            Motion.Appear(Root);
         }
         if (!IsVisible) Show();
         Fit(g);
@@ -842,6 +868,10 @@ public partial class CampaignPanel : Window
     /// <summary>The panel as drawn now, at 96 dpi (1 = the design's 1080p pixels when the scale is 1): for the check's pictures.</summary>
     public BitmapSource Snapshot()
     {
+        // CLAUDE-CHOICE(check-picture-at-rest): a picture taken while the face fades in (the check takes its first right after StartTracking) is of the face
+        // at rest - the fade's hold or the fade itself is let go for it; one taken while it fades out is as drawn | IMPLIES: the check's pictures of the
+        // panel are whole, as before T166; Claude's check runs only.
+        if (!_fadingOut) Root.BeginAnimation(OpacityProperty, null);
         UpdateLayout();
         var w = Math.Max(1, (int)Math.Ceiling(Root.ActualWidth * _scale));
         var h = Math.Max(1, (int)Math.Ceiling(Root.ActualHeight * _scale));

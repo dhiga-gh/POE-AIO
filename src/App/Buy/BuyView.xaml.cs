@@ -71,12 +71,19 @@ public partial class BuyView : UserControl
             };
             // the name takes the tile's colour (muted, white when picked or pointed at): a TextBlock of its own otherwise takes the app's white
             words.SetBinding(TextBlock.ForegroundProperty, new System.Windows.Data.Binding(nameof(Foreground)) { Source = tile });
-            tile.Checked += (_, _) => { _kind = kind; TabletArt.Source = _kindArt[kind].Source; BuildLines(); ShowSummary(); };
+            var order = KindPanel.Children.Count;
+            // T166 (his pick A: "the switching between things needs the animation"): another kind's lines slide in from its side, as a sub-tab does.
+            // CLAUDE-CHOICE(buy-kind-switch): a kind picked is a view switch of the lines (Motion.Switched, the tiles' order for the side) | IMPLIES: a
+            // tile to the right of the last one brings its lines in from the right, one to the left from the left; the same kind again moves nothing.
+            tile.Checked += (_, _) => { _kind = kind; TabletArt.Source = _kindArt[kind].Source; BuildLines(); Theme.Motion.Switched(LinesPanel, "buy tablet kind", kind, order); ShowSummary(); };
             KindPanel.Children.Add(tile);
             _ = ArtAsync(art, TabletPool.BaseOf(kind), kind == _kind ? TabletArt : null);
         }
         _ = ArtAsync(WaystoneArt, "Waystone (Tier 15)", null);
         BuildLines();
+        // What shows first is remembered without a motion (the page is not on screen yet), so the first switch slides from its own side.
+        Theme.Motion.Switched(LinesPanel, "buy tablet kind", _kind, 0);
+        Theme.Motion.Switched(WaystoneGrid, "buy result", "waystones", 0);
         _ready = true;
         ShowSummary();
     }
@@ -225,10 +232,27 @@ public partial class BuyView : UserControl
         words.SetBinding(TextBlock.ForegroundProperty, new System.Windows.Data.Binding(nameof(Foreground)) { Source = fold });
         var body = new StackPanel { Margin = new Thickness(14, 0, 14, 6) };
         AddLines(body, uncommon);
-        void Fold() { body.Visibility = fold.IsChecked == true ? Visibility.Visible : Visibility.Collapsed; chevron.Text = fold.IsChecked == true ? "\uE70D" : "\uE76C"; }
-        fold.Checked += (_, _) => { _uncommonOpen = true; Fold(); };
-        fold.Unchecked += (_, _) => { _uncommonOpen = false; Fold(); };
-        Fold();
+        void Chevron() => chevron.Text = fold.IsChecked == true ? "\uE70D" : "\uE76C";
+        // T166 (his pick A: "every fold and editor closes as smoothly as it opens"): the uncommon lines open in place (ExpandIn) and fold away
+        // (ExpandOut); the drawing of the lines (a kind picked, the page made) shows the fold as it is, at once.
+        // CLAUDE-CHOICE(buy-uncommon-fold-motion): the heading's click grows the lines' space and fades them in (160 ms), and a second click eases it back
+        // to nothing before the lines are collapsed; a click again while it closes opens it again | IMPLIES: the uncommon lines unfold and fold under their
+        // heading instead of popping in and out; what is asked does not change while the fold moves.
+        fold.Checked += (_, _) =>
+        {
+            _uncommonOpen = true;
+            Chevron();
+            body.Visibility = Visibility.Visible;
+            Theme.Motion.ExpandIn(body);
+        };
+        fold.Unchecked += (_, _) =>
+        {
+            _uncommonOpen = false;
+            Chevron();
+            Theme.Motion.ExpandOut(body, () => { if (fold.IsChecked != true) body.Visibility = Visibility.Collapsed; });
+        };
+        body.Visibility = fold.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        Chevron();
         LinesPanel.Children.Add(fold);
         LinesPanel.Children.Add(body);
     }
@@ -264,8 +288,25 @@ public partial class BuyView : UserControl
             Grid.SetColumn(box, 1);
             grid.Children.Add(box);
         }
-        tick.Checked += (_, _) => { _ticked.Add(line.Key); if (min is not null) min.Visibility = Visibility.Visible; ShowSummary(); };
-        tick.Unchecked += (_, _) => { _ticked.Remove(line.Key); if (min is not null) min.Visibility = Visibility.Collapsed; ShowSummary(); };
+        // CLAUDE-CHOICE(buy-min-box-motion): the least-roll box opens in its place when the line is ticked (ExpandIn) and closes the same way when it is
+        // unticked (ExpandOut, then collapsed); the tick and what is asked change at once | IMPLIES: the box grows and fades in beside the line, and
+        // shrinks and fades out, in 160 ms; the row keeps its height (its 28 px least) so nothing under it moves.
+        tick.Checked += (_, _) =>
+        {
+            _ticked.Add(line.Key);
+            if (min is not null)
+            {
+                min.Visibility = Visibility.Visible;
+                Theme.Motion.ExpandIn(min);
+            }
+            ShowSummary();
+        };
+        tick.Unchecked += (_, _) =>
+        {
+            _ticked.Remove(line.Key);
+            if (min is { } shown) Theme.Motion.ExpandOut(shown, () => { if (tick.IsChecked != true) shown.Visibility = Visibility.Collapsed; });
+            ShowSummary();
+        };
         _lines[line.Key] = (tick, min, line);
         return grid;
     }
@@ -333,6 +374,8 @@ public partial class BuyView : UserControl
         WaystonePanel.Visibility = Tablets ? Visibility.Collapsed : Visibility.Visible;
         TabletPanel.Visibility = Tablets ? Visibility.Visible : Visibility.Collapsed;
         AskScroll.ScrollToTop();
+        // T166 (his pick A: "the ... Buy page switches get the same slide as the other tabs"): Waystones (first) and Tablets (second) slide in from their side.
+        Theme.Motion.Switched(Tablets ? TabletPanel : WaystonePanel, "buy view", Tablets ? "tablets" : "waystones", Tablets ? 1 : 0);
         ShowSummary();
     }
 
@@ -410,9 +453,13 @@ public partial class BuyView : UserControl
     /// </summary>
     async void Act_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not FrameworkElement { DataContext: BuyRow row } || _host?.Act is not { } act) return;
+        if (sender is not FrameworkElement { DataContext: BuyRow row } button || _host?.Act is not { } act) return;
         row.CanAct = false;
+        var first = row.Said.Length == 0;
         row.Show(row.Travel ? "sending Travel to Hideout ..." : "sending Direct Whisper ...", Brush("OnSurfaceMuted"));
+        // CLAUDE-CHOICE(buy-said-line-opens): the line under the button opens in place (ExpandIn) the first time a press shows it; its later words
+        // change in place | IMPLIES: the listing's row grows smoothly to make room for "sending ..." instead of jumping; the press is sent at once.
+        if (first && button.Parent is Panel cell && cell.Children.OfType<TextBlock>().FirstOrDefault() is { } saidLine) Theme.Motion.ExpandIn(saidLine);
         string text;
         try
         {
@@ -464,8 +511,14 @@ public partial class BuyView : UserControl
             ? [.. r.Listings.Select(l => TabletRow.Of(l, _host.Buyer.Ex(l), _asked, this, r.Search.Id, r.Instant, canAct))]
             : [.. r.Listings.Select(l => WaystoneRow.Of(l, _host.Buyer.Ex(l), this, r.Search.Id, r.Instant, canAct))];
         foreach (var row in rows) _ = row.ArtAsync();
-        if (_resultIsTablets) TabletGrid.ItemsSource = rows;
-        else WaystoneGrid.ItemsSource = rows;
+        var grid = _resultIsTablets ? TabletGrid : WaystoneGrid;
+        grid.ItemsSource = rows;
+        // T166 (his pick A: "the lists that appear at once rise in like the others"): the other kind's table slides in from its side (Waystones first,
+        // Tablets second), and the listings new to the table rise.
+        // CLAUDE-CHOICE(buy-rows-rise): a listing is known by the trade site's id of it, against the table's last fill | IMPLIES: a new search's listings
+        // rise 20 ms apart; Show more raises only the ones it added; the same search again, a sort or a buy press moves nothing.
+        Theme.Motion.Switched(grid, "buy result", _resultIsTablets ? "tablets" : "waystones", _resultIsTablets ? 1 : 0);
+        Theme.Motion.RiseNew(grid, "buy " + grid.Name, r => r is BuyRow { Listing.Id: { Length: > 0 } id } ? id : r);
         ResultTitle.Text = _resultIsTablets ? "Tablets listed" : "Waystones listed";
         ResultCount.Text = $"{r.Search.Total:N0} listed - {r.Listings.Count} shown";
         var counted = !_resultIsTablets && r.Dropped

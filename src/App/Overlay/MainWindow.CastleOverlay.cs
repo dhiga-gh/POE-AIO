@@ -125,7 +125,7 @@ public partial class MainWindow
         CastleWarState.Changed -= OnCastleWarChanged;
         _castlePickWindow?.Close();
         _castleMarks?.Close();
-        _castleBar?.Close();
+        _castleBar?.HideFaded(_castleBar.Close); // T166: the bar fades out when the arrows are switched off (castle-bar-fade)
         _castleSight?.Dispose();
         (_castlePickWindow, _castleMarks, _castleBar, _castleSight) = (null, null, null, null);
         (_castleAnchor, _castleDragLast, _castleMarkFor) = (null, null, -1);
@@ -146,13 +146,13 @@ public partial class MainWindow
         var picking = _castlePickWindow is not null;
         if (GameWindow.ClientRectPx(hwnd) is not { } gamePx || !(picking || GameWindow.IsForeground(hwnd)))
         {
-            if (_castleBar.IsVisible) _castleBar.Hide();
+            _castleBar.HideFaded();
             if (_castleMarks.IsVisible) _castleMarks.Hide();
             _castleDragLast = null;
             if (_castleHolding) (_castleHolding, _castleHeldStamp, _sightBusy) = (false, 0, false); // the game left the front before the pick opened
             return;
         }
-        if (!_castleBar.IsVisible) { _castleBar.Show(); _castleDirty = true; }
+        if (_castleBar.ShowFaded()) _castleDirty = true;
         if (GameWindow.ToDips(gamePx, _castleBar) is not { } game) return;
         _castleBar.PlaceOver(game);
         if (DateTime.UtcNow - _castleReadAt > TimeSpan.FromMinutes(5))

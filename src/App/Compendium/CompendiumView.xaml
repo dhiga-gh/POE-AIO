@@ -18,7 +18,12 @@
         <SolidColorBrush x:Key="TealSoft" Color="{StaticResource AccentTealColor}" Opacity="0.15"/>
 
         <!-- a pill of a segmented control: the sub-tabs, Prefixes / Suffixes, the acts. Picked: white with dark text, SemiBold; Tag = its count, faint -->
+        <!-- CLAUDE-CHOICE(compendium-text-ease): a pill eases on the control itself too (Motion.Ease on the RadioButton, as the theme's TabItem and
+             DashedButton do) and on its count, so its words' grey to white on hover, and to dark when picked, ease with the fill that already eased |
+             IMPLIES: a sub-tab, act or side pointed at brightens its words smoothly instead of snapping; the weight change of a picked pill still jumps;
+             Performance mode: at once. (The tag chips' words are their family's colour, set on each chip, so their hover does not change them.) -->
         <Style x:Key="PillTab" TargetType="RadioButton">
+            <Setter Property="theme:Motion.Ease" Value="Hover"/>
             <Setter Property="Foreground" Value="{StaticResource OnSurfaceMuted}"/>
             <Setter Property="FontSize" Value="{StaticResource LabelMd}"/>
             <Setter Property="FontWeight" Value="Medium"/>
@@ -37,7 +42,7 @@
                                     </ContentPresenter.Resources>
                                 </ContentPresenter>
                                 <TextBlock x:Name="Count" Text="{TemplateBinding Tag}" Margin="6,0,0,0" FontWeight="Normal" VerticalAlignment="Center"
-                                           Foreground="{StaticResource OnSurfaceFaint}"/>
+                                           Foreground="{StaticResource OnSurfaceFaint}" theme:Motion.Ease="Select"/>
                             </StackPanel>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -409,7 +414,10 @@
 
         <!-- round 79 (T152 design 1): a base's tile in the Modifiers base strip - 54 px square, the faint bubble; picked, indigo under an indigo ring and a
              soft glow (the selection's aurora only) -->
+        <!-- T166 (his pick A: "the hover gaps"): the tile's fill and rim ease to the hover's and the pick's (Motion.Ease, 120 ms); the pick's glow still
+             shows at once (Motion.Ease does not ease an effect) -->
         <Style x:Key="BaseTileBox" TargetType="Border">
+            <Setter Property="theme:Motion.Ease" Value="Hover"/>
             <Setter Property="Width" Value="54"/>
             <Setter Property="Height" Value="54"/>
             <Setter Property="CornerRadius" Value="12"/>
@@ -918,8 +926,9 @@
                                                     <DropShadowEffect Color="{StaticResource AccentIndigoColor}" BlurRadius="22" ShadowDepth="0" Opacity="0.55"/>
                                                 </Border.Effect>
                                             </Border>
+                                            <!-- T166 ("the hover gaps"): the bubble's fill, rim and fade ease to the hover's, the opened one's and a dimmed one's (Motion.Ease) -->
                                             <Border x:Name="Bubble" CornerRadius="14" Background="{StaticResource BubbleFill}" BorderBrush="{StaticResource BubbleRing}" BorderThickness="1"
-                                                    Padding="10,6,12,6">
+                                                    Padding="10,6,12,6" theme:Motion.Ease="Hover">
                                                 <DockPanel>
                                                     <DockPanel x:Name="Head" DockPanel.Dock="Top" Background="Transparent" Cursor="Hand" MouseLeftButtonUp="FamilyCard_Click"
                                                                ToolTip="{Binding Text}">

@@ -254,7 +254,10 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="Bd" Background="Transparent" CornerRadius="9" theme:Motion.Ease="Hover">
-                            <TextBlock Text="{TemplateBinding Content}" FontFamily="{StaticResource IconFont}" FontSize="15" Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <!-- CLAUDE-CHOICE(filter-pen-ease): the eye's grey to white on hover eases with its fill (Motion.Ease, 120 ms) | IMPLIES: the
+                                 eye brightens smoothly; Performance mode: at once. -->
+                            <TextBlock Text="{TemplateBinding Content}" FontFamily="{StaticResource IconFont}" FontSize="15" Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       theme:Motion.Ease="Hover"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="{StaticResource Glass}"/><Setter Property="Foreground" Value="{StaticResource OnSurface}"/></Trigger>
@@ -283,9 +286,11 @@
                                 <ControlTemplate TargetType="Button">
                                     <StackPanel Background="Transparent">
                                         <local:DropLabel Look="{Binding Look}" Words="{Binding Sample}" Rarity="{Binding Rarity}" MaxWidth="160" Opacity="{Binding Dim}"/>
+                                        <!-- CLAUDE-CHOICE(filter-pen-ease): the bracket's look words and pen, faint to white on hover, ease (Motion.Ease, 120 ms) |
+                                             IMPLIES: they brighten smoothly when the pointer is on the look; Performance mode: at once. -->
                                         <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                                            <TextBlock x:Name="W" Text="{Binding Words}" Style="{StaticResource SmallText}" Foreground="{StaticResource OnSurfaceFaint}" MaxWidth="148" TextTrimming="CharacterEllipsis" ToolTip="{Binding Words}"/>
-                                            <TextBlock x:Name="Pen" Text="&#xE70F;" FontFamily="{StaticResource IconFont}" FontSize="10" Foreground="{StaticResource OnSurfaceFaint}" VerticalAlignment="Center" Margin="6,1,0,0"/>
+                                            <TextBlock x:Name="W" Text="{Binding Words}" Style="{StaticResource SmallText}" Foreground="{StaticResource OnSurfaceFaint}" MaxWidth="148" TextTrimming="CharacterEllipsis" ToolTip="{Binding Words}" theme:Motion.Ease="Hover"/>
+                                            <TextBlock x:Name="Pen" Text="&#xE70F;" FontFamily="{StaticResource IconFont}" FontSize="10" Foreground="{StaticResource OnSurfaceFaint}" VerticalAlignment="Center" Margin="6,1,0,0" theme:Motion.Ease="Hover"/>
                                         </StackPanel>
                                     </StackPanel>
                                     <ControlTemplate.Triggers>
@@ -444,7 +449,10 @@
                         <Button.Template>
                             <ControlTemplate TargetType="Button">
                                 <DockPanel Background="Transparent">
-                                    <TextBlock x:Name="Pen" DockPanel.Dock="Right" Text="&#xE70F;" FontFamily="{StaticResource IconFont}" FontSize="12" Foreground="{StaticResource OnSurfaceFaint}" VerticalAlignment="Top" Margin="8,5,2,0"/>
+                                    <!-- CLAUDE-CHOICE(filter-pen-ease): the pen's faint to white on hover eases (Motion.Ease, 120 ms) | IMPLIES: the rename pen
+                                         brightens smoothly; Performance mode: at once. -->
+                                    <TextBlock x:Name="Pen" DockPanel.Dock="Right" Text="&#xE70F;" FontFamily="{StaticResource IconFont}" FontSize="12" Foreground="{StaticResource OnSurfaceFaint}" VerticalAlignment="Top" Margin="8,5,2,0"
+                                               theme:Motion.Ease="Hover"/>
                                     <TextBlock Text="{TemplateBinding Content}" Style="{StaticResource TitleSmText}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="46"/>
                                 </DockPanel>
                                 <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Pen" Property="Foreground" Value="{StaticResource OnSurface}"/></Trigger></ControlTemplate.Triggers>
@@ -460,7 +468,10 @@
                             <TextBlock Text="&#xE70D;" FontFamily="{StaticResource IconFont}" FontSize="8" VerticalAlignment="Center" Margin="8,1,0,0"/>
                         </StackPanel>
                     </Button>
-                    <Popup x:Name="FiltersPopup" PlacementTarget="{Binding ElementName=FiltersButton}" Placement="Bottom" VerticalOffset="6" StaysOpen="False" AllowsTransparency="True">
+                    <!-- T166 (his pick A: "the small pop-ups and the overlays fade in and out"): on the shared timings (Motion.PopupFade); FiltersBox has
+                         its own opaque Surface fill -->
+                    <Popup x:Name="FiltersPopup" PlacementTarget="{Binding ElementName=FiltersButton}" Placement="Bottom" VerticalOffset="6" StaysOpen="False" AllowsTransparency="True"
+                           theme:Motion.PopupFade="True">
                         <Border x:Name="FiltersBox" Background="{StaticResource Surface}" BorderBrush="{StaticResource OutlineStrong}" BorderThickness="1" CornerRadius="{StaticResource RadiusMd}" Padding="10,8,10,10" Width="340">
                             <StackPanel x:Name="FiltersPanel"/>
                         </Border>

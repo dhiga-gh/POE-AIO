@@ -164,8 +164,11 @@
                             <Border x:Name="Track" DockPanel.Dock="Right" Width="44" Height="24" CornerRadius="12" VerticalAlignment="Center" Margin="12,0,0,0"
                                     theme:Motion.Ease="Select"
                                     Background="{StaticResource Glass}" BorderBrush="{StaticResource OutlineStrong}" BorderThickness="1">
+                                <!-- CLAUDE-CHOICE(toggle-knob-fill): the knob's grey to white eases with the track (Motion.Ease, 150 ms) while the knob glides
+                                     to its side (Motion.SlidePlace, knob-glide) | IMPLIES: a switch flipped slides its knob across as the track and the knob's colour
+                                     fade in; Performance mode: all at once. -->
                                 <Ellipse x:Name="Knob" Width="18" Height="18" Margin="2,0" HorizontalAlignment="Left" VerticalAlignment="Center"
-                                         Fill="{StaticResource OnSurfaceMuted}"/>
+                                         Fill="{StaticResource OnSurfaceMuted}" theme:Motion.Ease="Select" theme:Motion.SlidePlace="True"/>
                             </Border>
                             <ContentPresenter VerticalAlignment="Center"/>
                         </DockPanel>
@@ -241,6 +244,9 @@
     </Style>
     <!-- a dashed "+ Add" place (the outcome editor's + Add a prefix, the picker's open places) -->
     <Style x:Key="DashedButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <!-- CLAUDE-CHOICE(dashed-text-ease): the button itself eases (Motion.Ease on the Button, as the TabItem's text does), so its words' grey to white
+             on hover eases with the fill in 120 ms | IMPLIES: "+ Add" places brighten smoothly instead of the words snapping; Performance mode: at once. -->
+        <Setter Property="theme:Motion.Ease" Value="Hover"/>
         <Setter Property="Foreground" Value="{StaticResource OnSurfaceMuted}"/>
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="Template">
@@ -280,14 +286,17 @@
                     <StackPanel Orientation="Horizontal" Background="Transparent">
                         <Border x:Name="Box" Width="16" Height="16" Background="Transparent" BorderBrush="#38FFFFFF" theme:Motion.Ease="Select"
                                 BorderThickness="1.5" CornerRadius="5" VerticalAlignment="Center">
+                            <!-- CLAUDE-CHOICE(tick-by-opacity): the tick is always there, see-through until ticked (Opacity 0 to 1, eased by Motion.Ease in
+                                 150 ms with the box's indigo), in place of Collapsed to Visible, which cannot ease | IMPLIES: a tick fades in and out with its box
+                                 instead of popping; the box's size and the click area are as before; Performance mode: at once. -->
                             <Path x:Name="Mark" Data="M3.2,7.6 L6.2,10.4 L11.6,4.6" Stroke="White" StrokeThickness="2" StrokeStartLineCap="Round"
-                                  StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Collapsed" Margin="-0.5,-0.5,0,0"/>
+                                  StrokeEndLineCap="Round" StrokeLineJoin="Round" Opacity="0" Margin="-0.5,-0.5,0,0" theme:Motion.Ease="Select"/>
                         </Border>
                         <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True"/>
                     </StackPanel>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Mark" Property="Visibility" Value="Visible"/>
+                            <Setter TargetName="Mark" Property="Opacity" Value="1"/>
                             <Setter TargetName="Box" Property="Background" Value="{StaticResource AccentIndigo}"/>
                             <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource AccentIndigo}"/>
                         </Trigger>
@@ -319,7 +328,10 @@
                     <StackPanel Orientation="Horizontal" Background="Transparent">
                         <Grid Width="16" Height="16" VerticalAlignment="Center">
                             <Ellipse x:Name="Ring" Stroke="#38FFFFFF" StrokeThickness="2" theme:Motion.Ease="Select"/>
-                            <Ellipse x:Name="Dot" Width="6" Height="6" Fill="White" Visibility="Collapsed"/>
+                            <!-- CLAUDE-CHOICE(dot-by-opacity): the dot is always there, see-through until picked (Opacity 0 to 1, eased by Motion.Ease in 150 ms
+                                 with the ring's indigo), in place of Collapsed to Visible, which cannot ease | IMPLIES: a picked choice's dot fades in instead of
+                                 popping; the ring's thickening (2 to 5) still jumps, as Motion.Ease does not ease a thickness; Performance mode: at once. -->
+                            <Ellipse x:Name="Dot" Width="6" Height="6" Fill="White" Opacity="0" theme:Motion.Ease="Select"/>
                         </Grid>
                         <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True"/>
                     </StackPanel>
@@ -327,7 +339,7 @@
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="Ring" Property="Stroke" Value="{StaticResource AccentIndigo}"/>
                             <Setter TargetName="Ring" Property="StrokeThickness" Value="5"/>
-                            <Setter TargetName="Dot" Property="Visibility" Value="Visible"/>
+                            <Setter TargetName="Dot" Property="Opacity" Value="1"/>
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.45"/>
@@ -426,8 +438,10 @@
                                 </ControlTemplate>
                             </TextBox.Template>
                         </TextBox>
+                        <!-- T166 (his pick A: "the small pop-ups and the overlays fade in and out"): the list opens and closes on the shared timings
+                             (Motion.PopupFade, in place of WPF's own Fade); its Border below has its own opaque Surface fill -->
                         <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" Focusable="False"
-                               AllowsTransparency="True" PopupAnimation="Fade" VerticalOffset="4">
+                               AllowsTransparency="True" theme:Motion.PopupFade="True" VerticalOffset="4">
                             <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource OutlineStrong}" BorderThickness="1" CornerRadius="{StaticResource RadiusMd}"
                                     Padding="4" Margin="0,0,12,12"
                                     MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"

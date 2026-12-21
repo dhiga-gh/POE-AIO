@@ -1462,7 +1462,7 @@
                                         <TextBlock Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"><Run Text="Edit the files"/><Run Text="  &#xE70D;" FontFamily="{StaticResource IconFont}" FontSize="8"/></TextBlock>
                                     </Button>
                                     <Popup x:Name="BasesFilesPopup" DockPanel.Dock="Right" PlacementTarget="{Binding ElementName=BasesFilesButton}" Placement="Bottom"
-                                           StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade" VerticalOffset="4">
+                                           StaysOpen="False" AllowsTransparency="True" theme:Motion.PopupFade="True" VerticalOffset="4"><!-- T166: on the shared timings (popup-fade-shared) -->
                                         <Border Background="{StaticResource Surface}" BorderBrush="{StaticResource OutlineStrong}" BorderThickness="1"
                                                 CornerRadius="{StaticResource RadiusMd}" Padding="4" Margin="0,0,12,12">
                                             <Border.Effect>
@@ -1769,9 +1769,12 @@
                         <Setter Property="Template">
                             <Setter.Value>
                                 <ControlTemplate TargetType="CheckBox">
-                                    <Border x:Name="Track" Width="44" Height="24" CornerRadius="12" Background="{StaticResource Glass}" BorderBrush="{StaticResource OutlineStrong}" BorderThickness="1">
+                                    <Border x:Name="Track" Width="44" Height="24" CornerRadius="12" Background="{StaticResource Glass}" BorderBrush="{StaticResource OutlineStrong}" BorderThickness="1"
+                                            theme:Motion.Ease="Select">
+                                        <!-- T166 (his pick A: "the hover gaps"): the track's fill and the knob's colour ease (Motion.Ease) and the knob glides to its
+                                             side (Motion.SlidePlace, knob-glide), as Settings' switches do. -->
                                         <Border x:Name="Knob" Width="16" Height="16" CornerRadius="8" Background="{StaticResource OnSurfaceMuted}" HorizontalAlignment="Left"
-                                                VerticalAlignment="Center" Margin="3,0,3,0"/>
+                                                VerticalAlignment="Center" Margin="3,0,3,0" theme:Motion.Ease="Select" theme:Motion.SlidePlace="True"/>
                                     </Border>
                                     <ControlTemplate.Triggers>
                                         <Trigger Property="IsChecked" Value="True">
@@ -1936,7 +1939,10 @@
                                 <!-- CLAUDE-CHOICE(history-height): the history's days and hours scroll inside at most 420 px | IMPLIES: a day opened with many
                                      searches scrolls in its own place; the rest of the pane stays where it is. -->
                                 <ListBox x:Name="LiveHistoryList" MaxHeight="420" ScrollViewer.CanContentScroll="False" ItemContainerStyleSelector="{StaticResource LiveHistoryStyles}"
-                                         MouseDoubleClick="LiveHistory_DoubleClick" MouseRightButtonUp="LiveHistory_RightClick" PreviewMouseWheel="LiveInnerList_PreviewMouseWheel">
+                                         MouseDoubleClick="LiveHistory_DoubleClick" MouseRightButtonUp="LiveHistory_RightClick" PreviewMouseWheel="LiveInnerList_PreviewMouseWheel"
+                                         theme:Motion.RiseNew="True">
+                                    <!-- T166 (his pick A: "the lists that appear at once rise in like the others"): rows put into the history (an hour opened, a
+                                         search kept) rise in; rows it already had stay still (SyncKeptRows moves them in place). -->
                                     <!-- T84: the heads a row each, the cards side by side when the history is wide (the full-page view; history-cards-columns) -->
                                     <ListBox.ItemsPanel>
                                         <ItemsPanelTemplate>
@@ -2506,7 +2512,7 @@
                                  CLAUDE-CHOICE(monitor-one-scroll): one scroll area for the detail and the cards, not a minimum height for the cards |
                                  IMPLIES: on a short window "Searches for" scrolls away with the cards; the header with its buttons stays. -->
                             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                <Grid>
+                                <Grid x:Name="MonitorDetailBody">
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="Auto"/>
                                         <RowDefinition Height="*"/>
@@ -2649,8 +2655,10 @@
                                     Background="Transparent" Padding="12" SnapsToDevicePixels="True">
                                 <DockPanel>
                                     <Grid DockPanel.Dock="Left" Width="16" Height="16" VerticalAlignment="Top" Margin="0,2,8,0">
-                                        <Ellipse x:Name="Ring" Stroke="#38FFFFFF" StrokeThickness="2"/>
-                                        <Ellipse x:Name="Dot" Width="6" Height="6" Fill="White" Visibility="Collapsed"/>
+                                        <!-- T166 (his pick A: "the hover gaps"): the ring's colour and the dot ease in with the card (Motion.Ease "Select"); the dot
+                                             shows by its opacity, not its visibility, so it can fade, as the theme's RadioButton dot does (dot-by-opacity). -->
+                                        <Ellipse x:Name="Ring" Stroke="#38FFFFFF" StrokeThickness="2" theme:Motion.Ease="Select"/>
+                                        <Ellipse x:Name="Dot" Width="6" Height="6" Fill="White" Opacity="0" theme:Motion.Ease="Select"/>
                                     </Grid>
                                     <ContentPresenter/>
                                 </DockPanel>
@@ -2664,7 +2672,7 @@
                                     <Setter TargetName="Bd" Property="Background" Value="#1A6F7CFF"/>
                                     <Setter TargetName="Ring" Property="Stroke" Value="{StaticResource AccentIndigo}"/>
                                     <Setter TargetName="Ring" Property="StrokeThickness" Value="5"/>
-                                    <Setter TargetName="Dot" Property="Visibility" Value="Visible"/>
+                                    <Setter TargetName="Dot" Property="Opacity" Value="1"/>
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>

@@ -246,6 +246,8 @@ public partial class FilterView
         b.Click += (_, _) =>
         {
             var popup = new Popup { PlacementTarget = b, Placement = PlacementMode.Bottom, VerticalOffset = 6, StaysOpen = false, AllowsTransparency = true };
+            // T166 (his pick A: "the small pop-ups and the overlays fade in and out"): on the shared timings; SoundPick has its own opaque Surface fill.
+            Motion.SetPopupFade(popup, true);
             popup.Child = Voices(number, file, volume, () => popup.IsOpen = false);
             popup.IsOpen = true;
         };
@@ -340,6 +342,8 @@ public partial class FilterView
         {
             _colour = new ColourPick(now, Used());
             var popup = new Popup { PlacementTarget = chip, Placement = PlacementMode.Bottom, VerticalOffset = 6, StaysOpen = false, AllowsTransparency = true, Child = _colour };
+            // T166 (his pick A): on the shared timings; ColourPick has its own opaque Surface fill.
+            Motion.SetPopupFade(popup, true);
             var picked = now;
             _colour.Trying += c =>
             {

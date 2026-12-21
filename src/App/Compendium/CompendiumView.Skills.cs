@@ -51,6 +51,9 @@ public partial class CompendiumView
         };
         GemGroupPanel.Visibility = menu.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         GemGroupList.ItemsSource = menu;
+        // T166 (his pick A: "the lists that appear at once rise in like the others"): the second menu's groups rise as the grid's cards do, each known by
+        // its kind and name (compendium-lists-rise, CompendiumView.Uniques.cs).
+        Theme.Motion.RiseNew(GemGroupList, "compendium GemGroupList", g => g is GemGroup x ? kind.Kind + " / " + x.Name : g);
         GemGroupList.SelectedIndex = menu.Count > 0 ? 0 : -1;
         ApplyGemFilter();
     }
@@ -124,12 +127,24 @@ public partial class CompendiumView
         if (_pickedGem is not null) _pickedGem.IsPicked = false;
         _pickedGem = gem;
         if (gem is not null) gem.IsPicked = true;
-        GemDetail.DataContext = gem;
-        // CLAUDE-CHOICE(compendium-gem-level-pick): the detail opens on the gem's level 1; its level pills pick any other (the top level is the last
-        // pill) | IMPLIES: a level's tooltip (cost, cast time, damage, stat lines) is one click away; level 1 is what a new gem shows.
-        GemLevelPills.SelectedIndex = gem is { HasLevelViews: true } ? 0 : -1;
-        GemDetailPanel.Visibility = gem is null ? Visibility.Collapsed : Visibility.Visible;
-        Theme.Motion.Switched(GemDetailPanel, "compendium gem detail", gem?.Name); // UAN12: another card's detail slides in (keyed by the gem's name, not its card object - F1)
+        if (gem is null)
+        {
+            // T166: the detail fades out showing the gem it had; it is emptied once it has gone (ClosePane, compendium-pane-close-fade).
+            ClosePane(GemDetailPanel, "compendium gem detail", () =>
+            {
+                GemDetail.DataContext = null;
+                GemLevelPills.SelectedIndex = -1;
+            });
+        }
+        else
+        {
+            OpenPane(GemDetailPanel);
+            GemDetail.DataContext = gem;
+            // CLAUDE-CHOICE(compendium-gem-level-pick): the detail opens on the gem's level 1; its level pills pick any other (the top level is the last
+            // pill) | IMPLIES: a level's tooltip (cost, cast time, damage, stat lines) is one click away; level 1 is what a new gem shows.
+            GemLevelPills.SelectedIndex = gem.HasLevelViews ? 0 : -1;
+            Theme.Motion.Switched(GemDetailPanel, "compendium gem detail", gem.Name); // UAN12: another card's detail slides in (keyed by the gem's name, not its card object - F1)
+        }
         _gemPlace = gem is null ? -1 : place >= 0 ? place : PlaceIn(GemGrid, gem, _gemPlace);
         if (gem is not null) Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () => ScrollToCard(GemGrid, PlaceIn(GemGrid, gem, _gemPlace)));
     }

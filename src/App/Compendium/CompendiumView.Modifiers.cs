@@ -130,6 +130,8 @@ public partial class CompendiumView
         }
         TagFilters.ItemsSource = null;
         TagFilters.ItemsSource = _tagFilters;
+        // T166: compendium-lists-rise (CompendiumView.Uniques.cs) - a chip is known by its class and tag, so the same class shown again moves nothing
+        Theme.Motion.RiseNew(TagFilters, "compendium TagFilters", t => t is TagFilter x ? cls.Id + " / " + x.Tag : t);
         var credit = CompendiumIndex.WeightCreditLine(cls);
         WeightCreditText.Text = credit;
         WeightCreditText.Visibility = credit.Length > 0 ? Visibility.Visible : Visibility.Collapsed;

@@ -166,7 +166,7 @@ public partial class MainWindow
     readonly Border _attemptButtons = new();
     readonly TextBox _attemptSearch = new();
     readonly ListBox _attemptFound = new() { MaxHeight = 300 };
-    readonly Popup _attemptPopup = new() { Placement = PlacementMode.Bottom, StaysOpen = true, AllowsTransparency = true, PopupAnimation = PopupAnimation.Fade, VerticalOffset = 4 };
+    readonly Popup _attemptPopup = new() { Placement = PlacementMode.Bottom, StaysOpen = true, AllowsTransparency = true, VerticalOffset = 4 };
     readonly WrapPanel _attemptLines = new() { Margin = new Thickness(0, 8, 0, 0) };
     readonly StackPanel _attemptTotal = new();
     readonly TextBlock _attemptHint = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(2, 0, 0, 8) };
@@ -220,6 +220,9 @@ public partial class MainWindow
         _attemptFound.Background = Brushes.Transparent;
         _attemptFound.BorderThickness = new Thickness(0);
         _attemptPopup.PlacementTarget = _attemptSearch;
+        // T166 (his pick A: "the small pop-ups and the overlays fade in and out"): the matches open and close on the shared timings, in place of WPF's own
+        // Fade (its own length, never stopped in Performance mode); the Border below has its own opaque Surface fill.
+        Theme.Motion.SetPopupFade(_attemptPopup, true);
         _attemptPopup.Child = new Border
         {
             Background = CraftRes("Surface"), BorderBrush = CraftRes("OutlineStrong"), BorderThickness = new Thickness(1), CornerRadius = (CornerRadius)FindResource("RadiusMd"),

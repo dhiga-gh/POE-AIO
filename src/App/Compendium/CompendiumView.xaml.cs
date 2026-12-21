@@ -312,6 +312,28 @@ public partial class CompendiumView : UserControl
     /// <summary>The picked sub-tab's pane (the timing lines time only a pane on screen).</summary>
     UIElement CurrentPane() => _sub switch { Campaign => CampaignPane, Uniques => UniquesPane, Skills => SkillsPane, Keywords => KeywordsPane, Regexes => RegexPane, Castles => CastlePane, Tree => TreePane, FilterBlade => FilterBladePane, _ => ModifiersPane };
 
+    /// <summary>
+    /// T166 (his pick A of 12-21 21:36 UTC, whose list said "every fold and editor closes as smoothly as it opens"): a detail or an editor on a pane's
+    /// right (the gem detail, the unique detail, the regex editor, the Waystone regex builder) - which slides in when it opens (Switched) - fades out when
+    /// it closes, then is collapsed and `then` runs; its group forgets what it showed, so the same card opened again slides in again.
+    /// CLAUDE-CHOICE(compendium-pane-close-fade): a right-hand pane closes with Motion.Hide (it stops taking clicks and keys at once, fades out over 120 ms,
+    /// then collapses), not ExpandOut - these panes are the pane's whole height, so folding their height would shrink them to their middle | IMPLIES: a
+    /// closed detail or editor fades where it stood; what sat beside it widens when the fade ends, as it did at once before; in Performance mode all of it
+    /// is at once.
+    /// </summary>
+    static void ClosePane(FrameworkElement pane, string group, Action? then = null)
+    {
+        Theme.Motion.Switched(pane, group, null, closed: true);
+        Theme.Motion.Hide(pane, then);
+    }
+
+    /// <summary>A right-hand pane opened: a close of it still fading ends now (Motion.Settle - its `then` runs first), so the fade cannot collapse it.</summary>
+    static void OpenPane(FrameworkElement pane)
+    {
+        Theme.Motion.Settle(pane);
+        pane.Visibility = Visibility.Visible;
+    }
+
     void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         SearchHint.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;

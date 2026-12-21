@@ -5,6 +5,8 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using PoE2PriceTool.Net;
+using PoE2PriceTool.Pricing;
 
 namespace PoE2PriceTool.App;
 
@@ -27,6 +29,11 @@ namespace PoE2PriceTool.App;
 ///                after a price arrives (fix F2) - needs POE2PT_CHECK_FIXTURE;
 ///   pulse        (no picture) the first search tab's live dots pulse, 2 s later the window is minimised (the CPU line while minimised, fix F3) and 10 s
 ///                after the trigger restored (the pulse running again is logged);
+///   lineadd      (POE2PT_CHECK_FIXTURE) a made-up "+60 total maximum Life" line added to the check shown, as "+ Add pseudo lines" adds one (T166:
+///                the new line grows in, slides 10 px and is lit);
+///   linechange   (the same) the check's first numbered line of its own given one more, through his line edit (ApplyLineEdit; T166: the line is lit);
+///   linegone     (the same) the check's first line with a ✕ taken off, through its ✕ (RemoveOwnLine; T166: the line folds away);
+///   checkswitch  (the same) the next check in the list picked (T166: the check slides in from its side);
 ///   browser      Item search is selected and 0.5 s and 1.5 s later the browser's own window (its HWND, where Windows draws it) and BrowserHost are read
 ///                and logged with the difference in px (fix F4).
 /// The trigger runs in its own turn of the window's thread, 0.25 s after the "before" picture (the fix G1: the picture is not in the motion's turn);
@@ -68,7 +75,7 @@ public partial class MainWindow
         void Trigger()
         {
             var taken = false;
-            var motionKind = kind switch { "dialog" => "popup", "dialogclose" => "popout", "stashredraw" or "stashswitch" or "cardreopen" => "switch", _ => kind };
+            var motionKind = kind switch { "dialog" => "popup", "dialogclose" => "popout", "stashredraw" or "stashswitch" or "cardreopen" or "checkswitch" => "switch", "lineadd" => "expand", "linechange" => "lit", "linegone" => "fold", _ => kind };
             if (pictured)
                 Theme.Motion.CaptureNext(motionKind, ms, (moved, held) =>
                 {
@@ -172,6 +179,37 @@ public partial class MainWindow
                     break;
                 case "cardreopen":
                     Log.Info($"Animation check cardreopen: the same card opened again, \"{(CompendiumPage.Content as Compendium.CompendiumView)?.CheckReopenStep(2)}\" (R1: it slides in)");
+                    break;
+                case "lineadd" or "linechange" or "linegone":
+                    if (CheckList.SelectedItem is not CheckEntry shownEntry)
+                    {
+                        Log.Info($"Animation check {kind}: no check shown - set POE2PT_CHECK_FIXTURE");
+                        break;
+                    }
+                    if (kind == "lineadd")
+                    {
+                        var added = new ItemMod { Kind = "pseudo", Text = "+60 total maximum Life", StatId = "pseudo.pseudo_total_life", ByYou = true };
+                        shownEntry.Item.Mods.Add(added);
+                        shownEntry.Added.Add(NotableMatcher.TickKey(added));
+                        MarkChanged(shownEntry);
+                        Log.Info($"Animation check lineadd: \"{added.Text}\" added");
+                    }
+                    else if (kind == "linechange" && shownEntry.Item.Mods.FirstOrDefault(m => m is { StatId: not null, ByYou: false } && System.Text.RegularExpressions.Regex.IsMatch(m.Text, @"\d")) is { } numbered)
+                    {
+                        var more = new System.Text.RegularExpressions.Regex(@"\d+").Replace(numbered.Text, n => (int.Parse(n.Value) + 1).ToString(), 1);
+                        ApplyLineEdit(shownEntry, numbered, more);
+                        Log.Info($"Animation check linechange: \"{numbered.Text}\" -> \"{more}\"");
+                    }
+                    else if (kind == "linegone" && shownEntry.Item.Mods.FirstOrDefault(m => !m.ByYou && CanTakeOff(shownEntry.Item, m)) is { } off)
+                    {
+                        RemoveOwnLine(shownEntry, off);
+                        Log.Info($"Animation check linegone: \"{off.Text}\" taken off");
+                    }
+                    else Log.Info($"Animation check {kind}: no line of the check shown to do it to");
+                    break;
+                case "checkswitch":
+                    if (CheckList.Items.Count > 1) CheckList.SelectedIndex = (CheckList.SelectedIndex + 1) % CheckList.Items.Count;
+                    Log.Info($"Animation check checkswitch: check {CheckList.SelectedIndex} of {CheckList.Items.Count} picked");
                     break;
                 case "idle":
                     LogMotionState(kind); // nothing done: what runs by itself (F2 / F3's baseline)

@@ -50,6 +50,8 @@ public partial class FilterView
         StartPick(item, rarities);
         (_popPart, _popOnly) = (part, only);
         var opened = _basePop = new Popup { Placement = PlacementMode.MousePoint, StaysOpen = false, AllowsTransparency = true, Child = BasePopBody() };
+        // T166 (his pick A: "the small pop-ups and the overlays fade in and out"): on the shared timings; BasePopBody's Border has its own opaque Surface fill.
+        Theme.Motion.SetPopupFade(opened, true);
         opened.Closed += (_, _) => { if (ReferenceEquals(_basePop, opened)) (_basePop, _popItem, _popPart, _popOnly) = (null, null, null, null); };
         opened.IsOpen = true;
     }

@@ -285,6 +285,8 @@ public partial class CompendiumView
         if (_sectionTabs.Count > 0 && !_sectionTabs.Any(t => t.IsCurrent)) _sectionTabs[0].IsCurrent = true;
         SectionTabs.ItemsSource = null;
         SectionTabs.ItemsSource = _sectionTabs;
+        // T166: compendium-lists-rise (CompendiumView.Uniques.cs) - a tab is known by its class and section, so the filter drawing them again moves nothing
+        Theme.Motion.RiseNew(SectionTabs, "compendium SectionTabs", t => t is SectionTab x ? _class?.Id + " / " + x.Name : t);
         SectionTabsBar.Visibility = _sectionTabs.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -363,6 +365,8 @@ public partial class CompendiumView
             file.Bases.Where(b => b.Class == cls.Id && !GameModRolls.IsSpecialRow(b)).OrderBy(b => b.DropLevel).ThenBy(b => b.Name, StringComparer.Ordinal).ToList();
         var tiles = bases.Select(b => new BaseTile { Base = b, Tags = new HashSet<string>(b.Tags, StringComparer.Ordinal) }).ToList();
         BaseStrip.ItemsSource = tiles;
+        // T166: compendium-lists-rise (CompendiumView.Uniques.cs) - a tile is known by its base (its tile is made again at every fill)
+        Theme.Motion.RiseNew(BaseStrip, "compendium BaseStrip", t => t is BaseTile { Base: { } b } ? b.Id : t);
         AllBasesTile.DataContext = _allBases;
         AllBasesCount.Text = NumText(bases.Count);
         BaseStripRow.Visibility = bases.Count > 0 ? Visibility.Visible : Visibility.Collapsed;

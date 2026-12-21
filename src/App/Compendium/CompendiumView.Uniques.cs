@@ -30,6 +30,12 @@ public partial class CompendiumView
         var pairs = new List<UniquePair>();
         for (var i = 0; i < shown.Count; i += 2) pairs.Add(new UniquePair(shown[i], i + 1 < shown.Count ? shown[i + 1] : null));
         UniquePairs.ItemsSource = pairs;
+        // T166 (his pick A: "the lists that appear at once rise in like the others"): the pairs of cards rise as the Skills and Modifiers grids' rows do.
+        // CLAUDE-CHOICE(compendium-lists-rise): the Compendium's other lists (these pairs, the keywords' and the regexes' pairs, the Campaign's zones, notes and
+        // pictures, the Skills second menu, the Modifiers base strip, tag chips and section tabs) rise with Motion.RiseNew, a row new when one of its keys
+        // was not in the list's last fill | IMPLIES: a category, act, class or kind picked brings its rows in rising 20 ms apart; a narrower search, a
+        // redraw or a pick inside the list moves nothing; a wider search raises only what it adds.
+        Theme.Motion.RiseNew(UniquePairs, "compendium UniquePairs", p => p is UniquePair x ? new object?[] { x.Left, x.Right } : p);
         UniqueTitle.Text = group.Name.ToUpperInvariant();
         UniqueCount.Text = shown.Count == 1 ? "1 unique" : $"{shown.Count} uniques";
         UniqueEmpty.Visibility = shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -63,8 +69,18 @@ public partial class CompendiumView
         if (_pickedUnique is not null) _pickedUnique.IsPicked = false;
         _pickedUnique = row;
         if (row is not null) row.IsPicked = true;
+        if (row is null)
+        {
+            // T166: the detail fades out showing the unique it had, then is hidden and emptied (ClosePane, compendium-pane-close-fade).
+            ClosePane(UniqueDetail, "compendium unique detail", () =>
+            {
+                UniqueDetail.Visibility = Visibility.Hidden;
+                UniqueDetail.DataContext = null;
+            });
+            return;
+        }
+        OpenPane(UniqueDetail);
         UniqueDetail.DataContext = row;
-        UniqueDetail.Visibility = row is null ? Visibility.Hidden : Visibility.Visible;
-        Theme.Motion.Switched(UniqueDetail, "compendium unique detail", row?.Name); // UAN12: another card's detail slides in (keyed by the unique's name, not its card object - F1)
+        Theme.Motion.Switched(UniqueDetail, "compendium unique detail", row.Name); // UAN12: another card's detail slides in (keyed by the unique's name, not its card object - F1)
     }
 }

@@ -497,6 +497,9 @@ public partial class MainWindow
             var total = offer.Text.Replace("#", offer.Value.ToString("0.#", CultureInfo.InvariantCulture));
             var row = new DockPanel();
             var holder = new Border { Padding = new Thickness(14, 4, 10, 4), Child = row };
+            // T166: the pseudo row's key across draws and what it says (his number for it lights it, as a changed line).
+            Theme.Motion.SetRowKey(holder, "total|" + id);
+            Theme.Motion.SetRowLook(holder, total + "|" + offer.Set?.ToString(CultureInfo.InvariantCulture));
             if (showStars) row.Children.Add(new Border { Width = StarWidth }); // the star's room, so the boxes stay in a column
             var box = new CheckBox
             {
@@ -1190,7 +1193,7 @@ public partial class MainWindow
             if (row.Parent is Panel parent && parent.Children.IndexOf(row) is var at and >= 0 && at + 1 < parent.Children.Count
                 && parent.Children[at + 1] is FrameworkElement { Tag: "line-editor" } opened)
             {
-                parent.Children.Remove(opened); // open already: the second click closes it, as Cancel does
+                CloseLineEditor(opened); // open already: the second click closes it, as Cancel does
                 return;
             }
             if (open is not null) open(); // a total's own editor (round 56)
@@ -1302,9 +1305,9 @@ public partial class MainWindow
         if (at < 0) return;
         if (at + 1 < d.Count && d[at + 1] is FrameworkElement { Tag: "line-editor" }) return; // already open
         // line-click-one-open (OpenOnLineClick): the editor open under another line closes first.
-        if (_openLineEditor is { Parent: Panel was })
+        if (_openLineEditor is { Parent: Panel })
         {
-            was.Children.Remove(_openLineEditor);
+            CloseLineEditor(_openLineEditor);
             at = d.IndexOf(row);
             if (at < 0) return;
         }
@@ -1331,10 +1334,25 @@ public partial class MainWindow
             }
             if (apply(text) is { } problem) hint.Text = problem;
         };
-        cancel.Click += (_, _) => d.Remove(editor);
+        cancel.Click += (_, _) => CloseLineEditor(editor);
+        // T166: the editor's key across draws, so Set (which draws the page again) folds it away under its line (line-gone-fold).
+        Theme.Motion.SetRowKey(editor, "editor");
         d.Insert(at + 1, editor);
         _openLineEditor = editor;
         Theme.Motion.ExpandIn(editor); // UAN6: the space under the line grows and the editor fades in
+    }
+
+    /// <summary>
+    /// The line editor closed by Cancel, a second click on its line, or another line's editor opening: it folds away as it opened (T166, his pick A:
+    /// "every fold and editor closes as smoothly as it opens"; Theme.Motion.ExpandOut), then is taken out. At once in Performance mode.
+    /// While it folds it is no longer the open editor (line-click-one-open), so a click on its line opens a new one.
+    /// </summary>
+    void CloseLineEditor(FrameworkElement editor)
+    {
+        if (ReferenceEquals(_openLineEditor, editor)) _openLineEditor = null;
+        editor.Tag = "line-editor-closing";
+        Theme.Motion.SetRowKey(editor, null); // a page drawn again while it folds does not fold it a second time
+        Theme.Motion.ExpandOut(editor, () => (editor.Parent as Panel)?.Children.Remove(editor));
     }
 
     /// <summary>The number a line counts as (the average of its numbers, as the trade site filters it), or null.</summary>

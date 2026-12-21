@@ -71,6 +71,8 @@ public partial class CompendiumView
         var pairs = new List<RegexPair>();
         for (var i = 0; i < shown.Count; i += 2) pairs.Add(new RegexPair(shown[i], i + 1 < shown.Count ? shown[i + 1] : null));
         RegexPairs.ItemsSource = pairs;
+        // T166: compendium-lists-rise (CompendiumView.Uniques.cs); a card is known by its regex's id, as its row object is made again at every fill
+        Theme.Motion.RiseNew(RegexPairs, "compendium RegexPairs", p => p is RegexPair x ? new object?[] { x.Left.Entry.Id, x.Right?.Entry.Id } : p);
         var all = _regexes.Entries.Count;
         RegexCount.Text = shown.Count == all
             ? (all == 1 ? "1 regex" : $"{all:N0} regexes")
@@ -165,7 +167,8 @@ public partial class CompendiumView
     {
         _regexEditing = entry;
         _regexEditorOpen = true;
-        WaystoneRegexPanel.Visibility = Visibility.Collapsed; // one panel on the right at a time
+        ClosePane(WaystoneRegexPanel, "compendium waystone regex"); // one panel on the right at a time (T166: it fades as the editor slides in over it)
+        OpenPane(RegexEditorPanel);
         RegexEditorTitle.Text = entry is null ? "New regex" : "Edit regex";
         RegexTitleBox.Text = entry?.Title ?? "";
         RegexTextBox.Text = entry?.Regex ?? "";
@@ -176,7 +179,6 @@ public partial class CompendiumView
         RegexSaveButton.IsEnabled = RegexDeleteButton.IsEnabled = canSave;
         SetRegexEditorNote(canSave ? null : $"{RegexLibrary.FileName} could not be read, so nothing can be saved until it is corrected.");
         ShowRegexLength();
-        RegexEditorPanel.Visibility = Visibility.Visible;
         ApplyRegexFilter(); // the card being edited shows picked
         Theme.Motion.Switched(RegexEditorPanel, "compendium regex editor", entry?.Id ?? "new");
         Dispatcher.BeginInvoke(DispatcherPriority.Input, () => RegexTitleBox.Focus());
@@ -190,8 +192,8 @@ public partial class CompendiumView
     {
         _regexEditing = null;
         _regexEditorOpen = false;
-        RegexEditorPanel.Visibility = Visibility.Collapsed;
-        RegexDeleteConfirm.Visibility = Visibility.Collapsed;
+        // T166: the editor fades out as it was (its delete question too), then is collapsed (ClosePane, compendium-pane-close-fade)
+        ClosePane(RegexEditorPanel, "compendium regex editor", () => RegexDeleteConfirm.Visibility = Visibility.Collapsed);
         ApplyRegexFilter();
     }
 

@@ -296,6 +296,8 @@ public partial class FilterView
                 PlacementTarget = b, Placement = PlacementMode.Bottom, VerticalOffset = 5, StaysOpen = false, AllowsTransparency = true,
                 Child = new Border { Background = (Brush)FindResource("Surface"), BorderBrush = (Brush)FindResource("OutlineStrong"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(6), MinWidth = 190, Child = list },
             };
+            // T166 (his pick A: "the small pop-ups and the overlays fade in and out"): on the shared timings; its Border has its own opaque Surface fill.
+            Motion.SetPopupFade(popup, true);
             popup.IsOpen = true;
         };
         return b;

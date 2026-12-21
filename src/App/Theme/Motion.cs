@@ -89,6 +89,7 @@ public static class Motion
         public static double Tip => Get("MotionTipMs", 100);
         public static double Glide => Get("MotionGlideMs", 150);
         public static double Pulse => Get("MotionPulseMs", 1100);
+        public static double Lit => Get("MotionLitMs", 900);
     }
 
     /// <summary>
@@ -549,7 +550,7 @@ public static class Motion
 
     sealed class Hiding
     {
-        public bool HitTest;
+        public object HitTest = DependencyProperty.UnsetValue;
         public Action? Then;
     }
 
@@ -598,7 +599,8 @@ public static class Motion
             already.Then += then;
             return;
         }
-        var hiding = new Hiding { HitTest = el.IsHitTestVisible, Then = then };
+        // Its own value (not the one its parent gives it), so a face in a window that takes no clicks at this moment takes them again later.
+        var hiding = new Hiding { HitTest = el.ReadLocalValue(UIElement.IsHitTestVisibleProperty), Then = then };
         Hidings.AddOrUpdate(el, hiding);
         el.IsHitTestVisible = false;
         Run(el, UIElement.OpacityProperty, new DoubleAnimation { To = 0, Duration = D(Times.PopOut), EasingFunction = Curve, FillBehavior = FillBehavior.HoldEnd },
@@ -607,6 +609,71 @@ public static class Motion
                 if (!Hidings.TryGetValue(el, out var now) || !ReferenceEquals(now, hiding)) return;
                 Collapse(el);
             });
+    }
+
+    /// <summary>
+    /// T166 (his pick A of 12-21 21:36 UTC; its list: "the small pop-ups and the overlays fade in and out"): something that appears over the window or the
+    /// game (an overlay's face, a panel) - a Hide of it still fading is called back, it is made visible and fades in (MotionPopInMs). Its close is Hide.
+    /// Nothing moves in Performance mode.
+    /// </summary>
+    public static void Appear(UIElement el)
+    {
+        Unhide(el);
+        el.Visibility = Visibility.Visible;
+        if (!Limited) FadeIn(el, Times.PopIn, "popup");
+    }
+
+    /// <summary>
+    /// T166 (his pick A: "the small pop-ups ... fade in and out"): set on a WPF Popup (theme:Motion.PopupFade="True", or SetPopupFade in code). It opens
+    /// with its content fading in and growing from 97% (MotionPopInMs); when it closes, a picture of it fades where it was (MotionPopOutMs), the closing
+    /// pop-up window's ghost (popup-close-ghost). WPF's own animation (PopupAnimation) is turned off for it and it is made able to fade (AllowsTransparency).
+    /// Nothing moves in Performance mode.
+    /// CLAUDE-CHOICE(popup-fade-shared): the small pop-ups move on the shared timings and the one curve and stop in Performance mode, in place of WPF's own
+    /// fade (its own length, never stopped) | IMPLIES: a menu, a filter pop-up or a colour pick opens as the pop-up windows do; it closes at once for the
+    /// mouse and keys (its picture takes no clicks).
+    /// </summary>
+    public static readonly DependencyProperty PopupFadeProperty =
+        DependencyProperty.RegisterAttached("PopupFade", typeof(bool), typeof(Motion), new PropertyMetadata(false, OnPopupFadeSet));
+
+    public static bool GetPopupFade(DependencyObject d) => (bool)d.GetValue(PopupFadeProperty);
+    public static void SetPopupFade(DependencyObject d, bool value) => d.SetValue(PopupFadeProperty, value);
+
+    static void OnPopupFadeSet(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is not Popup popup || e.NewValue is not true || e.OldValue is true) return;
+        popup.PopupAnimation = PopupAnimation.None;
+        popup.AllowsTransparency = true;
+        Rect? place = null;
+        popup.Opened += (_, _) =>
+        {
+            place = null;
+            if (popup.Child is not FrameworkElement face) return;
+            if (!Limited) Grow(face, Times.PopIn, "popup");
+            // Where it is on screen, for its closing picture: read once it is laid out, from its untransformed layout (the grow is under way).
+            face.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => place = ScreenPlace(face));
+        };
+        popup.Closed += (_, _) =>
+        {
+            if (Limited || place is not { } r || popup.Child is not FrameworkElement face || face.ActualWidth < 1) return;
+            var owner = popup.PlacementTarget is { } t ? Window.GetWindow(t) : Window.GetWindow(popup);
+            new Ghost(face, r.X, r.Y, r.Width, r.Height, owner, Brushes.Transparent).Show();
+        };
+    }
+
+    /// <summary>An element's place on screen in device-independent units (its layout box, without its render transform), or null when it is not on one.</summary>
+    static Rect? ScreenPlace(FrameworkElement el)
+    {
+        try
+        {
+            if (VisualTreeHelper.GetParent(el) is not UIElement root || PresentationSource.FromVisual(el) is not { CompositionTarget: { } target }) return null;
+            var offset = VisualTreeHelper.GetOffset(el);
+            var at = target.TransformFromDevice.Transform(root.PointToScreen(new Point(offset.X, offset.Y)));
+            return new Rect(at.X, at.Y, el.ActualWidth, el.ActualHeight);
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     /// <summary>A pop-up still fading out (Hide) is collapsed now (and its `then` run), so the code that asks whether it is open is told the truth.</summary>
@@ -640,8 +707,15 @@ public static class Motion
     {
         if (!Hidings.TryGetValue(el, out var hiding)) return;
         Hidings.Remove(el);
-        el.IsHitTestVisible = hiding.HitTest;
+        PutBack(el, UIElement.IsHitTestVisibleProperty, hiding.HitTest);
         el.BeginAnimation(UIElement.OpacityProperty, null);
+    }
+
+    /// <summary>A value saved with ReadLocalValue put back as it was: set again, or cleared when the element had none of its own.</summary>
+    static void PutBack(DependencyObject d, DependencyProperty dp, object own)
+    {
+        if (own == DependencyProperty.UnsetValue) d.ClearValue(dp);
+        else d.SetValue(dp, own);
     }
 
     // ===================================================================== UAN3 / UAN4: hover and selection ease, the press
@@ -823,6 +897,46 @@ public static class Motion
             Run(p.Scale, ScaleTransform.ScaleXProperty, up, "press");
             Run(p.Scale, ScaleTransform.ScaleYProperty, up.Clone(), "press");
         }
+    }
+
+    // ===================================================================== T166: a part a trigger moves by its alignment glides
+
+    /// <summary>
+    /// T166 (his pick A of 12-21 21:36 UTC; its list: "the hover gaps"): set on a template part that a trigger moves by its alignment (an on/off switch's
+    /// knob: left when off, right when on). When its HorizontalAlignment changes on screen, it glides from where it was to its new place (MotionSelectMs,
+    /// the one curve) instead of jumping. Nothing moves in Performance mode, or while it is not on screen.
+    /// CLAUDE-CHOICE(knob-glide): a switch's knob slides across in the same 150 ms its track's colour eases in | IMPLIES: every on/off switch that has it
+    /// (Settings' rows, the live searches' switches) moves its knob; a switch drawn already on (a page opened) shows its knob in place.
+    /// </summary>
+    public static readonly DependencyProperty SlidePlaceProperty =
+        DependencyProperty.RegisterAttached("SlidePlace", typeof(bool), typeof(Motion), new PropertyMetadata(false, OnSlidePlaceSet));
+
+    public static bool GetSlidePlace(DependencyObject d) => (bool)d.GetValue(SlidePlaceProperty);
+    public static void SetSlidePlace(DependencyObject d, bool value) => d.SetValue(SlidePlaceProperty, value);
+
+    /// <summary>The part's own HorizontalAlignment, followed (bound one way), so its change is seen whoever makes it.</summary>
+    static readonly DependencyProperty AlignShadowProperty =
+        DependencyProperty.RegisterAttached("AlignShadow", typeof(HorizontalAlignment), typeof(Motion), new PropertyMetadata(HorizontalAlignment.Stretch, OnAlignShadow));
+
+    static void OnSlidePlaceSet(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is not true || e.OldValue is true) return;
+        BindingOperations.SetBinding(d, AlignShadowProperty, new Binding { Source = d, Path = new PropertyPath(FrameworkElement.HorizontalAlignmentProperty), Mode = BindingMode.OneWay });
+    }
+
+    static void OnAlignShadow(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is not FrameworkElement el || Limited || !el.IsLoaded || !el.IsVisible) return;
+        // Where it is drawn now: its place in its parent and any glide still under way (a quick second click goes on from there).
+        var before = VisualTreeHelper.GetOffset(el).X + (Ours.TryGetValue(el, out var had) && ReferenceEquals(el.RenderTransform, had.Group) ? had.Shift.X : 0);
+        void Placed(object? sender, EventArgs args)
+        {
+            el.LayoutUpdated -= Placed;
+            var dx = before - VisualTreeHelper.GetOffset(el).X;
+            if (Math.Abs(dx) < 0.5 || Limited || PartsOf(el) is not { } p) return;
+            Begin("knob", null, (p.Shift, TranslateTransform.XProperty, dx, () => Fade(dx, null, Times.Select)));
+        }
+        el.LayoutUpdated += Placed;
     }
 
     // ===================================================================== UAN5: new rows rise
@@ -1041,6 +1155,244 @@ public static class Motion
         }
         if (el.IsLoaded && el.ActualHeight > 0) GrowHeight(el.ActualHeight);
         else el.SizeChanged += Sized;
+    }
+
+    /// <summary>
+    /// UAN6's close (T166, his pick A of 12-21 21:36 UTC - "lets just do 1 roound" - whose list said "every fold and editor closes as smoothly as it
+    /// opens"): the counterpart of ExpandIn. `el` stops taking clicks at once, its height and its top and bottom margins ease to 0 while its content fades
+    /// out (160 ms, clipped), then `then` runs (the caller takes it away or collapses it). In Performance mode, or when it is not on screen, `then` runs at once.
+    /// CLAUDE-CHOICE(expand-out-then): the element stays in its place, unclickable, while it closes, and the caller's change (taking it out, collapsing it)
+    /// runs at the end | IMPLIES: what is under it moves up smoothly instead of jumping; only the closing look waits - anything the close carries (a value
+    /// set, a search sent) is the caller's and happens at once (motion-never-waits).
+    /// </summary>
+    public static void ExpandOut(FrameworkElement el, Action? then = null)
+    {
+        if (Limited || !el.IsLoaded || !el.IsVisible || el.ActualHeight <= 0)
+        {
+            then?.Invoke();
+            return;
+        }
+        var hit = el.ReadLocalValue(UIElement.IsHitTestVisibleProperty);
+        var clip = el.ClipToBounds;
+        el.IsHitTestVisible = false;
+        el.ClipToBounds = true;
+        var margin = el.GetAnimationBaseValue(FrameworkElement.MarginProperty) is Thickness t ? t : el.Margin;
+        var ms = Times.Expand;
+        Run(el, UIElement.OpacityProperty, Fade(null, 0, ms, FillBehavior.HoldEnd), "fold");
+        Run(el, FrameworkElement.MarginProperty, new ThicknessAnimation(margin, new Thickness(margin.Left, 0, margin.Right, 0), D(ms)) { EasingFunction = Curve, FillBehavior = FillBehavior.HoldEnd }, "fold");
+        Run(el, FrameworkElement.HeightProperty, new DoubleAnimation(el.ActualHeight, 0, D(ms)) { EasingFunction = Curve, FillBehavior = FillBehavior.HoldEnd }, "fold", () =>
+        {
+            then?.Invoke();
+            // Its own look back, so an element collapsed (not taken away) opens as before the next time.
+            el.BeginAnimation(FrameworkElement.HeightProperty, null);
+            el.BeginAnimation(FrameworkElement.MarginProperty, null);
+            el.BeginAnimation(UIElement.OpacityProperty, null);
+            el.ClipToBounds = clip;
+            PutBack(el, UIElement.IsHitTestVisibleProperty, hit);
+        });
+    }
+
+    // ===================================================================== T166: a line that is new or changed lights for a moment
+
+    /// <summary>
+    /// T166 (his pick A; its list: "a new or changed line slides in and is lit for a moment"): a row's background washes in the theme's indigo and eases
+    /// back to its own over MotionLitMs. A Border's background only (the price check's lines are Borders). A background set meanwhile (a total's tick
+    /// shading its row) is kept. Nothing in Performance mode.
+    /// CLAUDE-CHOICE(line-lit): the wash is the accent indigo (AccentIndigoColor) at 18% over the row's own fill, held for the first 15% of MotionLitMs and
+    /// eased away by its end (900 ms) | IMPLIES: a line he added or changed glows faintly in the picked-row colour for under a second; a row with a fill of
+    /// its own (a ticked total) glows over it and returns to it.
+    /// </summary>
+    public static void Lit(Border row)
+    {
+        if (Limited) return;
+        var own = row.Background;
+        var accent = Application.Current?.TryFindResource("AccentIndigoColor") is Color c ? c : Color.FromRgb(0x6F, 0x7C, 0xFF);
+        var under = own is SolidColorBrush s ? s.Color : Color.FromArgb(0, accent.R, accent.G, accent.B);
+        if (own is SolidColorBrush { Opacity: < 1 } faint) under.A = (byte)(under.A * faint.Opacity);
+        const double wash = 0.18;
+        double a0 = under.A / 255.0, a = wash + a0 * (1 - wash);
+        byte Mix(byte top, byte bottom) => (byte)Math.Round(a <= 0 ? top : (top * wash + bottom * a0 * (1 - wash)) / a);
+        var from = Color.FromArgb((byte)Math.Round(a * 255), Mix(accent.R, under.R), Mix(accent.G, under.G), Mix(accent.B, under.B));
+        var to = own is SolidColorBrush ? under : Color.FromArgb(0, from.R, from.G, from.B);
+        var brush = new SolidColorBrush(from);
+        row.Background = brush;
+        var ms = Times.Lit;
+        var glow = new ColorAnimationUsingKeyFrames { Duration = D(ms), FillBehavior = FillBehavior.HoldEnd };
+        glow.KeyFrames.Add(new DiscreteColorKeyFrame(from, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        glow.KeyFrames.Add(new DiscreteColorKeyFrame(from, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(ms * 0.15))));
+        glow.KeyFrames.Add(new EasingColorKeyFrame(to, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(ms)), Curve));
+        Run(brush, SolidColorBrush.ColorProperty, glow, "lit", () =>
+        {
+            if (ReferenceEquals(row.Background, brush)) row.Background = own ?? Brushes.Transparent;
+        });
+    }
+
+    // ===================================================================== T166: rows of a screen that is drawn again whole (the price check's lines)
+
+    /// <summary>
+    /// A row's key on a screen drawn again whole on every change (the price check's lines, its line editor): RowsBefore and RowsAfter match the rows of two
+    /// draws by it. Two rows of one key in a draw are told apart by their order ("key", "key#1", ...).
+    /// </summary>
+    public static readonly DependencyProperty RowKeyProperty =
+        DependencyProperty.RegisterAttached("RowKey", typeof(string), typeof(Motion), new PropertyMetadata(null));
+
+    public static string? GetRowKey(DependencyObject d) => (string?)d.GetValue(RowKeyProperty);
+    public static void SetRowKey(DependencyObject d, string? value) => d.SetValue(RowKeyProperty, value);
+
+    /// <summary>What a keyed row says (its words and numbers, who changed it): a row of the same key that says something else is a changed line (Lit).
+    /// A keyed row with no look (the line editor) only grows in and folds away.</summary>
+    public static readonly DependencyProperty RowLookProperty =
+        DependencyProperty.RegisterAttached("RowLook", typeof(string), typeof(Motion), new PropertyMetadata(null));
+
+    public static string? GetRowLook(DependencyObject d) => (string?)d.GetValue(RowLookProperty);
+    public static void SetRowLook(DependencyObject d, string? value) => d.SetValue(RowLookProperty, value);
+
+    /// <summary>One keyed row of a draw: where it sat (the keyed rows before and after it in its panel) and its height, for its fold if the next draw drops it.</summary>
+    internal sealed class DrawnRow(string key, string? look, FrameworkElement row)
+    {
+        public readonly string Key = key;
+        public readonly string? Look = look;
+        public readonly FrameworkElement Row = row;
+        public readonly double Height = row.ActualHeight;
+        public string? Before, After;
+    }
+
+    /// <summary>The keyed rows of one draw of a screen, for whom it was drawn (RowsBefore), handed to RowsAfter.</summary>
+    public sealed class DrawnRows
+    {
+        internal readonly object Owner;
+        internal readonly List<DrawnRow> Rows = [];
+        internal DrawnRows(object owner) => Owner = owner;
+    }
+
+    /// <summary>Whom a container's rows were last drawn for (RowsAfter): RowsBefore reads the rows only when the next draw is for the same owner.</summary>
+    static readonly DependencyProperty DrawnForProperty =
+        DependencyProperty.RegisterAttached("DrawnFor", typeof(object), typeof(Motion), new PropertyMetadata(null));
+
+    /// <summary>Tag of a dropped row folding away in the new draw (RowsAfter): never counted as a row of a draw.</summary>
+    const string GhostTag = "motion-ghost";
+
+    static void CollectRows(DependencyObject at, DrawnRows into, Dictionary<string, int> seen)
+    {
+        if (at is not Panel panel)
+        {
+            if (at is Decorator { Child: { } child }) CollectRows(child, into, seen); // a Border and its kind (a Decorator is never a Control)
+            return;
+        }
+        DrawnRow? last = null;
+        foreach (var child in panel.Children)
+        {
+            if (child is not FrameworkElement el || el.Visibility == Visibility.Collapsed || el.Tag is GhostTag) continue;
+            if (GetRowKey(el) is { Length: > 0 } key)
+            {
+                var n = seen.GetValueOrDefault(key);
+                seen[key] = n + 1;
+                var row = new DrawnRow(n == 0 ? key : $"{key}#{n}", GetRowLook(el), el) { Before = last?.Key };
+                if (last != null) last.After = row.Key;
+                into.Rows.Add(row);
+                last = row;
+                continue;
+            }
+            if (el is not Control) CollectRows(el, into, seen);
+        }
+    }
+
+    /// <summary>
+    /// T166: the keyed rows of a screen as drawn now (before it is cleared and drawn again for `owner` - the price check's entry). Null in Performance mode
+    /// or off screen (then RowsAfter moves nothing).
+    /// </summary>
+    public static DrawnRows? RowsBefore(Panel container, object owner)
+    {
+        // Only the rows of a draw for the same owner (fix of round 102's first check: a check switch compared the last check's rows with the new
+        // check's and lit, grew and folded rows on top of the switch's slide).
+        if (Limited || !container.IsVisible || !Equals(container.GetValue(DrawnForProperty), owner)) return null;
+        var drawn = new DrawnRows(owner);
+        CollectRows(container, drawn, []);
+        return drawn;
+    }
+
+    /// <summary>
+    /// T166 (his pick A: "a new or changed line slides in and is lit for a moment, a removed one folds away"): the screen is drawn again for `owner`; against
+    /// the draw before (RowsBefore, the same owner - another owner is a switch, Switched's), a row of a new key grows in (ExpandIn) moving 10 px in from
+    /// the right, and lights when it has a look (Lit); a row whose look changed lights; a row of a key gone folds away where it was (its last look, its
+    /// height easing to 0 as ExpandOut's) while the rows under it move up.
+    /// CLAUDE-CHOICE(line-new-motion): a new line opens its space (160 ms), fades in and moves the 10 px a switch moves, from the right, then glows (line-lit) |
+    /// IMPLIES: a line added in the picker, a pseudo line added, a line put back by Undo, a bonded line shown by a search all come in this way; the first
+    /// draw of a check moves nothing (a switch: the page slides in instead).
+    /// CLAUDE-CHOICE(line-gone-fold): a dropped row's last look stays in the new draw, under the row that was above it (else over the one that was below it),
+    /// and folds away - clicks pass through it | IMPLIES: a line taken out with ✕, the editor closed by Set, fold where they were; a row whose neighbours
+    /// are all gone too (a whole section dropped) goes at once.
+    /// </summary>
+    public static void RowsAfter(Panel container, DrawnRows? before, object owner)
+    {
+        container.SetValue(DrawnForProperty, owner);
+        if (before is null || Limited || !Equals(before.Owner, owner)) return;
+        var now = new DrawnRows(owner);
+        CollectRows(container, now, []);
+        var old = new Dictionary<string, DrawnRow>();
+        foreach (var r in before.Rows) old.TryAdd(r.Key, r);
+        var keys = new Dictionary<string, DrawnRow>();
+        foreach (var r in now.Rows) keys.TryAdd(r.Key, r);
+        foreach (var r in now.Rows)
+        {
+            if (!old.TryGetValue(r.Key, out var was))
+            {
+                ExpandIn(r.Row);
+                if (PartsOf(r.Row) is { } p)
+                {
+                    var shift = Times.SwitchShift;
+                    Begin("rows", null, (p.Shift, TranslateTransform.XProperty, shift, () => Fade(shift, null, Times.Expand)));
+                }
+                if (r.Look != null && r.Row is Border lit) Lit(lit);
+            }
+            else if (r.Look != was.Look && r.Look != null && r.Row is Border changed) Lit(changed);
+        }
+        foreach (var gone in before.Rows)
+        {
+            if (keys.ContainsKey(gone.Key) || gone.Height <= 0) continue;
+            if (gone.Before is { } b && keys.TryGetValue(b, out var above) && above.Row.Parent is Panel abovePanel)
+            {
+                var at = abovePanel.Children.IndexOf(above.Row) + 1;
+                while (at < abovePanel.Children.Count && abovePanel.Children[at] is FrameworkElement { Tag: GhostTag }) at++;
+                FoldGhost(gone, abovePanel, at);
+            }
+            else if (gone.After is { } a && keys.TryGetValue(a, out var below) && below.Row.Parent is Panel belowPanel)
+                FoldGhost(gone, belowPanel, belowPanel.Children.IndexOf(below.Row));
+        }
+    }
+
+    /// <summary>A dropped row's last look put in the new draw at `at` of `into`, folding away (line-gone-fold); taken out at the end.</summary>
+    static void FoldGhost(DrawnRow gone, Panel into, int at)
+    {
+        var row = gone.Row;
+        // Out of its dropped panel (the old draw, no longer on screen) into a holder of its height that closes.
+        switch (row.Parent)
+        {
+            case Panel p: p.Children.Remove(row); break;
+            case Decorator d when ReferenceEquals(d.Child, row): d.Child = null; break;
+            case null: break;
+            default: return;
+        }
+        if (at < 0 || at > into.Children.Count) return;
+        row.Height = gone.Height;
+        row.VerticalAlignment = VerticalAlignment.Top;
+        row.IsHitTestVisible = false;
+        var ghost = new Border { Tag = GhostTag, Child = row, Height = gone.Height, ClipToBounds = true, IsHitTestVisible = false, Focusable = false };
+        into.Children.Insert(at, ghost);
+        void Away()
+        {
+            if (ghost.Parent is Panel holder) holder.Children.Remove(ghost);
+            ghost.Child = null;
+        }
+        var pending = new Pending();
+        pending.Hold(ghost, FrameworkElement.HeightProperty, gone.Height);
+        pending.OnRelease += Away; // Performance mode turned on during the hold: gone at once
+        AfterDraw(pending, () =>
+        {
+            var ms = Times.Expand;
+            Run(ghost, UIElement.OpacityProperty, Fade(1, 0, ms, FillBehavior.HoldEnd), "fold");
+            Run(ghost, FrameworkElement.HeightProperty, new DoubleAnimation(gone.Height, 0, D(ms)) { EasingFunction = Curve, FillBehavior = FillBehavior.HoldEnd }, "fold", Away);
+        });
     }
 
     // ===================================================================== T111: the Compendium's expander
@@ -1419,7 +1771,9 @@ public static class Motion
 
     static void Started(string kind, IAnimatable target, AnimationClock clock)
     {
-        if (_shot is not { Scheduled: false } shot || shot.Kind != kind || target is not UIElement el) return;
+        if (_shot is not { Scheduled: false } shot || shot.Kind != kind) return;
+        // A motion of a brush (a line lit, T166) is pictured in the main window.
+        if ((target as UIElement ?? Application.Current?.MainWindow) is not { } el) return;
         shot.Scheduled = true;
         // R2 (the re-check): a motion started after its first draw (AfterDraw) is made inside a frame and first ticked at the next; the picture waits for
         // that tick, and holds every clock made (also one not yet ticked), so it never finds "0 held".

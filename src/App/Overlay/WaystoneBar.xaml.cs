@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
+using PoE2PriceTool.App.Theme;
 using PoE2PriceTool.Stash;
 
 namespace PoE2PriceTool.App.Overlay;
@@ -123,6 +124,37 @@ public partial class WaystoneBar : Window
         _over = at;
         Scale.ScaleX = Scale.ScaleY = unit;
         (Left, Top) = (at.X, at.Y);
+    }
+
+    /// <summary>A fade-out of the panes is under way (HideFaded); ShowFaded meanwhile calls it back, and then the window stays.</summary>
+    bool _fadingOut;
+
+    /// <summary>
+    /// T166 (his pick A of 12-21 21:36 UTC: "the small pop-ups and the overlays fade in and out"): the bar appears - the window shown when hidden and its
+    /// panes (Root) faded in (Motion.Appear, MotionPopInMs; at once in Performance mode). Nothing when it is already up, so it can be called on every look.
+    /// CLAUDE-CHOICE(waystone-bar-fade): the bar fades in when it appears (a page opened, a box of the game's gone from over its place) and out when it goes
+    /// (MotionPopOutMs, 120 ms) | IMPLIES: under an item's box the bar fades out over the box for 120 ms instead of vanishing, taking no clicks then; its
+    /// faint look under a box (Dim) is as before.
+    /// </summary>
+    public void ShowFaded()
+    {
+        if (IsVisible && !_fadingOut && Root.Visibility == Visibility.Visible) return;
+        _fadingOut = false;
+        Motion.Appear(Root);
+        if (!IsVisible) Show();
+    }
+
+    /// <summary>The bar goes: its panes stop taking clicks at once and fade out (Motion.Hide, MotionPopOutMs; at once in Performance mode), then the window is
+    /// hidden. Nothing when it is hidden or already going, so it can be called on every look.</summary>
+    public void HideFaded()
+    {
+        if (_fadingOut || !IsVisible) return;
+        _fadingOut = true;
+        Motion.Hide(Root, () =>
+        {
+            _fadingOut = false;
+            if (IsVisible) Hide(); // not when it was closed during the fade (switched off): a closed window cannot be hidden
+        });
     }
 
     void Main_Click(object sender, RoutedEventArgs args) => MainPressed?.Invoke();

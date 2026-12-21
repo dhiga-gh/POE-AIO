@@ -1413,7 +1413,7 @@ public partial class MainWindow
         if (BrowserSearch() is null) return;
         LiveRenameBox.Text = LiveThisName.Text;
         LiveThisName.Visibility = Visibility.Collapsed;
-        LiveRenameBox.Visibility = Visibility.Visible;
+        Theme.Motion.Appear(LiveRenameBox); // T166: the box fades in where the name was (his pick A: the pop-ups and small changes fade)
         LiveRenameBox.Focus();
         LiveRenameBox.SelectAll();
     }
@@ -1435,7 +1435,7 @@ public partial class MainWindow
     {
         if (LiveRenameBox.Visibility != Visibility.Visible) return;
         LiveRenameBox.Visibility = Visibility.Collapsed;
-        LiveThisName.Visibility = Visibility.Visible;
+        Theme.Motion.Appear(LiveThisName); // T166: the name fades back in
         var name = LiveRenameBox.Text.Trim();
         if (keep && name.Length > 0 && name != LiveThisName.Text)
         {
@@ -2198,6 +2198,10 @@ public partial class MainWindow
     /// because you might have a lot of searches").
     /// CLAUDE-CHOICE(list-expand-no-animation): it switches at once, without Crafting bases' 320 ms grow | IMPLIES: the animation can follow when the
     /// crafting bases' one is shared.
+    /// SUPERSEDED 12-21 by his T166 pick A ("lets just do 1 roound"; its list: "the switching between things needs the animation" from D-85):
+    /// CLAUDE-CHOICE(list-expand-switch): the list card slides in as a view switch does (Motion.Switched: 10 px, 180 ms) - from the right when it
+    /// expands, from the left when it goes back - while the browser card, which Windows draws and which cannot move, shows or goes at once | IMPLIES:
+    /// the expand and its way back move like the other switches; Performance mode: at once, as before.
     /// </summary>
     void LiveExpand_Click(object sender, RoutedEventArgs args)
     {
@@ -2213,6 +2217,7 @@ public partial class MainWindow
         LiveExpandButton.Content = _liveExpanded ? "" : "";
         LiveExpandButton.ToolTip = _liveExpanded ? "Back to the page (the list and the browser)" : "Expand the history and the list to the whole page";
         ShowLiveList();
+        Theme.Motion.Switched(LiveListCard, "item search expand", _liveExpanded, _liveExpanded ? 1 : 0); // list-expand-switch
     }
 
     /// <summary>One tab per live search, after the bar: made for a new search, taken away with a removed one, each brought up to date.</summary>

@@ -365,7 +365,8 @@ public sealed class AltOverlayMode : IDisposable
         lock (_gate) return press == _press && _altDown;
     }
 
-    void HidePanel() => _panel?.Hide();
+    // T166: the panel fades out as it goes (AltOverlay.HideFaded; at once in Performance mode).
+    void HidePanel() => _panel?.HideFaded();
 
     // ---------- the copy and the panel (the window's thread) ----------
 

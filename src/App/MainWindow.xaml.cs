@@ -1246,6 +1246,7 @@ public partial class MainWindow : Window
         }).ToList();
         _bracketsDrawing = true;
         BracketList.ItemsSource = rows;
+        Theme.Motion.RiseNew(BracketList, "stash brackets", x => ((BracketRow)x).Range); // T166: the brackets rise in when first shown; a redraw moves nothing
         BracketList.SelectedIndex = _bracketPicked;
         _bracketsDrawing = false;
         var any = priced.Count > 0;
@@ -1274,6 +1275,8 @@ public partial class MainWindow : Window
         var picked = _bracketPicked >= 0 && _bracketPicked < _bracketItems.Count ? _bracketItems[_bracketPicked] : [];
         var rows = picked.Select(x => NotableRowFor(x.Tab, x.Item)).ToList();
         NotableList.ItemsSource = rows;
+        // T166 (his pick A: "the lists that appear at once rise in like the others"): another bracket's items, or a tab read again, rise in.
+        Theme.Motion.RiseNew(NotableList, "stash bracket items", x => ((NotableRow)x).Item);
         NotableList.SelectedItem = rows.FirstOrDefault(n => ReferenceEquals(n.Item, keep));
         ShowBracketSub();
     }

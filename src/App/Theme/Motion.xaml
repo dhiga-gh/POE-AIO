@@ -40,6 +40,9 @@
     <sys:Double x:Key="MotionGlideMs">150</sys:Double>
     <!-- UAN10: the live dot's slow pulse - one way, then back (it keeps moving in Performance mode: it says a search is live) -->
     <sys:Double x:Key="MotionPulseMs">1100</sys:Double>
+    <!-- T166 (his pick A, 12-21 21:36 UTC: "lets just do 1 roound"): a line that is new or changed on the price check glows in the indigo and eases back
+         (Claude's number, CLAUDE-CHOICE(line-lit) in Motion.cs) -->
+    <sys:Double x:Key="MotionLitMs">900</sys:Double>
 
     <!-- ===== The one curve: ease-out (fast start, soft landing) - no bounce, no overshoot (DESIGN.md: "No bounces") ===== -->
     <CubicEase x:Key="MotionEase" EasingMode="EaseOut"/>
