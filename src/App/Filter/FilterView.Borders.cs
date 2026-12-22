@@ -33,7 +33,43 @@ public partial class FilterView
             label.MouseLeftButtonUp += (_, _) => PickBorder(label, from, words, colour);
             BorderChips.Children.Add(label);
         }
+        ShowLowerBases();
     }
+
+    /// <summary>The lower bases line under the borders, in maps (FilterLowBases, his 12-22 words: "I don't want to see a required level 62 chess piece in tier 4").</summary>
+    void ShowLowerBases()
+    {
+        var below = Editor.Borders.LowerBasesBelow;
+        LowerBasesLine.Visibility = _place == FilterPlace.Maps ? Visibility.Visible : Visibility.Collapsed;
+        LowerBasesOn.IsChecked = below != null;
+        LowerBasesLevel.Text = (below ?? FilterLowBases.Line).ToString();
+        LowerBasesLevel.IsEnabled = below != null;
+    }
+
+    async void LowerBasesOn_Click(object sender, RoutedEventArgs e) =>
+        await SetBorders(LowerBasesOn.IsChecked == true ? "lower bases hidden at tier 4 and 5" : "lower bases as the filter has them",
+            Editor.Borders with { LowerBasesBelow = LowerBasesOn.IsChecked == true ? LevelOf(LowerBasesLevel.Text) ?? FilterLowBases.Line : null });
+
+    async void LowerBases_Key(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape) { e.Handled = true; ShowLowerBases(); Keyboard.ClearFocus(); return; }
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        await LowerBasesAsync();
+    }
+
+    async void LowerBases_Lost(object sender, KeyboardFocusChangedEventArgs e) => await LowerBasesAsync();
+
+    /// <summary>The level typed, set; a word that is not a level from 2 to 99 is put back as it was.</summary>
+    async Task LowerBasesAsync()
+    {
+        var level = LevelOf(LowerBasesLevel.Text);
+        if (level == null || Editor.Borders.LowerBasesBelow is not { } now) { ShowLowerBases(); return; }
+        if (level == now) return;
+        await SetBorders($"lower bases under level {level} hidden at tier 4 and 5", Editor.Borders with { LowerBasesBelow = level });
+    }
+
+    static int? LevelOf(string text) => int.TryParse(text.Trim(), out var n) && n is >= 2 and <= 99 ? n : null;
 
     static string LevelWords(int? from, int? to) => from == null ? "lower" : to == null ? $"{from} and up" : from == to ? $"{from}" : $"{from}, {to}";
 

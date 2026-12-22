@@ -132,6 +132,7 @@ public partial class FilterView
                 await SetGearAsync(cell.Items, cell.Rarity, step);
                 break;
             }
+            case "lowerbases": await SetBorders($"lower bases {value}", Editor.Borders with { LowerBasesBelow = value == "off" ? null : int.Parse(value) }); break;
             case "borders": await SetBorders(value, value == "off" ? Editor.Borders with { On = false } : value == "on" ? Editor.Borders with { On = true } : Editor.Borders.With(int.Parse(value.Split('/')[0]), value.Split('/')[1])); break;
             case "labels":
             {

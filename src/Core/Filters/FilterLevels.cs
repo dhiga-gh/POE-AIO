@@ -20,6 +20,10 @@ public sealed record LevelBorders
     public string At79 { get; init; } = "70 230 90 255";
     public string Below { get; init; } = "150 150 150 255";
 
+    /// <summary>The line under which a magic or rare weapon or armour base he never set is hidden at unidentified tier 4 and 5 in maps (FilterLowBases, his
+    /// 12-22 words); null: off. Kept here because every build and every check is handed these (the same saved "borders"); a plan saved before it gets the 65.</summary>
+    public int? LowerBasesBelow { get; init; } = FilterLowBases.Line;
+
     /// <summary>The steps from the best down: the item level one starts at, the one it ends at, its colour.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public IReadOnlyList<(int? From, int? To, string Colour)> Steps => [(82, null, At82), (81, 81, At81), (79, 80, At79), (null, 78, Below)];
 

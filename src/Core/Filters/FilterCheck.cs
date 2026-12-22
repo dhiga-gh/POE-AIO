@@ -39,6 +39,8 @@ public static partial class FilterChecker
         var set = wishes.ToDictionary(w => w.Key);
         var setKeys = set.Keys.ToHashSet();
         var crafting = FilterCrafting.Rules(start);
+        var lowRules = FilterLowBases.Rules(start);
+        var lowLines = levels.LowerBasesBelow is { } below ? FilterLowBases.Lines(items, below) : null;
         var misses = new List<FilterMiss>();
         var failed = new HashSet<FilterWish>();
         int drops = 0, missed = 0, others = 0;
@@ -100,6 +102,10 @@ public static partial class FilterChecker
                         else if (raw == null && rarity is "Normal" or "Magic" && item.ByRarity && !FilterCrafting.Set(setKeys, item, rarity)
                             && before.Show(d).By is { } decider && crafting.Contains(decider.Index))
                         { if (now.Shown) wanted = "not shown (a crafting base you never set)"; }
+                        // A magic or rare base under the line he never set that NeverSink's tier 4 and 5 rules showed (FilterLowBases, his 12-22 words): not shown.
+                        else if (raw == null && lowLines != null && rarity is "Magic" or "Rare" && FilterLowBases.Under(lowLines, item) && !FilterCrafting.Set(setKeys, item, rarity)
+                            && before.Show(d).By is { } tierRule && lowRules.Contains(tierRule.Index))
+                        { if (now.Shown) wanted = $"not shown (a lower base you never set, under level {lowLines[item.Class]})"; }
                         else if (Before(d) is var was && !was.SameAs(now)) wanted = was.Shown ? "as before" : "not shown, as before";
                         if (wanted == null && byLevel && now.Shown && !now.BorderIs(levels.Of(d.ItemLevel))) wanted = $"the border of item level {d.ItemLevel}";
                         if (wanted == null) continue;

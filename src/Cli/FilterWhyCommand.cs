@@ -50,6 +50,8 @@ static class FilterWhyCommand
         var made = BracketOff.Into(shown, items, plan.Off);
         var check = FilterChecker.Run(start, shown, made, items, wishes, new FilterStyles(plan.Styles), plans.Borders, plan.Off);
         Console.WriteLine($"{wishes.Count} settings; check {(check.Right ? "right" : $"{check.MissCount} wrong")}, {check.Drops} drops");
+        // The first wrong drops, so a count is never all there is to read.
+        foreach (var m in check.Misses.Take(12)) Console.WriteLine("   wrong: " + m);
         var (simShown, simMade, simStart) = (new FilterSim(shown), new FilterSim(made), new FilterSim(start));
         foreach (var a in asked)
         {

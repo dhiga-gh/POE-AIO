@@ -624,6 +624,14 @@
                                     <local:GearBar Grid.Row="1" Grid.Column="6" x:Name="AllUnique" Margin="9,0,4,0" MouseLeftButtonDown="Bar_Down"/>
                                 </Grid>
                             </Border>
+                            <!-- the lower bases line, in maps (FilterLowBases, his 12-22 words): a magic or rare weapon or armour base under it that he never set is hidden at tier 4 and 5 -->
+                            <StackPanel x:Name="LowerBasesLine" DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="6,7,8,0">
+                                <CheckBox x:Name="LowerBasesOn" Content="Hide lower bases at tier 4 and 5: under level" VerticalAlignment="Center" Click="LowerBasesOn_Click"
+                                          ToolTip="In maps, a magic or rare weapon or armour of a base under this level that you never set is hidden at unidentified tier 4 and 5"/>
+                                <TextBox x:Name="LowerBasesLevel" Style="{StaticResource NumberBox}" Width="46" MaxLength="2" Margin="8,0,0,0" VerticalAlignment="Center"
+                                         KeyDown="LowerBases_Key" LostKeyboardFocus="LowerBases_Lost" ToolTip="The level: type it and press Enter"/>
+                                <TextBlock Style="{StaticResource SmallText}" Margin="10,0,0,0" VerticalAlignment="Center" Text="bases you set, exceptional pieces and white bases still show"/>
+                            </StackPanel>
                             <!-- what a border says, in maps: the item level; a click on one changes its colour -->
                             <StackPanel x:Name="BorderLine" DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="6,9,8,0">
                                 <CheckBox x:Name="BordersOn" Content="Borders by item level" VerticalAlignment="Center" Click="BordersOn_Click" ToolTip="In maps, the border of white, magic and rare gear says its item level"/>

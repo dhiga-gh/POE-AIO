@@ -54,6 +54,22 @@ public static class FilterBuilder
                         Put(new Group(rule.Index, FilterCrafting.Order, null, rarity, limits, FilterShelf.Hidden, "", "", false), item.Name);
         }
 
+        // NeverSink's tier 4 and 5 rules for gear (FilterLowBases, his 12-22 words: "I don't want to see a required level 62 chess piece in tier 4"): before each
+        // of them, a hide rule in that rule's own conditions for the magic and rare weapon and armour bases under the line that he never set - an exceptional piece
+        // passes it (Put's guard) - so a lower base he did not ask for no longer shows for its tier alone.
+        if ((borders ?? LevelBorders.Off).LowerBasesBelow is { } below)
+        {
+            var lines = FilterLowBases.Lines(items, below);
+            foreach (var rule in start.Rules.Where(FilterLowBases.Is))
+            {
+                var limits = FilterCrafting.Limits(rule);
+                foreach (var item in items.All.Where(i => FilterLowBases.Under(lines, i)))
+                    foreach (var rarity in FilterLowBases.Rarities)
+                        if (item.Rarities.Contains(rarity[0]) && !FilterCrafting.Set(setKeys, item, rarity) && sim.Fits(rule, item, rarity))
+                            Put(new Group(rule.Index, FilterLowBases.Order, null, rarity, limits, FilterShelf.Hidden, "", "", false), item.Name);
+            }
+        }
+
         // A base's minimum item level (FilterWish.MinLevel, his 12-18 05:06 words): below it hidden, before every rule that decides any drop of the base - its parts
         // and its own groups included - so nothing set for it shows there. An exceptional piece passes it (Put's guard) and falls as it would without it.
         void AddFloor(FilterItem item, FilterWish w, int floor, FilterPlace? place)
@@ -237,6 +253,8 @@ public static class FilterBuilder
         {
             text.Append(Head(g.Order == FilterCrafting.Order
                 ? $"{names.Count} crafting base{(names.Count == 1 ? "" : "s")} you never set, left out of NeverSink's crafting section"
+                : g.Order == FilterLowBases.Order
+                ? $"{names.Count} lower base{(names.Count == 1 ? "" : "s")} you never set, left out of NeverSink's tier 4 and 5 rules"
                 : $"{g.Shelf}, {names.Count} item{(names.Count == 1 ? "" : "s")}", g.Shelf)).Append(nl);
             void Line(string s) => text.Append('\t').Append(s).Append(nl);
             // CLAUDE-CHOICE(own-rule-corrupted): a normal or magic base he wants to see is one to craft on, so a corrupted or mirrored one is left to the rules after
