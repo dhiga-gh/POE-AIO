@@ -414,6 +414,79 @@ if (cmd == "travel-check")
         Check($"R49 not signed in: no fetch, nothing sent ({fetched.Count - fetchedBefore}, {r8.Sent}) - \"{r8.Text}\"", fetched.Count == fetchedBefore && r8.Sent == 0 && r8.Text == "not travelled: no session - sign in on the Item search page");
         var r9 = await Press(buyout, [buyout], travel: false, search: "");
         Check($"R49 a price with no trade search: no fetch, nothing sent - \"{r9.Text}\"", fetched.Count == fetchedBefore && r9.Sent == 0 && r9.Text.StartsWith("not whispered: this price has no trade search", StringComparison.Ordinal));
+
+        // Round 106 (Dillon 12-22: "These items are available and I'm buying them, but the travel to hideout button's not working anymore."): a live
+        // find's Travel fetches the listing again signed in and travels with that fetch's token; an in-demand yes goes with a token fetched again.
+        // Stand-ins only: no trade-site request.
+        var liveTab = new PoE2PriceTool.Live.LiveRun { Spec = new PoE2PriceTool.Live.LiveSearchSpec { Name = "check", SearchId = "made-up-live", AutoTravel = false } };
+        var liveAnswers = new Queue<string>();
+        var liveFetched = new List<string>();
+        var liveHasIt = true;
+        PoE2PriceTool.Live.LiveSearchService LiveService() => new(eng)
+        {
+            SaveChanges = false, Session = () => Task.FromResult<string?>("POESESSID=stand-in-session"),
+            WhisperEndpointStandIn = body => { sent.Add(body); return Task.FromResult((200, liveAnswers.Count > 0 ? liveAnswers.Dequeue() : "{\"success\":true}")); },
+            FetchStandIn = url =>
+            {
+                liveFetched.Add(url);
+                var now = new List<PoE2PriceTool.Net.Listing>();
+                if (liveHasIt) now.Add(Parse(Buyout("b1", "exalted", "").Replace("made.up.hideouttoken", "made.up.fresh" + liveFetched.Count)));
+                return Task.FromResult(now);
+            },
+        };
+        PoE2PriceTool.Live.LiveHit LiveFind(PoE2PriceTool.Live.LiveRun tab) => new(tab, buyout, DateTime.Now, "auto travel is off - press Travel to hideout");
+        sent.Clear();
+        var t106a = await LiveService().TravelNowAsync(LiveFind(liveTab));
+        Check($"R106 a live find's Travel: fetched again signed in ({string.Join(" | ", liveFetched)}), the travel sent with that fetch's token, not the find's ({string.Join(" | ", sent)}) - \"{t106a}\"",
+            liveFetched.Count == 1 && liveFetched[0].EndsWith("/api/trade2/fetch/b1?query=made-up-live", StringComparison.Ordinal) && sent.Count == 1
+            && sent[0].Contains("made.up.fresh1") && !sent[0].Contains("made.up.hideouttoken") && t106a.StartsWith("travelling", StringComparison.Ordinal));
+        sent.Clear(); liveFetched.Clear(); liveHasIt = false;
+        var t106b = await LiveService().TravelNowAsync(LiveFind(liveTab));
+        Check($"R106 a live find the site no longer has: gone, no travel sent ({liveFetched.Count} fetch, {sent.Count} sent) - \"{t106b}\"",
+            liveFetched.Count == 1 && sent.Count == 0 && t106b.StartsWith("gone:", StringComparison.Ordinal));
+        sent.Clear(); liveFetched.Clear(); liveHasIt = true;
+        liveAnswers.Enqueue("{\"success\": false}");
+        var t106c = await LiveService().TravelNowAsync(LiveFind(liveTab));
+        Check($"R106 in demand: the yes goes with a token fetched again ({liveFetched.Count} fetches; sent {string.Join(" | ", sent)}) - \"{t106c}\"",
+            liveFetched.Count == 2 && sent.Count == 2 && sent[0].Contains("made.up.fresh1") && !sent[0].Contains("continue")
+            && sent[1].Contains("made.up.fresh2") && sent[1].Contains("\"continue\":true") && t106c.StartsWith("travelling", StringComparison.Ordinal));
+        sent.Clear(); liveFetched.Clear();
+        liveAnswers.Enqueue("{\"success\": false}");
+        liveHasIt = true;
+        var inDemandGone = new PoE2PriceTool.Live.LiveSearchService(eng)
+        {
+            SaveChanges = false, Session = () => Task.FromResult<string?>("POESESSID=stand-in-session"),
+            WhisperEndpointStandIn = body => { sent.Add(body); return Task.FromResult((200, liveAnswers.Count > 0 ? liveAnswers.Dequeue() : "{\"success\":true}")); },
+            FetchStandIn = url =>
+            {
+                liveFetched.Add(url);
+                var now = new List<PoE2PriceTool.Net.Listing>();
+                if (liveFetched.Count == 1) now.Add(Parse(Buyout("b1", "exalted", "").Replace("made.up.hideouttoken", "made.up.fresh1")));
+                return Task.FromResult(now);
+            },
+        };
+        var t106d = await inDemandGone.TravelNowAsync(LiveFind(liveTab));
+        Check($"R106 in demand, then gone when fetched again: no yes sent ({sent.Count} sent) - \"{t106d}\"",
+            liveFetched.Count == 2 && sent.Count == 1 && t106d.StartsWith("gone:", StringComparison.Ordinal));
+        sent.Clear(); liveFetched.Clear();
+        var noSearch = new PoE2PriceTool.Live.LiveRun { Spec = new PoE2PriceTool.Live.LiveSearchSpec { Name = "check", AutoTravel = false } };
+        var t106e = await LiveService().TravelNowAsync(LiveFind(noSearch));
+        Check($"R106 a find whose tab has no search id travels with its own token, no fetch ({liveFetched.Count}, {string.Join(" | ", sent)}) - \"{t106e}\"",
+            liveFetched.Count == 0 && sent.Count == 1 && sent[0].Contains("made.up.hideouttoken") && t106e.StartsWith("travelling", StringComparison.Ordinal));
+        // The price check's press, in demand: its yes also goes with a token fetched again (its search id).
+        sent.Clear(); fetched.Clear();
+        answer = "{\"success\":true}";
+        var pcFetches = 0;
+        var pcService = new PoE2PriceTool.Live.LiveSearchService(eng)
+        {
+            SaveChanges = false, Session = () => Task.FromResult<string?>("POESESSID=stand-in-session"),
+            WhisperEndpointStandIn = body => { sent.Add(body); return Task.FromResult((200, sent.Count == 1 ? "{\"success\": false}" : "{\"success\":true}")); },
+            FetchStandIn = url => { fetched.Add(url); pcFetches++; return Task.FromResult(new List<PoE2PriceTool.Net.Listing> { Parse(Buyout("b1", "exalted", "").Replace("made.up.hideouttoken", "made.up.pc" + pcFetches)) }); },
+        };
+        var (t106f, _) = await pcService.ListingActionAsync("made-up-search", Anonymous(buyout), travel: true);
+        Check($"R106 a price check listing in demand: fetched twice ({string.Join(" | ", fetched)}), the yes with the second token ({string.Join(" | ", sent)}) - \"{t106f}\"",
+            fetched.Count == 2 && fetched.All(f => f.EndsWith("/api/trade2/fetch/b1?query=made-up-search", StringComparison.Ordinal)) && sent.Count == 2
+            && sent[0].Contains("made.up.pc1") && sent[1].Contains("made.up.pc2") && sent[1].Contains("\"continue\":true") && t106f.StartsWith("travelling", StringComparison.Ordinal));
         return n;
     }
     return wrong == 0 ? 0 : 1;

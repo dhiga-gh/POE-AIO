@@ -3118,6 +3118,7 @@ public partial class MainWindow
         travel.ToolTip = text.Length > 0 ? text : null;
         travel.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         var failed = !plain && (hit.Travel.StartsWith("travel", StringComparison.Ordinal) || hit.Travel.StartsWith("not whispered:", StringComparison.Ordinal)
+                     || hit.Travel.StartsWith("gone:", StringComparison.Ordinal) || hit.Travel.StartsWith("no Travel to Hideout on this listing now", StringComparison.Ordinal)
                      || (hit.Travel.StartsWith("whisper", StringComparison.Ordinal) && !hit.Travel.StartsWith("whisper copied", StringComparison.Ordinal)))
                      || hit.Offer.StartsWith("offer not copied", StringComparison.Ordinal);
         travel.Foreground = LiveBrush(failed && !done ? "VerdictWorse" : "OnSurfaceMuted");
