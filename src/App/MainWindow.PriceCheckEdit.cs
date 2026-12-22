@@ -432,6 +432,35 @@ public partial class MainWindow
                 ToolTipService.SetShowOnDisabled(add, true);
                 add.Click += (_, _) => OpenAffixPicker(entry, generation);
                 tail.Children.Add(add);
+                // Round 105: one more socket from the Augments cell, beside its socket count. Dillon 12-22 (his picture of Blood Price, a helmet with its one
+                // socket filled): "this needs to allow me to add another socket even though the normal item did not hav eone".
+                // CLAUDE-CHOICE(augments-add-socket): "+ Add socket" beside "+ Add augments", the same step as the + under Sockets (SetSockets, the
+                // class's SocketLimit: a helmet 2, a corruption's extra socket counted); off with the reason at the limit | IMPLIES: two places add a
+                // socket; neither goes past the class's limit.
+                if (generation == AugmentGen && !madeUnique && SocketLimit(item, itemClass) is var most and > 0)
+                {
+                    var can = item.Sockets < most;
+                    var socket = new Button
+                    {
+                        Content = "+ Add socket", Tag = "add-socket", IsEnabled = can && !entry.Busy, Background = Brushes.Transparent, BorderBrush = Brushes.Transparent,
+                        Foreground = CheckBrush("AccentIndigo"), FontSize = 12, FontWeight = FontWeights.Normal, Padding = new Thickness(4, 0, 4, 0), MinHeight = 0,
+                        Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+                        ToolTip = can ? $"One more rune socket: {item.Sockets + 1} of at most {most} for this class (a corruption's extra socket counted) - then \"+ Add augments\" can fill it, and \"Search again\" asks for it."
+                            : $"An item of this class is given at most {most} sockets here (a corruption's extra socket counted).",
+                    };
+                    ToolTipService.SetShowOnDisabled(socket, true);
+                    var next = item.Sockets + 1;
+                    socket.Click += (_, _) => SetSockets(entry, next);
+                    tail.Children.Add(socket);
+                    if (TestMode) Log.Info($"Check run: + Add socket on {entry.Title}: {(socket.IsEnabled ? "on" : "off")} ({item.Sockets} of at most {most})");
+                    // Check runs only (TestMode): POE2PT_SOCKET_ADD=1 presses it once the page has settled.
+                    if (TestMode && Environment.GetEnvironmentVariable("POE2PT_SOCKET_ADD") == "1" && socket.IsEnabled)
+                        socket.Loaded += (_, _) => _ = Dispatcher.InvokeAsync(async () =>
+                        {
+                            await Task.Delay(2500);
+                            if (socket.IsVisible && socket.IsEnabled) socket.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                        });
+                }
             }
             if (tail.Children.Count > 0) cell.Children.Add(tail);
         }
@@ -1098,6 +1127,30 @@ public partial class MainWindow
             row.Children.Add(button);
         }
         cell.Children.Add(row);
+        // Check runs only (TestMode): the stepper's state in the log, for the socket checks.
+        if (TestMode)
+            Log.Info($"Check run: sockets stepper on {entry.Title}: {item.Sockets} of at most {most} (class {itemClass} / {item.ItemClass}), bound {least}, busy {entry.Busy}; " +
+                     string.Join(", ", row.Children.OfType<Button>().Select(b => $"{b.Content} {(b.IsEnabled ? "on" : "off")}")));
+        // Check runs only (TestMode): what a click at the + button's middle would land on, once the page is laid out; POE2PT_SOCKET_PLUS=1 then presses it.
+        if (TestMode && row.Children.OfType<Button>().LastOrDefault() is { } plusButton)
+            plusButton.Loaded += (_, _) => _ = Dispatcher.InvokeAsync(async () =>
+            {
+                await Task.Delay(2500);
+                var blockers = new List<string>();
+                for (DependencyObject? d = plusButton; d is not null; d = VisualTreeHelper.GetParent(d))
+                    if (d is UIElement { IsHitTestVisible: false } || d is UIElement { IsEnabled: false } || d is UIElement { Opacity: < 0.5 })
+                        blockers.Add($"{d.GetType().Name}{(d is FrameworkElement { Name.Length: > 0 } nf ? "#" + nf.Name : "")}(hit {((UIElement)d).IsHitTestVisible}, enabled {((UIElement)d).IsEnabled}, opacity {((UIElement)d).Opacity:0.##})");
+                Log.Info($"Check run: the sockets + on {entry.Title}, 2.5 s after it showed: visible {plusButton.IsVisible}, busy {entry.Busy}; blocked by: {(blockers.Count == 0 ? "nothing" : string.Join(" < ", blockers))}");
+                if (!plusButton.IsVisible) return;
+                var at = plusButton.TranslatePoint(new Point(plusButton.ActualWidth / 2, plusButton.ActualHeight / 2), this);
+                var hit = VisualTreeHelper.HitTest(this, at)?.VisualHit as DependencyObject;
+                var lands = hit is not null && (ReferenceEquals(hit, plusButton) || (hit as Visual)?.IsDescendantOf(plusButton) == true);
+                var chain = new List<string>();
+                for (var d = hit; d is not null && chain.Count < 6; d = VisualTreeHelper.GetParent(d)) chain.Add(d.GetType().Name + (d is FrameworkElement { Name.Length: > 0 } fe ? "#" + fe.Name : ""));
+                Log.Info($"Check run: a click at the sockets + ({at.X:0},{at.Y:0}, {plusButton.ActualWidth:0}x{plusButton.ActualHeight:0}) lands on {(lands ? "the + button" : "something else")}: {string.Join(" < ", chain)}; enabled {plusButton.IsEnabled}");
+                if (Environment.GetEnvironmentVariable("POE2PT_SOCKET_PLUS") == "1" && lands && plusButton.IsEnabled)
+                    plusButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            });
     }
 
     /// <summary>His socket count on the item (AddSocketStepper): the item copied with it, its prices of the item before until "Search again".</summary>
