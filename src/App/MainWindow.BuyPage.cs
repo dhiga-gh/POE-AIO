@@ -22,6 +22,7 @@ public partial class MainWindow
             Alike = key => _e.Stats.AlikeForMaps(key),
             Act = async (listing, searchId, travel) => _live is null ? ("not sent: the trade site connection has not started", null)
                 : await _live.ListingActionAsync(searchId, listing, travel),
+            GoLive = (name, league, searchId) => StartLiveFromSearch(name, league, searchId), // round 103: Open in live search
             Test = TestMode,
         };
         if (TestMode && Environment.GetEnvironmentVariable("POE2PT_BUY_CHECK") is { Length: > 0 } script) _ = BuyPanel.CheckAsync(script);

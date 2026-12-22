@@ -112,5 +112,8 @@ public partial class BuyView
         var first = grid.Items.OfType<BuyRow>().FirstOrDefault();
         Log.Info($"BUY PAGE CHECK: {(Tablets ? $"{_kind} tablets" : "Waystones")}, asked: {AskSummary.Text} {ResultCount.Text}.{split} Pictures: page {_artFound} of {_artAsked}, "
                  + $"listings {pictures} of {grid.Items.Count}; buy button {(first is null ? "none" : $"'{first.ActWords}', on {first.CanAct}")}. Note: {ResultNote.Text} Rows: {string.Join(" | ", rows)}");
+        // round 103: the regex a Travel to hideout would copy (never copied in a check run) and the live search's name and what its tooltip says
+        Log.Info($"BUY PAGE CHECK REGEX: {TravelRegex ?? "none"} ({TravelRegex?.Length ?? 0} characters). Live search name: \"{_resultName}\"; "
+                 + $"button on {LiveButton.IsEnabled} (off in a check run); its tooltip: {LiveButton.ToolTip}");
     }
 }

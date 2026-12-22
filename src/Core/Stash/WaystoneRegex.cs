@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using PoE2PriceTool.Pricing;
 
 namespace PoE2PriceTool.Stash;
 
@@ -57,6 +58,38 @@ public static class WaystoneRegex
         Add(terms, "p c", w.DropChance);
         if (w.Corrupted is { } c) terms.Add(c ? "corr" : "!corr");
         return string.Join(' ', terms);
+    }
+
+    /// <summary>
+    /// The regex for a Buy maps Waystone search (round 103). Dillon 12-22 00:01 UTC, of the Waystone page: "can we also provide a regex? Like just, I don't
+    /// know, if you can just fill it in my copy, like in my clipboard sort of thing, so that I can paste it in and see if any other maps that are in there
+    /// match it. So like that's when I press travel to hide out from here."
+    /// Its tier and up, its rarity, corrupted or not (room for another modifier asks not corrupted), and for each pool the greater of the total asked and
+    /// the least the hits asked add (WaystonePools.LeastTotal): a regex finds a Waystone's numbers, not its modifiers.
+    /// CLAUDE'S READING (not his words): "match it" is the search he travelled from, so the regex keeps the seller's other Waystones that meet it.
+    /// CLAUDE-CHOICE(buy-regex-hits-as-least): asked hits become the least total those hits can add | IMPLIES: every Waystone with the hits asked is kept,
+    /// and so is one with fewer hits whose numbers reach as high; "Total hits" (all four pools together) is not in the regex.
+    /// </summary>
+    public static WaystoneRegexWants ForBuy(WaystoneBuyAsk a)
+    {
+        int? Least(int i)
+        {
+            var total = i < a.Totals.Count ? a.Totals[i] : 0;
+            var hits = i < a.Hits.Count ? a.Hits[i] : 0;
+            var n = Math.Max(total, WaystonePools.LeastTotal(i, hits));
+            return n > 0 ? n : null;
+        }
+        return new WaystoneRegexWants
+        {
+            TierFrom = a.Tier > 1 ? a.Tier : null,
+            Magic = a.Rarity == "magic",
+            Rare = a.Rarity == "rare",
+            Corrupted = a.Corrupted switch { "true" => true, "false" => false, _ => null },
+            MonsterRarity = Least(0),
+            Effectiveness = Least(1),
+            ItemRarity = Least(2),
+            PackSize = Least(3),
+        };
     }
 
     static void Add(List<string> terms, string anchor, int? least)

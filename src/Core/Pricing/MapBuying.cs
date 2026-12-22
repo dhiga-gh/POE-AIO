@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
+using PoE2PriceTool.GameFiles;
 using PoE2PriceTool.Net;
 
 namespace PoE2PriceTool.Pricing;
@@ -80,6 +81,55 @@ public static class WaystonePools
         foreach (var key in item.Mods.Where(m => m.Kind is not ("implicit" or "pseudo" or "enchant" or "rune")).Select(m => m.StatKey).Distinct(StringComparer.Ordinal))
             if (PoolIndex(key) is var i and >= 0) hits[i]++;
         return hits;
+    }
+
+    /// <summary>
+    /// The game's stat of each pool's own line on a Waystone modifier ("25% more Magic and Rare Monsters", "Monsters have 16% more Effectiveness", "14% more
+    /// Rarity of Items found in this Area", "8% more Pack size"), All's order. VERIFIED 12-21 in data/game/modifiers.json (domain area, the prefixes and
+    /// suffixes that roll, 108 rows): every row has exactly one of the four, and by modifier family they are 5, 6, 11 and 10 - All's lists.
+    /// </summary>
+    static readonly string[] PoolStats =
+    [
+        "map_number_of_magic_and_rare_packs_+%_final_and_rare_monster_modifiers_chance_+%_final_from_map",
+        "map_monster_potency_+%_final_from_map",
+        "map_item_drop_rarity_+%_final_from_map",
+        "map_pack_size_+%_final_from_map",
+    ];
+
+    static readonly object LeastGate = new();
+    static int[][]? _least;
+
+    /// <summary>
+    /// The least a pool's line on a Waystone reads with this many of its modifiers (round 103, the regex a Travel to hideout copies): the smallest amounts its
+    /// modifier families add, one per family (a Waystone holds one modifier of a family), summed. From the game's files 12-21: Monster Rarity 18, 18, 19 ...
+    /// (2 hits at least 36%), Effectiveness 13, 13, 13 ... (26%), Item Rarity 10, 11, 12 ... (21%), Pack Size 6, 7, 7 ... (13%). 0 for no hits, or while the
+    /// game's files are not read.
+    /// </summary>
+    public static int LeastTotal(int pool, int hits)
+    {
+        if (hits <= 0 || pool < 0 || pool >= PoolStats.Length || Least() is not { } least) return 0;
+        return least[pool].Take(hits).Sum();
+    }
+
+    static int[][]? Least()
+    {
+        lock (LeastGate)
+        {
+            if (_least is not null) return _least;
+            if ((GameData.Current?.Modifiers ?? GameData.Read()?.Modifiers) is not { } mods) return null;
+            var byFamily = PoolStats.Select(_ => new Dictionary<string, int>(StringComparer.Ordinal)).ToArray();
+            foreach (var m in mods.Mods)
+            {
+                if (m.Domain != "area" || m.Generation is not ("prefix" or "suffix") || !m.Rolls) continue;
+                var family = string.Join('+', m.Families);
+                foreach (var s in m.Stats)
+                    if (Array.IndexOf(PoolStats, s.Id) is var i and >= 0)
+                        byFamily[i][family] = byFamily[i].TryGetValue(family, out var had) ? Math.Min(had, s.Min) : s.Min;
+            }
+            // a file without them (a patch that renames a stat) gives no floor rather than a wrong one
+            if (byFamily.Any(d => d.Count == 0)) return null;
+            return _least = [.. byFamily.Select(d => d.Values.Order().ToArray())];
+        }
     }
 }
 

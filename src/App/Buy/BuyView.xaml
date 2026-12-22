@@ -352,6 +352,15 @@
                             FontSize="{StaticResource LabelSm}" FontWeight="SemiBold" ToolTip="Opens this search on the Item search page's trade site">
                         <TextBlock Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"><Run Text="&#xE8A7;" FontFamily="{StaticResource IconFont}"/><Run Text="  Open on Item search"/></TextBlock>
                     </Button>
+                    <!-- round 103 (Dillon 12-22 00:02 UTC: "Let's just get an open in live search button."): the search made live on the Item search page
+                         (BuyView.Live_Click), with the price check's green live dot; its tooltip says what the live search does not check -->
+                    <Button x:Name="LiveButton" DockPanel.Dock="Right" Click="Live_Click" Margin="10,0,0,0" MinHeight="36" Padding="14,0" IsEnabled="False"
+                            FontSize="{StaticResource LabelSm}" FontWeight="SemiBold" ToolTip="Puts this search in Item searches on the Item search page and starts it live">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="8" Height="8" Fill="{StaticResource Live}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBlock Text="Open in live search" VerticalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                        </StackPanel>
+                    </Button>
                     <Button x:Name="MoreButton" DockPanel.Dock="Right" Click="More_Click" Margin="10,0,0,0" MinHeight="36" Padding="14,0" IsEnabled="False"
                             FontSize="{StaticResource LabelSm}" FontWeight="SemiBold" Content="Show more" ToolTip="Fetches the next cheapest of this search"/>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
