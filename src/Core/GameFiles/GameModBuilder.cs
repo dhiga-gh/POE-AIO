@@ -32,6 +32,14 @@ public static partial class GameModBuilder
     /// patch renumbers the domains, the groups empty out and the GAME DATA line's counts show it.
     /// </summary>
     public const int DomainItem = 1, DomainDesecrated = 28;
+
+    /// <summary>
+    /// The conquerors' "of Blood" suffixes of 1.0, added by a Bloodvial (Komaki's "Your Sand Disks are Vampiric" ...). Dillon 12-22 01:31 UTC: "t167 your
+    /// sand disks are vampiric is missing along with other komaki modifiers"; 12-21 21:36 UTC: "also were missing the new mods from 1.0 on gear".
+    /// CLAUDE-CHOICE(domain-bloodmark): 30, the number data/game/modifiers.json names "bloodmark" (its 70 rows are these suffixes, 12-22) | IMPLIES: if
+    /// a patch renumbers it, the conquerors' groups empty out and the GAME DATA line's counts show it.
+    /// </summary>
+    public const int DomainBloodmark = 30;
     public const int GenPrefix = 1, GenSuffix = 2, GenUnique = 3, GenCorrupted = 5;
 
     /// <summary>The tables of each part, for GAME TABLE CHANGED: a part whose table no longer fits the schema is the last good cache's.</summary>
@@ -369,6 +377,7 @@ public static partial class GameModBuilder
             {
                 DomainItem => m.Gen is GenPrefix or GenSuffix or GenCorrupted || m.Gen == GenUnique && IsSacrifice(m, raw, byId),
                 DomainDesecrated => m.Gen is GenPrefix or GenSuffix,
+                DomainBloodmark => m.Gen is GenPrefix or GenSuffix,
                 _ => false,
             };
             if (!keep) continue;

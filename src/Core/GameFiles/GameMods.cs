@@ -444,6 +444,19 @@ public sealed partial class GameModCatalogue
 
     static readonly string[] SoulOrder = ["destruction", "soul", "berserking", "marksman", "decay", "chronomancy"];
 
+    /// <summary>
+    /// The conquerors' groups (domain bloodmark): each conqueror's tag and the name of the Bloodvial that adds his modifiers (bases.json:
+    /// ConquerorsReforgeKarui = Bloodvial of Komaki ...). Dillon 12-22 01:31 UTC: "t167 your sand disks are vampiric is missing along with other komaki
+    /// modifiers". CLAUDE-CHOICE(conqueror-groups): all four conquerors, as his first words were "the new mods from 1.0 on gear"; a group is named
+    /// after the Bloodvial; the two amulet suffixes tagged Rithva's and Sevira's are in both groups | IMPLIES: the picker's category list gains
+    /// "Bloodvial of Komaki Suffix" and the like on the classes they roll on.
+    /// </summary>
+    public static readonly (string Tag, string Name)[] Conquerors =
+    [
+        ("conquerors_karui_mod", "Bloodvial of Komaki"), ("conquerors_ezomyte_mod", "Bloodvial of Eldra"),
+        ("conquerors_maraketh_mod", "Bloodvial of Rithva"), ("conquerors_vampire_mod", "Bloodvial of Sevira"),
+    ];
+
     /// <summary>The groups for a class and tags, in poe2db's order.</summary>
     public IReadOnlyList<GameModGroup> GroupsFor(GameClass c, IReadOnlyList<string> tags)
     {
@@ -471,6 +484,8 @@ public sealed partial class GameModCatalogue
                     foreach (var e in affixes.Where(e => e.Domain == GameModBuilder.DomainItem && e.HasTag(tag) && Can(e, tag))) items.Add((title + Side(e), e, e.Name));
             foreach (var sc in c.SoulCoreTags.OrderBy(s => Array.IndexOf(SoulOrder, s.Tag) < 0 ? 99 : Array.IndexOf(SoulOrder, s.Tag)))
                 foreach (var e in affixes.Where(e => e.Domain == GameModBuilder.DomainItem && e.HasTag(sc.Tag) && Can(e, sc.Tag))) items.Add((sc.Name + Side(e), e, e.Name));
+            foreach (var (tag, title) in Conquerors)
+                foreach (var e in affixes.Where(e => e.Domain == GameModBuilder.DomainBloodmark && e.ImplicitTags.Contains(tag) && Can(e))) items.Add((title + Side(e), e, e.Name));
             foreach (var r in c.Essences)
                 if (_entries.TryGetValue(r.Mod, out var e)) items.Add(((r.Perfect ? "Perfect Essence / Alloy" : "Essence") + Side(e), e, r.Essence));
             foreach (var e in Data.Entries.Where(e => e.Domain == GameModBuilder.DomainItem && e.Gen == GameModBuilder.GenCorrupted && Can(e))) items.Add(("Corrupted", e, e.Name));
@@ -494,6 +509,7 @@ public sealed partial class GameModCatalogue
         [
             "Base Prefix", "Base Suffix", "Desecrated Modifiers Prefix", "Desecrated Modifiers Suffix", "Otherworldly Prefix", "Otherworldly Suffix",
             "The Genesis Tree Minion Prefix", "The Genesis Tree Minion Suffix", "The Genesis Tree Caster Prefix", "The Genesis Tree Caster Suffix",
+            "Bloodvial of Komaki Suffix", "Bloodvial of Eldra Suffix", "Bloodvial of Rithva Suffix", "Bloodvial of Sevira Suffix",
         ];
         string[] tail = ["Essence Prefix", "Essence Suffix", "Essence", "Perfect Essence / Alloy Prefix", "Perfect Essence / Alloy Suffix",
             "Perfect Essence / Alloy", "Corrupted", "Orb of Sacrifice", "Augment", "Bonded Modifiers"];

@@ -201,6 +201,11 @@ public partial class MainWindow : Window
         public bool IsLit { get; init; }
         /// <summary>The market's currency ("chaos"), for the check runs' header line.</summary>
         public string Via { get; init; } = "";
+        /// <summary>Round 104: in the ratio's place, how much more or less one sells for in this market than in the selected one ("+1.8%"; the
+        /// selected one's own row reads "selected"), its colour and its tooltip (MarketRows, market-percent).</summary>
+        public string PercentShown { get; init; } = "";
+        public Brush? PercentColour { get; init; }
+        public string PercentTip { get; init; } = "";
     }
 
     void ShowHeader()
@@ -329,7 +334,46 @@ public partial class MainWindow : Window
                 : new MarketRow($"{CurrencyRates.Word(via)}: -", "-", "", "", false) { Art = CurrencyArt(via), RatioShown = "-", TradedShown = "", EachShown = "-", Via = via })
             .ToList();
         var anyCheapest = rows.Any(row => row.IsCheapest);
-        return rows.Select(row => row with { IsLit = anyCheapest ? row.IsCheapest : row.IsBusiest }).ToList();
+        return WithPercents(r, rows.Select(row => row with { IsLit = anyCheapest ? row.IsCheapest : row.IsBusiest }).ToList(), unit?.Currency, busiest?.Via);
+    }
+
+    /// <summary>
+    /// Round 104: each row's percent against the selected market, in the ratio's place. Dillon 12-22 01:31 UTC: "also this image instead of this ratio
+    /// telling you relative price can we get a percent cheaper etc for it", then 01:32 UTC: "based on whichever you have selected. so its like i have
+    /// chaos selected and then the div one says you make x% more selling in div". "Selected" as he used it of "Prices in" on 12-15 15:57 UTC ("So like if
+    /// I have chaos selected, it should show me exalt, divine").
+    /// CLAUDE-CHOICE(market-percent): a row's percent is (its one-in-exalts / the selected row's one-in-exalts - 1), at the exchange's rates now: "+1.8%"
+    /// in green where one sells for more than in the selected currency, "-16%" in red where for less, "0%" muted within 0.05%; one decimal under 10%, none
+    /// above; the selected currency's own row reads "selected"; the ratio stays in the tile's tooltip | IMPLIES: the green row is the dearer one to buy
+    /// in (the aurora still marks the cheapest).
+    /// CLAUDE-CHOICE(market-percent-fallback): a tile with no row of the selected currency (that currency's own tile) or no trade in it measures against
+    /// the row of the big figure's currency, else the busiest row; that row reads "base" (not "selected") and the tooltips name it; with none of those
+    /// every row reads "-" | IMPLIES: the Chaos Orb's tile in chaos compares its divine row with its exalted one, which reads "base".
+    /// </summary>
+    IReadOnlyList<MarketRow> WithPercents(Rate r, List<MarketRow> rows, string? unitCurrency, string? busiestVia)
+    {
+        var chosen = _e.ExPer(_e.PricesIn) is null ? "exalted" : _e.PricesIn;
+        double? ExOf(string? via) => via is null ? null : r.Market(via) is { } m && rows.Any(x => x.Via == via && x.TradedShown != "") && m.Ex > 0 && double.IsFinite(m.Ex) ? m.Ex : null;
+        var baseVia = ExOf(chosen) is not null ? chosen : ExOf(unitCurrency) is not null ? unitCurrency : ExOf(busiestVia) is not null ? busiestVia : null;
+        if (baseVia is null || ExOf(baseVia) is not { } baseEx)
+            return rows.Select(x => x with { PercentShown = "-", PercentColour = (Brush)FindResource("OnSurfaceMuted"), PercentTip = "No market of this tile to measure the others against." }).ToList();
+        var baseName = CurrencyRates.Word(baseVia);
+        var how = baseVia == chosen ? "selected" : "measured against";
+        var why = baseVia == chosen ? "the currency selected in Prices in" : "the market the others are measured against (this tile has no trade paying the currency selected in Prices in)";
+        return rows.Select(x =>
+        {
+            if (x.Via == baseVia)
+                return x with { PercentShown = baseVia == chosen ? "selected" : "base", PercentColour = (Brush)FindResource("OnSurfaceMuted"), PercentTip = $"Paying {baseName}: {why}. The other rows say how much more or less one sells for in their currency." };
+            if (ExOf(x.Via) is not { } ex) return x with { PercentShown = "-", PercentColour = (Brush)FindResource("OnSurfaceMuted"), PercentTip = $"No trades paying {CurrencyRates.Word(x.Via)}." };
+            var p = (ex / baseEx - 1) * 100;
+            var flat = Math.Abs(p) < 0.05;
+            var text = flat ? "0%" : (p > 0 ? "+" : "-") + Math.Abs(p).ToString(Math.Abs(p) < 10 ? "0.0" : "#,0", CultureInfo.InvariantCulture) + "%";
+            var word = CurrencyRates.Word(x.Via);
+            var tip = flat ? $"Selling it for {word} makes the same as selling it for {baseName}."
+                : p > 0 ? $"Selling it for {word} makes {text[1..]} more than selling it for {baseName} ({how}); buying it with {word} costs {text[1..]} more."
+                : $"Selling it for {word} makes {text[1..]} less than selling it for {baseName} ({how}); buying it with {word} costs {text[1..]} less.";
+            return x with { PercentShown = text, PercentColour = (Brush)FindResource(flat ? "OnSurfaceMuted" : p > 0 ? "VerdictBetter" : "VerdictWorse"), PercentTip = tip + " (At the exchange's rates now.)" };
+        }).ToList();
     }
 
     /// <summary>The market of a tile's rows that traded the most units (header-yellow-busiest-units): on a tie the big figure's market when it is one of
@@ -376,7 +420,8 @@ public partial class MainWindow : Window
             var mostVia = most is null ? "none" : most.Via + $" ({most.Traded:#,0})";
             var cheapest = r.Cheapest?.Via ?? "none";
             lines.Add($"{name}: yellow {yellow}, most units {mostVia} - {(yellow == (most?.Via ?? "none") ? "SAME" : "DIFFERENT")}; aurora {lit}, " +
-                      $"cheapest {cheapest} - {(lit == cheapest ? "SAME" : "DIFFERENT")}; big figure from {r.Via}");
+                      $"cheapest {cheapest} - {(lit == cheapest ? "SAME" : "DIFFERENT")}; big figure from {r.Via}; percents " +
+                      string.Join(", ", rows.Select(x => $"{x.Via} {x.PercentShown} (each {x.EachShown})")));
         }
         var line = string.Join(" | ", lines);
         if (line == _headerRowsLogged) return;

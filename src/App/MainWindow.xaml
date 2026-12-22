@@ -512,8 +512,9 @@
                                                                 Visibility="Hidden"/>
                                                         <Image Grid.Column="0" Tag="{Binding Art}" Width="14" Height="14" HorizontalAlignment="Left" VerticalAlignment="Center"
                                                                RenderOptions.BitmapScalingMode="HighQuality" Loaded="HeaderNamedArt_Loaded"/>
-                                                        <TextBlock x:Name="RatioText" Grid.Column="1" Text="{Binding RatioShown}" FontSize="11" Foreground="{StaticResource OnSurfaceMuted}"
-                                                                   VerticalAlignment="Center" Margin="5,0,0,0"/>
+                                                        <!-- round 104: the percent against the selected currency's row in the ratio's place (his 12-22 01:31-01:32 UTC; CLAUDE-CHOICE(market-percent), WithPercents) -->
+                                                        <TextBlock x:Name="RatioText" Grid.Column="1" Text="{Binding PercentShown}" FontSize="11" Foreground="{Binding PercentColour}"
+                                                                   ToolTip="{Binding PercentTip}" VerticalAlignment="Center" Margin="5,0,0,0"/>
                                                         <TextBlock x:Name="TradedText" Grid.Column="2" Text="{Binding TradedShown}" FontSize="11" Foreground="{StaticResource OnSurfaceMuted}"
                                                                    VerticalAlignment="Center" TextAlignment="Right" Margin="6,0,0,0"/>
                                                         <TextBlock x:Name="EachText" Grid.Column="3" Text="{Binding EachShown}" FontSize="11" Foreground="{StaticResource OnSurface}"
@@ -524,7 +525,6 @@
                                                     <DataTrigger Binding="{Binding IsLit}" Value="True">
                                                         <Setter TargetName="RowGlow" Property="Visibility" Value="Visible"/>
                                                         <Setter TargetName="Row" Property="BorderBrush" Value="{StaticResource ProgressFill}"/>
-                                                        <Setter TargetName="RatioText" Property="Foreground" Value="{StaticResource OnSurface}"/>
                                                         <Setter TargetName="TradedText" Property="Foreground" Value="{StaticResource OnSurface}"/>
                                                         <Setter TargetName="RatioText" Property="FontWeight" Value="SemiBold"/>
                                                     </DataTrigger>

@@ -1144,7 +1144,9 @@ public sealed class CompendiumIndex
                 foreach (var t in f.Tiers)
                 {
                     if (!entries.TryGetValue($"{stats}|{t.Level}|{string.Join("\n", t.Lines)}", out var found)) continue;
-                    var domain = desecrated ? GameModBuilder.DomainDesecrated : GameModBuilder.DomainItem;
+                    // Round 104: a conqueror's group ("Bloodvial of Komaki Suffix") holds bloodmark-domain mods.
+                    var domain = desecrated ? GameModBuilder.DomainDesecrated
+                        : GameModCatalogue.Conquerors.Any(q => g.Name.StartsWith(q.Name, StringComparison.Ordinal)) ? GameModBuilder.DomainBloodmark : GameModBuilder.DomainItem;
                     // F1 of the fresh check: the family's side narrows the candidates too (EssenceAbyssPrefix and EssenceAbyssSuffix share stats, level and
                     // line; without the side the suffix took the prefix's id).
                     var gen = f.Generation switch { "prefix" => GameModBuilder.GenPrefix, "suffix" => GameModBuilder.GenSuffix, _ => -1 };
