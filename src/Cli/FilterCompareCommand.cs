@@ -69,6 +69,7 @@ static class FilterCompareCommand
         var craftRules = FilterCrafting.Rules(start);
         var lowRules = FilterLowBases.Rules(start);
         var lowLines = plans.Borders.LowerBasesBelow is { } lowBelow ? FilterLowBases.Lines(items, lowBelow) : null;
+        var weaponLines = plans.Borders.WeaponBasesBelow is { } weaponBelow ? FilterLowBases.WeaponLines(items, weaponBelow) : null;
         var diffs = new List<Diff>();
         var drops = 0;
         foreach (var item in items.All.Where(i => i.Drops))
@@ -93,6 +94,7 @@ static class FilterCompareCommand
                         var eye = false;
                         var craft = false;
                         var low = false;
+                        var weapon = false;
                         var renamed = false;
                         foreach (var (_, d) in group)
                         {
@@ -108,6 +110,7 @@ static class FilterCompareCommand
                             if (simAll.Show(d).Shown && !m.Shown) eye = true;
                             if (!m.Shown && simStart.Show(d).By is { } sb && craftRules.Contains(sb.Index)) craft = true;
                             if (!m.Shown && lowLines != null && FilterLowBases.Under(lowLines, item) && simStart.Show(d).By is { } lb && lowRules.Contains(lb.Index)) low = true;
+                            if (!m.Shown && place == FilterPlace.Maps && rarity is "Magic" or "Rare" && FilterLowBases.UnderWeaponLine(weaponLines, item)) weapon = true;
                             var s = simStart.Show(d);
                             if (s.Shown != a.Shown || s.Shown && FilterShelves.Of(s) != FilterShelves.Of(a)) { renamed = true; renamedLook ??= s; }
                         }
@@ -118,6 +121,7 @@ static class FilterCompareCommand
                         if (eye) whys.Add("a bracket you hid");
                         if (craft && wish == null) whys.Add("a crafting base you never set: NeverSink's crafting section shows only what you set (12-18)");
                         if (low && wish == null) whys.Add($"a lower base you never set (under level {lowLines![item.Class]}): NeverSink's tier 4 and 5 rules no longer show it (12-22)");
+                        if (weapon) whys.Add($"a weapon base under your weapon line (level {weaponLines![item.Class]}): hidden in maps at every tier, your setting too (12-23)");
                         if (renamed) whys.Add("a base the game renamed: the first file names it the old way");
                         var why = whys.Count > 0 ? string.Join("; ", whys) : "UNEXPLAINED";
                         var ex = rarity == null ? e.Rates.ByName(item.Name)?.Ex : null;

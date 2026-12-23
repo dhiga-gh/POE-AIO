@@ -31,6 +31,41 @@ public static class FilterLowBases
     /// <summary>The rarities the rules are taken from.</summary>
     internal static readonly string[] Rarities = ["Magic", "Rare"];
 
+    /// <summary>
+    /// Round 111: the weapon line. Dillon 12-23 19:46 UTC, a picture of a rare Hexed Blade that dropped in maps: "why did i see this"; 19:50 UTC: "i mean what other
+    /// low required level bases for weapons are still being displayed I do not want to see them even if they are tier 4 or tier 5. The whole point of only having
+    /// the good bases on there is so that i dont need to sift through this garbage". FOUND (VERIFIED, Cli filter-drop on his game filter): his own setting showed
+    /// it (rare Hexed Blade, Quiet from tier 3), and the gear line above passes every base he set and every base of level 65 and up.
+    /// A weapon base under the weapon line is hidden as magic and rare in maps at every tier, whatever showed it: NeverSink's rules and his own settings alike (his
+    /// setting stays saved). An exceptional piece passes it (FilterBuilder.Put's guard); white bases and uniques are not touched.
+    /// CLAUDE'S READING (not his words): a weapon's "required level" is its base's drop level (the Hexed Blade asks for 67, its base's level); "even if they are
+    /// tier 4 or tier 5", the best tiers, means at every tier.
+    /// CLAUDE-CHOICE(weapon-line-70): the line starts at 70 | IMPLIES: the lowest endgame bases of every class (levels 65 and 67, the Hexed Blade's level) hide; 70
+    /// and up show as before until he raises the number on the Weapons page (T169 asks him how far).
+    /// CLAUDE-CHOICE(weapon-line-over-his-settings): his own setting for a base under the line does not show it in maps | IMPLIES: Hexed Blade, Covetous Blade,
+    /// Cursed Blade and Hungering Longsword, which he set to show, hide; lowering the line or switching it off brings them back as he set them.
+    /// CLAUDE-CHOICE(weapon-line-not-skill-bases): wands, staves and sceptres are left to the gear line | IMPLIES: each of their bases grants a skill of its own and
+    /// has no damage of its own (bases.json: an "_implicit_skill" tag, no weapon block), so its level does not make it a worse base; his settings for them (shown
+    /// from item level 81) stay as they are.
+    /// CLAUDE-CHOICE(weapon-line-class-best): a class's best base never hides, whatever the number | IMPLIES: at a line over 79 each class keeps its level 79 base.
+    /// </summary>
+    public const int WeaponLine = 70;
+
+    /// <summary>The order the weapon line's hide rules stand in: before every rule of the app's for the same drops, his own included.</summary>
+    internal const int WeaponOrder = -295;
+
+    /// <summary>The weapon classes the weapon line leaves to the gear line: a base of theirs is the skill it grants (weapon-line-not-skill-bases).</summary>
+    static readonly string[] SkillClasses = ["Wands", "Staves", "Sceptres"];
+
+    /// <summary>Each weapon class's weapon line: the setting, or its best base's level when that is lower (weapon-line-class-best); none for wands, staves, sceptres.</summary>
+    public static IReadOnlyDictionary<string, int> WeaponLines(FilterItems items, int below) =>
+        items.All.Where(i => i.Kind == FilterKind.Weapons && !SkillClasses.Contains(i.Class)).GroupBy(i => i.Class)
+            .ToDictionary(g => g.Key, g => Math.Min(below, g.Where(i => i.Drops && i.FromMonsters).Select(i => i.DropLevel).DefaultIfEmpty(below).Max()));
+
+    /// <summary>A weapon base under its class's weapon line (round 111).</summary>
+    public static bool UnderWeaponLine(IReadOnlyDictionary<string, int>? lines, FilterItem item) =>
+        lines != null && item.Kind == FilterKind.Weapons && lines.TryGetValue(item.Class, out var line) && item.DropLevel < line;
+
     /// <summary>A rule of NeverSink's unidentified-tier section for gear that asks for tier 4 or more: on, deciding (not Continue), showing.</summary>
     public static bool Is(FilterRule r) =>
         r.On && !r.Hides && !r.Continues && r.Type is "ut->rare" or "ut->magic"

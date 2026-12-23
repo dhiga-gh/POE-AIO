@@ -41,6 +41,7 @@ public static partial class FilterChecker
         var crafting = FilterCrafting.Rules(start);
         var lowRules = FilterLowBases.Rules(start);
         var lowLines = levels.LowerBasesBelow is { } below ? FilterLowBases.Lines(items, below) : null;
+        var weaponLines = levels.WeaponBasesBelow is { } weaponBelow ? FilterLowBases.WeaponLines(items, weaponBelow) : null;
         var misses = new List<FilterMiss>();
         var failed = new HashSet<FilterWish>();
         int drops = 0, missed = 0, others = 0;
@@ -74,7 +75,11 @@ public static partial class FilterChecker
                         var part = raw?.PartOf(d);
                         var floored = raw?.Floors(d) == true;
                         // Under the base's minimum item level (his 12-18 05:06 words): not shown, whatever else is set for it.
-                        if (floored) { if (now.Shown) wanted = $"not shown (below item level {raw!.MinLevel})"; }
+                        // A weapon base under the weapon line (FilterLowBases.WeaponLine, round 111, his 12-23 words): magic and rare not shown in maps, whatever he
+                        // set for it (an exceptional piece is checked below).
+                        if (place == FilterPlace.Maps && rarity is "Magic" or "Rare" && FilterLowBases.UnderWeaponLine(weaponLines, item))
+                        { if (now.Shown) wanted = $"not shown (a weapon base under your weapon line, level {weaponLines![item.Class]})"; }
+                        else if (floored) { if (now.Shown) wanted = $"not shown (below item level {raw!.MinLevel})"; }
                         // A part split out of the base wins for the drops it covers (his T142 = A): shown in its bracket with that bracket's look, or not shown.
                         else if (part != null)
                         {

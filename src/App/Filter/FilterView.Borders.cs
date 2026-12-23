@@ -44,6 +44,55 @@ public partial class FilterView
         LowerBasesOn.IsChecked = below != null;
         LowerBasesLevel.Text = (below ?? FilterLowBases.Line).ToString();
         LowerBasesLevel.IsEnabled = below != null;
+        ShowWeaponBases();
+    }
+
+    /// <summary>The weapon line, on the Weapons page in maps (FilterLowBases.WeaponLine, round 111, his 12-23 words: "I do not want to see them even if they are
+    /// tier 4 or tier 5").</summary>
+    void ShowWeaponBases()
+    {
+        var below = Editor.Borders.WeaponBasesBelow;
+        WeaponBasesLine.Visibility = _place == FilterPlace.Maps && _kind == FilterKind.Weapons ? Visibility.Visible : Visibility.Collapsed;
+        WeaponBasesOn.IsChecked = below != null;
+        WeaponBasesLevel.Text = (below ?? FilterLowBases.WeaponLine).ToString();
+        WeaponBasesLevel.IsEnabled = below != null;
+    }
+
+    (int? Below, FilterItems? Items, IReadOnlyDictionary<string, int>? Lines) _weaponLines;
+
+    /// <summary>The weapon line's level for each class, in maps (round 111); null in the campaign or when the line is off.</summary>
+    IReadOnlyDictionary<string, int>? WeaponLinesHere()
+    {
+        if (_place != FilterPlace.Maps || Editor.Borders.WeaponBasesBelow is not { } below || Editor.Items is not { } items) return null;
+        if (_weaponLines.Below != below || !ReferenceEquals(_weaponLines.Items, items)) _weaponLines = (below, items, FilterLowBases.WeaponLines(items, below));
+        return _weaponLines.Lines;
+    }
+
+    /// <summary>What a weapon base under the weapon line says on the page: why its magic and rare ones never show in maps, whatever is set (round 111).</summary>
+    static string UnderWeaponLineWords(IReadOnlyDictionary<string, int>? lines, FilterItem item) =>
+        FilterLowBases.UnderWeaponLine(lines, item) ? $"under your weapon line ({lines![item.Class]}): magic and rare hidden" : "";
+
+    async void WeaponBasesOn_Click(object sender, RoutedEventArgs e) =>
+        await SetBorders(WeaponBasesOn.IsChecked == true ? "weapon bases under the line hidden at every tier" : "weapon bases as the rest of the filter has them",
+            Editor.Borders with { WeaponBasesBelow = WeaponBasesOn.IsChecked == true ? LevelOf(WeaponBasesLevel.Text) ?? FilterLowBases.WeaponLine : null });
+
+    async void WeaponBases_Key(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape) { e.Handled = true; ShowWeaponBases(); Keyboard.ClearFocus(); return; }
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        await WeaponBasesAsync();
+    }
+
+    async void WeaponBases_Lost(object sender, KeyboardFocusChangedEventArgs e) => await WeaponBasesAsync();
+
+    /// <summary>The level typed, set; a word that is not a level from 2 to 99 is put back as it was.</summary>
+    async Task WeaponBasesAsync()
+    {
+        var level = LevelOf(WeaponBasesLevel.Text);
+        if (level == null || Editor.Borders.WeaponBasesBelow is not { } now) { ShowWeaponBases(); return; }
+        if (level == now) return;
+        await SetBorders($"weapon bases under level {level} hidden at every tier", Editor.Borders with { WeaponBasesBelow = level });
     }
 
     async void LowerBasesOn_Click(object sender, RoutedEventArgs e) =>

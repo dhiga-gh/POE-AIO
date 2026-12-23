@@ -612,6 +612,15 @@
                                      KeyDown="LowerBases_Key" LostKeyboardFocus="LowerBases_Lost" ToolTip="The level: type it and press Enter"/>
                             <TextBlock Style="{StaticResource SmallText}" Margin="10,0,0,0" VerticalAlignment="Center" Text="bases you set, exceptional pieces and white bases still show"/>
                         </StackPanel>
+                        <!-- round 111, the weapon line, in maps on the Weapons page (FilterLowBases.WeaponLine, his 12-23 words: "I do not want to see them even if they are
+                             tier 4 or tier 5"): a magic or rare weapon base under it is hidden at every tier, his own settings too; wands, staves and sceptres are left to the line above -->
+                        <StackPanel x:Name="WeaponBasesLine" Orientation="Horizontal" Margin="6,7,8,0">
+                            <CheckBox x:Name="WeaponBasesOn" Content="Hide weapon bases at every tier: under level" VerticalAlignment="Center" Click="WeaponBasesOn_Click"
+                                      ToolTip="In maps, a magic or rare weapon of a base under this level is hidden at every tier, even one you set to show"/>
+                            <TextBox x:Name="WeaponBasesLevel" Style="{StaticResource NumberBox}" Width="46" MaxLength="2" Margin="8,0,0,0" VerticalAlignment="Center"
+                                     KeyDown="WeaponBases_Key" LostKeyboardFocus="WeaponBases_Lost" ToolTip="The level: type it and press Enter"/>
+                            <TextBlock Style="{StaticResource SmallText}" Margin="10,0,0,0" VerticalAlignment="Center" Text="your own settings too · not wands, staves or sceptres · exceptional pieces and white bases still show"/>
+                        </StackPanel>
                     </StackPanel>
                     <Grid>
                         <ScrollViewer x:Name="ShelfScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,8,0">

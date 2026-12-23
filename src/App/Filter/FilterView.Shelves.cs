@@ -153,8 +153,10 @@ public partial class FilterView
         (t.White, t.Magic, t.Rare) = (Lit("Normal"), Lit("Magic"), Lit("Rare"));
         // A half says which it is beside its name, as a limit does: "82+", "below 82".
         t.Limit = t.Part is { } part ? part.Short : t.SplitAt is { } at ? t.Upper ? $"{at}+" : $"below {at}" : _rarity == EveryRarity ? "" : Limit(t.Parts[0].When!);
+        // A weapon base under the weapon line (round 111): its magic and rare ones say why they are not shown.
+        var under = FilterLowBases.UnderWeaponLine(WeaponLinesHere(), t.Item);
         t.Tip = $"{t.Named}, level {t.Item.DropLevel}" + (t.Item.Grants.Length > 0 ? $"\ngrants {t.Item.Grants}" : "")
-            + string.Concat(t.Parts.Select(p => $"\n{Word(p.Rarity!)}: " + (p.Shelf == FilterShelf.Hidden ? "not shown" : (p.Shelf == FilterShelf.New ? "the game's label" : p.Shelf.ToString()) + (p.When!.Words == "always" ? "" : ", " + p.When.Words) + (shown[p.Rarity!].Shows ? "" : ", hidden with its bracket"))));
+            + string.Concat(t.Parts.Select(p => $"\n{Word(p.Rarity!)}: " + (p.Shelf == FilterShelf.Hidden ? (under && p.Rarity is "Magic" or "Rare") ? "not shown: under your weapon line" : "not shown" : (p.Shelf == FilterShelf.New ? "the game's label" : p.Shelf.ToString()) + (p.When!.Words == "always" ? "" : ", " + p.When.Words) + (shown[p.Rarity!].Shows ? "" : ", hidden with its bracket"))));
         PriceTile(t);
     }
 

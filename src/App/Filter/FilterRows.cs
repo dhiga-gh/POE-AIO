@@ -181,14 +181,15 @@ public sealed class GearWidths : FilterRow
 }
 
 /// <summary>A base of gear and its four bars; a rarity it never falls in has none.</summary>
-public sealed class GearRow(FilterItem item, FilterPlace place, GearWidths wide, IReadOnlyList<string> uniques) : FilterRow, IHasItem
+/// <param name="note">Said after its level: a weapon base under the weapon line says so (round 111); empty for the rest.</param>
+public sealed class GearRow(FilterItem item, FilterPlace place, GearWidths wide, IReadOnlyList<string> uniques, string note = "") : FilterRow, IHasItem
 {
     bool _picked, _dot;
     string _price = "", _priceTip = "";
     public FilterItem Item { get; } = item;
     public string? UniqueArt => null;
     public string Name => Item.Name;
-    public string Level { get; } = (item.DropLevel > 1 ? $"level {item.DropLevel}" : "any level") + (item.FromMonsters ? "" : " · not dropped by monsters");
+    public string Level { get; } = (item.DropLevel > 1 ? $"level {item.DropLevel}" : "any level") + (item.FromMonsters ? "" : " · not dropped by monsters") + (note.Length > 0 ? " · " + note : "");
     public GearWidths Wide { get; } = wide;
     public IReadOnlyList<string> Uniques { get; } = uniques;
     public GearCell? White { get; } = Cell(item, "Normal", place);

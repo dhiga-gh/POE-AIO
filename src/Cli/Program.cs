@@ -54,6 +54,7 @@ using PoE2PriceTool.Stash;
 //   uniques-check          Headhunter and Mageblood in the title bar (TrackedUniquesCheck): their searches, saved hours, change and pace; no trade request
 //   filter-check <filter> [out.filter]   the loot filter engine on a copy of a filter (FilterCheckCommand)
 //   filter-every <filter> ...            every item on every shelf and every base from every tier, on each filter (FilterEveryCommand)
+//   filter-shown <filter> [kind] [area] [ilvl]  every base of a kind, magic and rare, tiers 1 to 5 in maps through a filter: where it shows (FilterShownCommand)
 //   waystones-check [picture.gray w h gameHeight]   the Waystone pricer (WaystoneCheck): groups, searches, the page's grid on a picture, the read of a page
 //                          with a made-up mouse and game; no trade request, nothing moved
 //   waystones-price <page.json>   a page of copied Waystones priced with real trade searches
@@ -1067,6 +1068,8 @@ switch (cmd)
         return FilterExceptionalCommand.Run([.. args.Skip(1)]);
     case "filter-parts":
         return FilterPartsCommand.Run([.. args.Skip(1)]);
+    case "filter-shown":
+        return FilterShownCommand.Run([.. args.Skip(1)]);
     case "filter-why":
         return FilterWhyCommand.Run([.. args.Skip(1)]);
     case "update-check":

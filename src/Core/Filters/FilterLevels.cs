@@ -21,8 +21,15 @@ public sealed record LevelBorders
     public string Below { get; init; } = "150 150 150 255";
 
     /// <summary>The line under which a magic or rare weapon or armour base he never set is hidden at unidentified tier 4 and 5 in maps (FilterLowBases, his
-    /// 12-22 words); null: off. Kept here because every build and every check is handed these (the same saved "borders"); a plan saved before it gets the 65.</summary>
+    /// 12-22 words); null: off. Kept here because every build and every check is handed these (the same saved "borders"); a plan saved before it gets the 65.
+    /// Written even when null (round 111): loot-filter.json leaves nulls out, and a line left out comes back on at the next start, so "off" never stuck.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.Never)]
     public int? LowerBasesBelow { get; init; } = FilterLowBases.Line;
+
+    /// <summary>The weapon line (FilterLowBases.WeaponLine, round 111, his 12-23 words): a magic or rare weapon base under it, but wands, staves and sceptres, is
+    /// hidden in maps at every tier, his own settings included; null: off, written as null so it stays off. A plan saved before it gets the 70.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.Never)]
+    public int? WeaponBasesBelow { get; init; } = FilterLowBases.WeaponLine;
 
     /// <summary>The steps from the best down: the item level one starts at, the one it ends at, its colour.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public IReadOnlyList<(int? From, int? To, string Colour)> Steps => [(82, null, At82), (81, 81, At81), (79, 80, At79), (null, 78, Below)];

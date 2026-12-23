@@ -94,15 +94,16 @@ public partial class FilterView
             ? ("White, from item level", "Magic, from tier", "Rare, from tier") : maps && _kind == FilterKind.Flasks ? ("White, from item level", "Magic, from item level", "") : ("White", "Magic", "Rare");
         if (!maps) (HeadWhite.Text, HeadMagic.Text, HeadRare.Text) = ("White", "Magic", "Rare");
 
-        var key = $"{_kind}/{_class}/{_level}/{_place}/{_find}";
+        var key = $"{_kind}/{_class}/{_level}/{_place}/{_find}/{Editor.Borders.WeaponBasesBelow}";
         if (_gearKey != key || !ReferenceEquals(_gearItems, items))
         {
             (_gearKey, _gearItems) = (key, items);
             FitBars();
             var was = _gearPicked?.Name;
+            var weaponLines = WeaponLinesHere();
             // In the campaign a base over area level 64 never falls; the list runs up as he levels, in maps down from the best.
             _gear = items.Of(_kind).Where(i => i.Drops && i.Class == _class && i.DropLevel >= _level && (maps || i.DropLevel <= 64) && Holds(_find, i.Name, string.Join(' ', items.Uniques.GetValueOrDefault(i.Name) ?? [])))
-                .OrderBy(SectionOf).ThenBy(i => maps ? -i.DropLevel : i.DropLevel).ThenBy(i => i.Name, StringComparer.Ordinal).Select(i => new GearRow(i, _place, _wide, items.Uniques.GetValueOrDefault(i.Name) ?? [])).ToList();
+                .OrderBy(SectionOf).ThenBy(i => maps ? -i.DropLevel : i.DropLevel).ThenBy(i => i.Name, StringComparer.Ordinal).Select(i => new GearRow(i, _place, _wide, items.Uniques.GetValueOrDefault(i.Name) ?? [], UnderWeaponLineWords(weaponLines, i))).ToList();
             _gearPicked = _gear.FirstOrDefault(r => r.Name == was);
             if (_gearPicked != null) _gearPicked.Picked = true;
             GearRows.ItemsSource = Sectioned(_gear);
