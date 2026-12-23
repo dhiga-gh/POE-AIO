@@ -150,6 +150,8 @@ public sealed partial class LiveSearchService(Engine e)
     /// <summary>Set once the site refused the app's own connection, for as long as the app runs: every live search then goes through the page.</summary>
     volatile bool _throughPage;
     HttpClient SignedClient => _throughPage && PageClient is { } page ? page : Http.SignedIn;
+    /// <summary>The live searches go through the trade site's page now (round 113's page times say so: the page's sockets are then the app's too).</summary>
+    public bool ThroughPage => _throughPage;
 
     public event Action<LiveRun>? Changed;
     public event Action<LiveHit>? Found;
@@ -465,13 +467,14 @@ public sealed partial class LiveSearchService(Engine e)
         List<Listing> listings = [];
         var heard = DateTime.UtcNow;
         var clock = Stopwatch.StartNew();
+        var fetchClock = new FetchClock();
         if (root.TryGetProperty("result", out var token) && token.ValueKind == JsonValueKind.String)
-            listings = await FetchSignedAsync($"{Site}/api/trade2/fetch/{token.GetString()}", session, ct);
+            listings = await FetchSignedAsync($"{Site}/api/trade2/fetch/{token.GetString()}", session, ct, fetchClock);
         else if (root.TryGetProperty("new", out var ids) && ids.ValueKind == JsonValueKind.Array)
             foreach (var chunk in ids.EnumerateArray().Select(i => i.GetString() ?? "").Where(i => i.Length > 0).Chunk(10))
-                listings.AddRange(await FetchSignedAsync($"{Site}/api/trade2/fetch/{string.Join(",", chunk)}?query={run.Spec.SearchId}", session, ct));
+                listings.AddRange(await FetchSignedAsync($"{Site}/api/trade2/fetch/{string.Join(",", chunk)}?query={run.Spec.SearchId}", session, ct, fetchClock));
         if (listings.Count == 0) return;
-        Log.Info($"Live search {run.Spec.Name}: {FindTimes(listings, heard, clock.ElapsedMilliseconds)}");
+        Log.Info($"Live search {run.Spec.Name}: {FindTimes(listings, heard, clock.ElapsedMilliseconds, fetchClock.WaitMs)}");
 
         run.Found += listings.Count;
         run.LastFound = DateTime.Now;
@@ -487,7 +490,12 @@ public sealed partial class LiveSearchService(Engine e)
     /// site telling the tool late, or the fetch. The site's own live page fetches each find after its message too (fetch/&lt;ids&gt;?query=, VERIFIED
     /// 12-23 from its cached code), so both make the same one request. No seller's name is written.
     /// </summary>
-    public static string FindTimes(IReadOnlyList<Listing> listings, DateTime heardUtc, long fetchMs)
+    /// <remarks>
+    /// Round 113 - Dillon 12-23: "I'm still hearing the ding of a real live search before I'm seeing it show up in the app. So there's another delay
+    /// there for sure." The message's time in milliseconds, and the fetch split into the request limiter's wait and the site's answer, to set beside
+    /// the trade page's own times (the app's MainWindow.PageTimes.cs) and the card's (ShowLiveHit).
+    /// </remarks>
+    public static string FindTimes(IReadOnlyList<Listing> listings, DateTime heardUtc, long fetchMs, long waitMs)
     {
         string One(Listing l)
         {
@@ -496,7 +504,14 @@ public sealed partial class LiveSearchService(Engine e)
             return before >= 0 ? $"{l.Item.DisplayName} listed {at.ToLocalTime():HH:mm:ss} ({before:0} s before the message)"
                 : $"{l.Item.DisplayName} listed {at.ToLocalTime():HH:mm:ss} ({-before:0} s after the message: the clocks differ)";
         }
-        return $"{listings.Count} find{(listings.Count == 1 ? "" : "s")} - the site's message at {heardUtc.ToLocalTime():HH:mm:ss}, fetched in {fetchMs} ms; {string.Join("; ", listings.Select(One))}";
+        return $"{listings.Count} find{(listings.Count == 1 ? "" : "s")} - the site's message at {heardUtc.ToLocalTime():HH:mm:ss.fff}, fetched in {fetchMs} ms "
+            + $"({waitMs} ms waiting for the request limiter, {Math.Max(0, fetchMs - waitMs)} ms for the site's answer); {string.Join("; ", listings.Select(One))}";
+    }
+
+    /// <summary>Round 113: a live message's fetches, timed - how long they waited for the request limiter before going out (FetchSignedAsync).</summary>
+    sealed class FetchClock
+    {
+        public long WaitMs;
     }
 
     /// <summary>
@@ -896,10 +911,17 @@ public sealed partial class LiveSearchService(Engine e)
         HitChanged?.Invoke(hit);
     }
 
-    async Task<List<Listing>> FetchSignedAsync(string url, string session, CancellationToken ct)
+    async Task<List<Listing>> FetchSignedAsync(string url, string session, CancellationToken ct, FetchClock? clock = null)
     {
         if (FetchStandIn is { } fetchStandIn) return await fetchStandIn(url); // the command line's check only: no request
-        using var resp = await e.Guard.SendAsync(Policies.Fetch, () => Signed(HttpMethod.Get, url, session), ct, SignedClient);
+        // Round 113: the request is made the moment the request guard lets it go (RequestGuard.SendAsync calls makeRequest after its waits), so the
+        // time to that moment is the limiter's wait.
+        var asked = Stopwatch.StartNew();
+        using var resp = await e.Guard.SendAsync(Policies.Fetch, () =>
+        {
+            if (clock is not null) Interlocked.Add(ref clock.WaitMs, asked.ElapsedMilliseconds);
+            return Signed(HttpMethod.Get, url, session);
+        }, ct, SignedClient);
         var text = await resp.Content.ReadAsStringAsync(ct);
         if (!resp.IsSuccessStatusCode) throw new TradeException($"live fetch: HTTP {(int)resp.StatusCode}");
         RawDump.Save("live-fetch", text); // only when POE2PT_RAW_DUMP names a folder

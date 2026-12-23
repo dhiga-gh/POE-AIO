@@ -733,6 +733,7 @@ public partial class MainWindow
             if (view == _browser) ShowBrowserPlace();
         };
         core.HistoryChanged += (_, _) => { if (view == _browser) ShowBrowserHistory(); };
+        WatchPageTimes(core); // round 113: the trade page's own live search times, beside the app's
         if (!TestMode) return;
         // A check run's browser never leaves about:blank (the embedded browser ignores HTTPS_PROXY, so the proxy that shuts a check run's other requests
         // does not stop it): every navigation to anything else - a search opened, a tab clicked, a link, a new window - is cancelled. Every search tab's
@@ -3351,7 +3352,11 @@ public partial class MainWindow
         Pages.SelectedItem = t.Tab;
         System.Media.SystemSounds.Exclamation.Play();
         if (!IsActive) Flash();
-        Log.Info($"Live search {hit.Run.Spec.Name}: {l.Item.DisplayName}, {(l.Price is { } p ? $"{p.Amount} {p.Currency}" : "no price")} - {hit.Travel}");
+        // Round 113: when the card and its sound came, and how long after the find was ready (the window's thread may have been busy) - set beside the
+        // trade page's own times (MainWindow.PageTimes.cs).
+        var shown = DateTime.Now;
+        Log.Info($"Live search {hit.Run.Spec.Name}: {l.Item.DisplayName}, {(l.Price is { } p ? $"{p.Amount} {p.Currency}" : "no price")} - {hit.Travel} "
+            + $"[card and sound at {shown:HH:mm:ss.fff}, {Math.Max(0, (shown - hit.At).TotalMilliseconds):0} ms after the find was ready]");
     }
 
     // ---------- check runs only: the search tab's finds (06) ----------

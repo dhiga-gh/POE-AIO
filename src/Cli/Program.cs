@@ -493,10 +493,33 @@ if (cmd == "travel-check")
         var heard = new DateTime(2026, 12, 23, 22, 45, 7, DateTimeKind.Utc);
         var listed = Parse(Buyout("t1", "exalted", "").Replace("\"listing\":{", "\"listing\":{\"indexed\":\"2026-12-23T22:45:04Z\","));
         var noTime = Parse(Buyout("t2", "exalted", ""));
-        var times = PoE2PriceTool.Live.LiveSearchService.FindTimes([listed, noTime], heard, 812);
-        Check($"R112 the find times line: {times}",
-            times == $"2 finds - the site's message at {heard.ToLocalTime():HH:mm:ss}, fetched in 812 ms; {listed.Item.DisplayName} listed {heard.AddSeconds(-3).ToLocalTime():HH:mm:ss} (3 s before the message); {noTime.Item.DisplayName} (no listed time)"
+        var times = PoE2PriceTool.Live.LiveSearchService.FindTimes([listed, noTime], heard, 812, 300);
+        Check($"R112 + R113 the find times line: {times}",
+            times == $"2 finds - the site's message at {heard.ToLocalTime():HH:mm:ss.fff}, fetched in 812 ms (300 ms waiting for the request limiter, 512 ms for the site's answer); "
+                + $"{listed.Item.DisplayName} listed {heard.AddSeconds(-3).ToLocalTime():HH:mm:ss} (3 s before the message); {noTime.Item.DisplayName} (no listed time)"
             && !times.Contains("MadeUp", StringComparison.Ordinal));
+        // Round 113 (Dillon 12-23: "I'm still hearing the ding of a real live search before I'm seeing it show up in the app."): the trade page's own
+        // live search times, read from made-up browser network events (PageTimes) - no browser, no request.
+        var pageTimes = new PoE2PriceTool.Live.PageTimes(id => id == "made-up-live" ? "check" : null, () => false);
+        var t0 = new DateTime(2026, 12, 23, 15, 45, 7, DateTimeKind.Local);
+        var p0 = pageTimes.FrameReceived("""{"requestId":"w0","timestamp":100.0,"response":{"payloadData":"{\"result\":\"made.up.jwt\",\"count\":1}"}}""", t0);
+        Check($"R113 a page message before any request is seen: the app's clock, said so - {p0}",
+            p0 == "Trade page (the app's browser): live message for a live search it opened before the app watched at 15:45:07.000 (the app's clock: no request seen yet) - its ding; 1 find");
+        var wall = (new DateTimeOffset(t0.AddSeconds(-1)).ToUnixTimeMilliseconds() / 1000.0).ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+        pageTimes.RequestSent($$$"""{"requestId":"r0","timestamp":99.0,"wallTime":{{{wall}}},"request":{"url":"https://www.pathofexile.com/made/up/picture.png"}}""", t0);
+        pageTimes.SocketCreated("""{"requestId":"w1","url":"wss://www.pathofexile.com/api/trade2/live/poe2/Standard/made-up-live"}""");
+        var p1 = pageTimes.FrameReceived("""{"requestId":"w1","timestamp":100.25,"response":{"payloadData":"{\"result\":\"made.up.jwt\",\"count\":2}"}}""", t0.AddSeconds(2));
+        Check($"R113 a page message on a socket the app saw open: the browser's own time, the search's name - {p1}",
+            p1 == "Trade page (the app's browser): live message for \"check\" (the app runs this search too) at 15:45:07.250 - its ding; 2 finds");
+        pageTimes.RequestSent("""{"requestId":"r1","timestamp":100.30,"request":{"url":"https://www.pathofexile.com/api/trade2/fetch/made.up.jwt?query=made-up-live"}}""", t0.AddSeconds(2));
+        var p2 = pageTimes.RequestEnded("""{"requestId":"r1","timestamp":101.10,"encodedDataLength":900}""", t0.AddSeconds(3));
+        Check($"R113 the page's fetch just after its message: timed - {p2}",
+            p2 == "Trade page (the app's browser): its fetch of the find answered at 15:45:08.100, 800 ms after it went out at 15:45:07.300");
+        pageTimes.RequestSent("""{"requestId":"r2","timestamp":160.0,"request":{"url":"https://www.pathofexile.com/api/trade2/fetch/a,b?query=made-up-other"}}""", t0.AddSeconds(62));
+        var p3 = pageTimes.RequestEnded("""{"requestId":"r2","timestamp":160.5}""", t0.AddSeconds(63));
+        var p4 = pageTimes.FrameReceived("""{"requestId":"w1","timestamp":161.0,"response":{"payloadData":"{\"auth\":true}"}}""", t0.AddSeconds(63));
+        Check($"R113 a fetch a minute after the last message and the sign-in message give no line ({p3 ?? "none"}, {p4 ?? "none"})", p3 is null && p4 is null);
+        Check("R113 no line holds the message's token or an address", new[] { p0, p1, p2 }.All(p => p is not null && !p.Contains("made.up.jwt") && !p.Contains("https:") && !p.Contains("wss:")));
         var noSearch = new PoE2PriceTool.Live.LiveRun { Spec = new PoE2PriceTool.Live.LiveSearchSpec { Name = "check", AutoTravel = false } };
         var t106e = await LiveService().TravelNowAsync(LiveFind(noSearch));
         Check($"R106 a find whose tab has no search id travels with its own token, no fetch ({liveFetched.Count}, {string.Join(" | ", sent)}) - \"{t106e}\"",
