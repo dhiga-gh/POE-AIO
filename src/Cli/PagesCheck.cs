@@ -364,7 +364,9 @@ static partial class WaystoneCheck
         var prices = new[] { 108, 50, 43.1, 20, 12.5, 9.9, 5, 4.2, 3, 2.9 };
         Say("prices put in their brackets (108, 50, 43.1, 20, 12.5, 9.9, 5, 4.2, 3 and 2.9 chaos)", prices.Select(c => PriceBrackets.Of(edges, c * chaos)).SequenceEqual([0, 1, 2, 2, 3, 4, 4, 5, 5, 6]),
             string.Join(" ", prices.Select(c => PriceBrackets.Of(edges, c * chaos))));
-        Say("at a notable price of 1 divine: 5, 2, 1, 0.5 and 0.2 divine (0.15 rounds to 0.2 as well: one bracket fewer)", In(PriceBrackets.Edges(310, 310), 310) == "5, 2, 1, 0.5, 0.2, 0", In(PriceBrackets.Edges(310, 310), 310));
+        // Round 110 (stash-brackets-last-rounds-down): the last edge rounds down, so 0.15 divine is a 0.1 divine edge, and at his 26.4 chaos (12-23) 3.96 is 3.
+        Say("at a notable price of 1 divine: 5, 2, 1, 0.5, 0.2 and 0.1 divine (0.15 rounds down to 0.1)", In(PriceBrackets.Edges(310, 310), 310) == "5, 2, 1, 0.5, 0.2, 0.1, 0", In(PriceBrackets.Edges(310, 310), 310));
+        Say("at his 26.4 chaos (1 divine, 12-23): 100, 50, 20, 10, 5 and 3 chaos (0.15 of it, 3.96, rounds down to 3)", In(PriceBrackets.Edges(26.4 * chaos, chaos), chaos) == "100, 50, 20, 10, 5, 3, 0", In(PriceBrackets.Edges(26.4 * chaos, chaos), chaos));
         Say("in exalts at 150 ex: 1000, 300 rounds to 200, 150 to 200 (one bracket fewer), 75 to 100, 37.5 to 50, 22.5 to 20", In(PriceBrackets.Edges(150, 1), 1) == "1000, 200, 100, 50, 20, 0", In(PriceBrackets.Edges(150, 1), 1));
         Say("no notable price: one bracket", PriceBrackets.Edges(0, chaos).SequenceEqual([0.0]), In(PriceBrackets.Edges(0, chaos), chaos));
     }

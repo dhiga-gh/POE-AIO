@@ -1209,7 +1209,7 @@ public partial class MainWindow : Window
     bool _bracketOn;
 
     /// <summary>An item lies in the lit bracket.</summary>
-    bool InBracket(PricedItem item) => _bracketOn && item.Price?.Ex is { } ex && ex > 0 && _bracketPicked >= 0 && PriceBrackets.Of(_bracketEdges, ex) == _bracketPicked;
+    bool InBracket(PricedItem item) => _bracketOn && item.Price?.Ex is { } ex && _bracketPicked >= 0 && BracketOfPrice(_bracketEdges, ex) == _bracketPicked;
 
     /// <summary>The bracket lit or put out: the grid, the card's line, the Waystone card's line and the game's rings follow.</summary>
     void LightBracket(bool on)
@@ -1232,7 +1232,7 @@ public partial class MainWindow : Window
     int NextBracket(int dir, StashTab? on = null)
     {
         for (var b = _bracketPicked + dir; b >= 0 && b < _bracketItems.Count; b += dir)
-            if (on is null ? _bracketItems[b].Count > 0 : on.Items.Any(i => i.Price?.Ex is { } ex && ex > 0 && PriceBrackets.Of(_bracketEdges, ex) == b)) return b;
+            if (on is null ? _bracketItems[b].Count > 0 : on.Items.Any(i => i.Price?.Ex is { } ex && BracketOfPrice(_bracketEdges, ex) == b)) return b;
         return -1;
     }
 
@@ -1265,7 +1265,9 @@ public partial class MainWindow : Window
         var tab = (TabList.SelectedItem as TabRow)?.Tab is { ShopPage: false } shown ? shown : null;
         var priced = tab is null ? [] : tab.Items.Where(i => i.Price?.Ex is > 0).Select(i => (Tab: tab, Item: i)).ToList();
         var notYet = tab?.Items.Count(i => i.Price?.Ex is not > 0) ?? 0;
-        var items = Enumerable.Range(0, edges.Count).Select(b => priced.Where(x => PriceBrackets.Of(edges, x.Item.Price!.Ex!.Value) == b).OrderByDescending(x => x.Item.Price!.Ex).ToList()).ToList();
+        // Round 110 (highlight-floor-1-chaos): an item at or under 1 chaos is in no bracket; the count line says how many.
+        var items = Enumerable.Range(0, edges.Count).Select(b => priced.Where(x => BracketOfPrice(edges, x.Item.Price!.Ex!.Value) == b).OrderByDescending(x => x.Item.Price!.Ex).ToList()).ToList();
+        var underFloor = tab is null ? 0 : UnderFloor(tab);
         var wasOn = _bracketOn;
         if (_bracketPicked < 0 || _bracketPicked >= edges.Count || !edges.SequenceEqual(_bracketEdges))
         {
@@ -1281,7 +1283,8 @@ public partial class MainWindow : Window
         {
             var sum = g.Sum(x => x.Item.Price!.Ex!.Value);
             var (label, icon) = edges.Count == 1 ? ("", null) : b == edges.Count - 1 ? RingLabel(edges[^2]) : RingLabel(edges[b]);
-            var range = edges.Count == 1 ? "any price" : b == 0 ? label + "+" : b == edges.Count - 1 ? "under " + label : $"{label} – {RingLabel(edges[b - 1]).Label}";
+            var range = edges.Count == 1 ? "any price" : b == 0 ? label + "+" : b == edges.Count - 1 ? FloorInLastBracket(edges) ? $"{RingLabel(HighlightFloorEx).Label} – {label}" : "under " + label
+                : $"{label} – {RingLabel(edges[b - 1]).Label}";
             var ink = new SolidColorBrush(hue) { Opacity = 1 - 0.75 * b / Math.Max(1, edges.Count - 1) };
             ink.Freeze();
             return new BracketRow(b, range, icon, ink, g.Count.ToString(CultureInfo.InvariantCulture), StashRes(g.Count == 0 ? "OnSurfaceFaint" : "OnSurfaceMuted"),
@@ -1297,6 +1300,8 @@ public partial class MainWindow : Window
         var any = priced.Count > 0;
         BracketList.Visibility = BracketSub.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
         NotableCountText.Text = tab is null ? "" : $"{priced.Count} priced on this tab" + (notYet > 0 ? $" · {notYet} not yet" : "");
+        // Round 110: the header has no room for more words beside its hint (seen in the check's picture); the floor's count is in its tooltip and the line under the chips.
+        NotableCountText.ToolTip = underFloor > 0 ? $"{underFloor} of them at {_e.Format(HighlightFloorEx)} or less: in no bracket, never lit (the floor, round 110)." : null;
         NotableEmpty.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
         ShowBracketItems(keep);
         if (wasOn && !_bracketOn)
@@ -1307,12 +1312,14 @@ public partial class MainWindow : Window
             ShowTabOverlay();
         }
         if (TestMode)
-            Log.Info($"PRICE BRACKETS: {string.Join("; ", rows.Select(r => $"{r.Range} {r.Count} {r.Total}"))}; picked {(rows.Count > 0 ? rows[_bracketPicked].Range : "none")}");
+            Log.Info($"PRICE BRACKETS: {string.Join("; ", rows.Select(r => $"{r.Range} {r.Count} {r.Total}"))}; picked {(rows.Count > 0 ? rows[_bracketPicked].Range : "none")}; "
+                + $"{underFloor} at or under the floor of {_e.Format(HighlightFloorEx)} in none");
     }
 
     /// <summary>The bracket in words: "100 chaos and up", "20 chaos to 50 chaos", "under 10 chaos".</summary>
     string BracketWords(int b) => _bracketEdges.Count <= 1 ? "Any price" : b == 0 ? $"{_e.Format(_bracketEdges[0])} and up"
-        : b == _bracketEdges.Count - 1 ? $"Under {_e.Format(_bracketEdges[^2])}" : $"{_e.Format(_bracketEdges[b])} to {_e.Format(_bracketEdges[b - 1])}";
+        : b == _bracketEdges.Count - 1 ? FloorInLastBracket(_bracketEdges) ? $"Over {_e.Format(HighlightFloorEx)} to {_e.Format(_bracketEdges[^2])}" : $"Under {_e.Format(_bracketEdges[^2])}"
+        : $"{_e.Format(_bracketEdges[b])} to {_e.Format(_bracketEdges[b - 1])}";
 
     /// <summary>The picked bracket's items under the brackets, priciest first.</summary>
     void ShowBracketItems(PricedItem? keep)
@@ -1331,9 +1338,11 @@ public partial class MainWindow : Window
     {
         var picked = _bracketPicked >= 0 && _bracketPicked < _bracketItems.Count ? _bracketItems[_bracketPicked] : [];
         var words = BracketWords(_bracketPicked);
-        BracketSub.Text = picked.Count == 0 ? $"{words}: none priced yet."
+        var underFloor = _bracketTab is { } shown ? UnderFloor(shown) : 0;
+        BracketSub.Text = (picked.Count == 0 ? $"{words}: none priced yet."
             : $"{words}: {picked.Count} item{(picked.Count == 1 ? "" : "s")}, {_e.Format(picked.Sum(x => x.Item.Price!.Ex!.Value))} together, "
-              + (_bracketOn ? "lit on the tab and in the game" : "priciest first");
+              + (_bracketOn ? "lit on the tab and in the game" : "priciest first"))
+            + (underFloor > 0 ? $" · {underFloor} at {_e.Format(HighlightFloorEx)} or less, in no bracket" : ""); // round 110 (highlight-floor-1-chaos)
     }
 
     void BracketList_SelectionChanged(object sender, SelectionChangedEventArgs args)

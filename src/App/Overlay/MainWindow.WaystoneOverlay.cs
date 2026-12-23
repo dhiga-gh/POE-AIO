@@ -117,10 +117,29 @@ public partial class MainWindow
     WaystoneGroup? PickedOn(StashTab tab) =>
         _waystoneGroup is { } g && TabList.SelectedItem is TabRow row && ReferenceEquals(row.Tab, tab) && tab.Items.Any(i => InGroup(i, g)) ? g : null;
 
-    /// <summary>The page's different prices and the one it highlights from now (-1: no price on the page).</summary>
+    /// <summary>
+    /// Round 110, Dillon 12-23 18:03 UTC: "Also, there should be a floor. Things worth less than like 1C or less shouldn't get highlighted on the lowest
+    /// setting, just because that highlights everything."
+    /// CLAUDE-CHOICE(highlight-floor-1-chaos): the floor is 1 chaos at the exchange's rate of the hour, fixed (no setting), and an item at or under it is
+    /// ringed by no price step and lies in no price bracket, on every page but his shop | IMPLIES: a Waystone or tablet page starts with every priced one
+    /// over 1 chaos ringed (this changes T161 A, "every priced Waystone ringed"); the cheapest bracket is "1 to 3 chaos" in place of "under 3 chaos"; while
+    /// the exchange has no chaos price there is no floor; a line picked on the Waystone prices card still rings all of its Waystones, whatever they cost.
+    /// </summary>
+    double HighlightFloorEx => _e.ExPer("chaos") ?? 0;
+
+    /// <summary>Round 110: the bracket a price lies in, or -1 at or under the floor (highlight-floor-1-chaos).</summary>
+    int BracketOfPrice(IReadOnlyList<double> edges, double ex) => ex > 0 && !HighlightSteps.AtOrUnder(ex, HighlightFloorEx) ? PriceBrackets.Of(edges, ex) : -1;
+
+    /// <summary>Round 110: the floor shows in the cheapest bracket's words, while it is under that bracket's top.</summary>
+    bool FloorInLastBracket(IReadOnlyList<double> edges) => edges.Count > 1 && HighlightFloorEx > 0 && HighlightFloorEx < edges[^2] * (1 - 1e-6);
+
+    /// <summary>Round 110: how many of the tab's priced items are at or under the floor, so are never highlighted by price.</summary>
+    int UnderFloor(StashTab tab) => tab.Items.Count(i => i.Price?.Ex is { } ex && ex > 0 && HighlightSteps.AtOrUnder(ex, HighlightFloorEx));
+
+    /// <summary>The page's different prices and the one it highlights from now (-1: no price on the page, or none over the floor).</summary>
     (IReadOnlyList<double> Steps, int At) StepsOf(StashTab tab)
     {
-        var steps = HighlightSteps.Of(tab, _e.ThresholdEx);
+        var steps = HighlightSteps.Of(tab, _e.ThresholdEx, HighlightFloorEx);
         // CLAUDE-CHOICE(tablets-highlight-all): a page of tablets starts with the price on every full one ("we would just go through and price check them as
         // they are") | IMPLIES: nearly no tablet is worth a divine, so a start at his notable price would ring the best one alone.
         // Round 88, T161 = A (Dillon 12-20: "Oh, I see. A is fine."): a Waystone page starts with every priced Waystone ringed, its price in the ring, as a
@@ -292,17 +311,20 @@ public partial class MainWindow
         var picked = PickedOn(tab);
         var bracket = picked is null && BracketOn(tab);
         (string, string)? step = !_highlightOn ? null : picked is { } g ? ("Picked in the app", g.Words) : bracket ? BracketStep()
-            : steps.Count <= 1 || at < 0 ? null : at == 0 ? ("All of them", $"from {_e.Format(steps[0])}") : (_e.Format(steps[at]), "and up");
+            : steps.Count <= 1 || at < 0 ? null : at == 0 ? (UnderFloor(tab) > 0 ? $"Over {_e.Format(HighlightFloorEx)}" : "All of them", $"from {_e.Format(steps[0])}")
+            : (_e.Format(steps[at]), "and up");
         return new BarView(_highlightOn ? $"Highlighting {count}" : $"Highlight {count}", s.Unread > 0 ? $"{s.Unread} new, not read" : _highlightOn ? "press to hide" : "press to show",
             On: _highlightOn, Again: true, Step: step, Picked: picked is not null,
             CanDown: bracket ? NextBracket(1, tab) >= 0 : at > 0, CanUp: bracket ? NextBracket(-1, tab) >= 0 : at < steps.Count - 1);
     }
 
-    /// <summary>Round 94: the step's two lines for the lit bracket: "10 chaos" / "to 20 chaos", "100 chaos" / "and up", "Under 3 chaos" / "the cheapest".</summary>
+    /// <summary>Round 94: the step's two lines for the lit bracket: "10 chaos" / "to 20 chaos", "100 chaos" / "and up", "Under 3 chaos" / "the cheapest";
+    /// round 110, with the floor: "Over 1 chaos" / "to 3 chaos".</summary>
     (string, string) BracketStep()
     {
         var (b, e) = (_bracketPicked, _bracketEdges);
-        return e.Count <= 1 ? ("Any price", "bracket") : b == 0 ? (_e.Format(e[0]), "and up") : b == e.Count - 1 ? ($"Under {_e.Format(e[^2])}", "the cheapest")
+        return e.Count <= 1 ? ("Any price", "bracket") : b == 0 ? (_e.Format(e[0]), "and up")
+            : b == e.Count - 1 ? FloorInLastBracket(e) ? ($"Over {_e.Format(HighlightFloorEx)}", $"to {_e.Format(e[^2])}") : ($"Under {_e.Format(e[^2])}", "the cheapest")
             : (_e.Format(e[b]), $"to {_e.Format(e[b - 1])}");
     }
 
@@ -468,7 +490,7 @@ public partial class MainWindow
             : PutAwayOn(tab) ? "put away on this page: press the eye in the game, or off and on here"
             : PickedOn(tab) is { } g ? $"the {count} with {g.Words}"
             : BracketOn(tab) ? $"the {count} of the bracket lit on the Price brackets card, {BracketWords(_bracketPicked)}"
-            : at < 0 ? "once the page has prices"
+            : at < 0 ? UnderFloor(tab) > 0 ? $"none: every price on the page is {_e.Format(HighlightFloorEx)} or less" : "once the page has prices"
             : $"the {count} at {_e.Format(steps[at])} and up, or the line you click below";
     }
 }

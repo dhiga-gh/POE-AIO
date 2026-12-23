@@ -754,11 +754,13 @@ public static class HighlightSteps
     /// The page's price steps, the lowest first.
     /// CLAUDE-CHOICE(highlight-steps-of-a-fifth): prices within a fifth of each other are one step, named by the lowest (round 61: priced by their own numbers,
     /// a page has dozens of prices); his notable price always starts one | IMPLIES: a press of the step button changes what is ringed by a fifth or more.
+    /// Round 110, Dillon 12-23 18:03 UTC: "Also, there should be a floor. Things worth less than like 1C or less shouldn't get highlighted on the lowest
+    /// setting, just because that highlights everything." floorEx: a price at or under it starts no step and is in none (0: no floor).
     /// </summary>
-    public static IReadOnlyList<double> Of(StashTab tab, double notableEx)
+    public static IReadOnlyList<double> Of(StashTab tab, double notableEx, double floorEx = 0)
     {
         var steps = new List<double>();
-        foreach (var ex in tab.Items.Select(i => i.Price?.Ex).OfType<double>().Where(ex => ex > 0).Select(ex => Math.Round(ex, 6)).Distinct().Order())
+        foreach (var ex in tab.Items.Select(i => i.Price?.Ex).OfType<double>().Where(ex => ex > 0 && !AtOrUnder(ex, floorEx)).Select(ex => Math.Round(ex, 6)).Distinct().Order())
             if (steps.Count == 0 || ex > steps[^1] * 1.2 || ex >= notableEx - 1e-6 && steps[^1] < notableEx - 1e-6) steps.Add(ex);
         return steps;
     }
@@ -775,4 +777,7 @@ public static class HighlightSteps
             if (steps[i] >= notableEx - 1e-6) return i;
         return steps.Count - 1;
     }
+
+    /// <summary>Round 110: a price at or under the floor (none when the floor is 0), as "1C or less" in his words.</summary>
+    public static bool AtOrUnder(double ex, double floorEx) => floorEx > 0 && ex <= floorEx * (1 + 1e-6);
 }

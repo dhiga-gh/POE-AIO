@@ -150,11 +150,20 @@ public partial class MainWindow
             while (StepsOf(page).At > 0) StepHighlight(-1);
             var all = RingsOf(_tabState.Known!).Count;
             State("9_all", MakeBar(_tabState), RingsOf(_tabState.Known!));
+            // Round 110 (highlight-floor-1-chaos): on the lowest step no ring is at or under 1 chaos, and every priced one over it is ringed.
+            var floor = HighlightFloorEx;
+            var cheap = page.Items.Count(i => i.Price?.Ex is { } ex && ex > 0 && HighlightSteps.AtOrUnder(ex, floor));
+            var over = page.Items.Count(i => i.Price?.Ex is { } ex && ex > 0 && !HighlightSteps.AtOrUnder(ex, floor) && _tabState.Known!.Holds(i.Listing.Y * WaystonePage.Columns + i.Listing.X));
+            var lowRung = Wanted(page).Count(i => i.Price?.Ex is { } ex && HighlightSteps.AtOrUnder(ex, floor));
+            var bar0 = MakeBar(_tabState);
+            Log.Info($"WAYSTONE OVERLAY CHECK {(lowRung == 0 && (page.WaystonePage || page.TabletPage ? all == over : true) && (floor > 0 || cheap == 0) ? "ok" : "FAIL")} HIGHLIGHT FLOOR: " +
+                $"1 chaos = {floor:0.###} ex; {cheap} of the page's priced items at or under it, {lowRung} of them ringed on the lowest step; {all} ringed of the {over} over it in sight; " +
+                $"the step reads \"{bar0.Step?.Item1}\" / \"{bar0.Step?.Item2}\"");
             // Round 88 (T161 = A): with his notable price above most of the page, a Waystone or tablet page still starts with every priced one ringed, and an
             // ordinary tab starts at his notable price. The check copy has no divine rate, so its 1 divine counts as 1 exalt, under every price here: the
             // notable price is set to the page's dearest price for this line alone, and put back.
             _highlightFrom.Clear();
-            if (HighlightSteps.Of(page, _e.ThresholdEx) is { Count: > 1 } priced)
+            if (HighlightSteps.Of(page, _e.ThresholdEx, HighlightFloorEx) is { Count: > 1 } priced)
             {
                 var was = _e.Settings.NotableThreshold;
                 _e.Settings.NotableThreshold = new() { Value = priced[^1], Currency = "exalted" };
@@ -234,7 +243,7 @@ public partial class MainWindow
     /// </summary>
     void BracketCheck(StashTab page, Action<string, BarView, List<SlotRing>, TabState?> state)
     {
-        int In(int b) => page.Items.Count(i => i.Price?.Ex is { } ex && ex > 0 && PriceBrackets.Of(_bracketEdges, ex) == b);
+        int In(int b) => page.Items.Count(i => i.Price?.Ex is { } ex && BracketOfPrice(_bracketEdges, ex) == b);
         var lit0 = Enumerable.Range(0, _bracketItems.Count).Where(b => In(b) > 0).ToList();
         Log.Info($"WAYSTONE OVERLAY CHECK the brackets: {string.Join(", ", _bracketEdges.Select(e => _e.Format(e)))}; this page's items in each: {string.Join(" ", Enumerable.Range(0, _bracketItems.Count).Select(In))}");
         if (lit0.Count == 0) { Log.Warn("WAYSTONE OVERLAY CHECK FAIL: no priced item of the page in a bracket"); return; }
@@ -265,14 +274,42 @@ public partial class MainWindow
                 + $"{BracketWords(_bracketPicked)}, the card's chip {BracketList.SelectedIndex}, {rings.Count} rings (in it: {In(next)}), {Lit()} lit on the grid, the step \"{bar.Step?.Title}\" / \"{bar.Step?.Sub}\", up {(bar.CanUp ? "on" : "off")}, down {(bar.CanDown ? "on" : "off")}");
         }
         else Log.Info("WAYSTONE OVERLAY CHECK the game's down arrow: no cheaper bracket with items, not stepped");
+        // Round 110 (highlight-floor-1-chaos): the cheapest bracket rings none at or under 1 chaos, and its words start at the floor.
+        var last = _bracketItems.Count - 1;
+        var floor = HighlightFloorEx;
+        if (last > 0 && In(last) > 0)
+        {
+            PickBracket(last);
+            rings = RingsOf(_tabState.Known!);
+            bar = MakeBar(_tabState);
+            state("9d_cheapest_bracket", bar, rings, null);
+            var cheapest = Wanted(page).Select(i => i.Price!.Ex!.Value).DefaultIfEmpty(0).Min();
+            var chip = (BracketList.ItemsSource as List<BracketRow>)?[last].Range;
+            var wantTitle = FloorInLastBracket(_bracketEdges) ? $"Over {_e.Format(floor)}" : $"Under {_e.Format(_bracketEdges[^2])}";
+            Log.Info($"WAYSTONE OVERLAY CHECK {(rings.Count == In(last) && Wanted(page).All(i => !HighlightSteps.AtOrUnder(i.Price!.Ex!.Value, floor)) && bar.Step?.Title == wantTitle ? "ok" : "FAIL")} HIGHLIGHT FLOOR, the cheapest bracket: "
+                + $"{BracketWords(last)}, {rings.Count} rings (in it: {In(last)}), the cheapest ringed {_e.Format(cheapest)}, {UnderFloor(page)} at or under {_e.Format(floor)} not ringed; the step \"{bar.Step?.Title}\" / \"{bar.Step?.Sub}\"; "
+                + $"the card's chip \"{chip}\", its line \"{BracketSub.Text}\", its count's tooltip \"{NotableCountText.ToolTip}\"");
+        }
         LightBracket(false); // a second click on it
         Log.Info($"WAYSTONE OVERLAY CHECK {(!_bracketOn && Wanted(page).Count == rest && Dim() == page.Items.Count(i => TabletStats.IsSpent(i.Listing.Item)) ? "ok" : "FAIL")} put out: {Wanted(page).Count} rings as before ({rest}), {Dim()} dimmed on the grid");
+        {
+            // Round 110: the lowest price step, with every price on the page now (the made-up "none" ones have no number): its words name the floor.
+            _highlightFrom.Clear();
+            var (steps, at) = StepsOf(page);
+            bar = MakeBar(_tabState);
+            rings = RingsOf(_tabState.Known!);
+            state("9e_lowest_step", bar, rings, null);
+            var wantTitle = UnderFloor(page) > 0 ? $"Over {_e.Format(floor)}" : "All of them";
+            Log.Info($"WAYSTONE OVERLAY CHECK {(at == 0 && bar.Step?.Title == wantTitle && Wanted(page).All(i => !HighlightSteps.AtOrUnder(i.Price!.Ex!.Value, floor)) ? "ok" : "FAIL")} HIGHLIGHT FLOOR, the lowest step: "
+                + $"step {at} of {steps.Count}, from {(steps.Count > 0 ? _e.Format(steps[0]) : "-")}, {rings.Count} rings; the button \"{bar.Title}\" / \"{bar.Sub}\", the step \"{bar.Step?.Title}\" / \"{bar.Step?.Sub}\"");
+        }
         foreach (var i in unpriced) i.Price = null;
         // POE2PT_BRACKET_LIT: the first bracket lit again, so the window's picture shows the grid lit.
-        if (Environment.GetEnvironmentVariable("POE2PT_BRACKET_LIT") is { Length: > 0 })
+        if (Environment.GetEnvironmentVariable("POE2PT_BRACKET_LIT") is { Length: > 0 } litWhich)
         {
-            PickBracket(b0);
-            Log.Info($"WAYSTONE OVERLAY CHECK left lit for the picture: {BracketWords(b0)}");
+            var leave = litWhich == "last" && In(last) > 0 ? last : b0; // round 110: "last" leaves the cheapest bracket lit
+            PickBracket(leave);
+            Log.Info($"WAYSTONE OVERLAY CHECK left lit for the picture: {BracketWords(leave)}");
         }
     }
 }
