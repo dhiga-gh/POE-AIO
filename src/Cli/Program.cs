@@ -95,6 +95,7 @@ if (cmd == "travel-check")
     {
         (200, "{\"success\":true}", "Travelling"),
         (200, "{\"success\": false}", "InDemand"),
+        (200, "{\"success\":false,\"continue\":\"made.up.continue\"}", "InDemand"),
         (404, "{\"error\":{\"code\":1,\"message\":\"Item no longer available\"}}", "Refused"),
         (400, "{\"error\":{\"code\":2,\"message\":\"Your account must be in-game\"}}", "Refused"),
         (200, "{\"error\":{\"code\":3,\"message\":\"Rate limit exceeded\"}}", "Refused"),
@@ -445,49 +446,75 @@ if (cmd == "travel-check")
         var t106b = await LiveService().TravelNowAsync(LiveFind(liveTab));
         Check($"R106 a live find the site no longer has: gone, no travel sent ({liveFetched.Count} fetch, {sent.Count} sent) - \"{t106b}\"",
             liveFetched.Count == 1 && sent.Count == 0 && t106b.StartsWith("gone:", StringComparison.Ordinal));
+        // Round 112 (Dillon 12-23 22:40: "very frequently now I'm getting just travel refused, resource not found item"): the yes to "in demand" as the
+        // site's own button sends it (VERIFIED 12-23 from the site's code) - the same token, with "continue" set to the value the in-demand answer gave,
+        // and no fetch before it; answered "in demand" again, yes again with the newest value (Dillon 12-06 17:16: "then it should do it again"), at
+        // most 3 yeses.
         sent.Clear(); liveFetched.Clear(); liveHasIt = true;
-        liveAnswers.Enqueue("{\"success\": false}");
-        var t106c = await LiveService().TravelNowAsync(LiveFind(liveTab));
-        Check($"R106 in demand: the yes goes with a token fetched again ({liveFetched.Count} fetches; sent {string.Join(" | ", sent)}) - \"{t106c}\"",
-            liveFetched.Count == 2 && sent.Count == 2 && sent[0].Contains("made.up.fresh1") && !sent[0].Contains("continue")
-            && sent[1].Contains("made.up.fresh2") && sent[1].Contains("\"continue\":true") && t106c.StartsWith("travelling", StringComparison.Ordinal));
+        liveAnswers.Enqueue("{\"success\":false,\"continue\":\"made.up.continue\"}");
+        var t112a = await LiveService().TravelNowAsync(LiveFind(liveTab));
+        Check($"R112 in demand: the yes goes with the same token and the site's continue value, no fetch before it ({liveFetched.Count} fetch; sent {string.Join(" | ", sent)}) - \"{t112a}\"",
+            liveFetched.Count == 1 && sent.Count == 2 && sent[0] == "{\"token\":\"made.up.fresh1\"}"
+            && sent[1] == "{\"token\":\"made.up.fresh1\",\"continue\":\"made.up.continue\"}" && t112a.StartsWith("travelling", StringComparison.Ordinal));
         sent.Clear(); liveFetched.Clear();
         liveAnswers.Enqueue("{\"success\": false}");
-        liveHasIt = true;
-        var inDemandGone = new PoE2PriceTool.Live.LiveSearchService(eng)
+        var t112b = await LiveService().TravelNowAsync(LiveFind(liveTab));
+        Check($"R112 in demand with no continue value: the yes is the token alone again, as the site's button sends it ({liveFetched.Count} fetch; sent {string.Join(" | ", sent)}) - \"{t112b}\"",
+            liveFetched.Count == 1 && sent.Count == 2 && sent[1] == "{\"token\":\"made.up.fresh1\"}" && t112b.StartsWith("travelling", StringComparison.Ordinal));
+        sent.Clear(); liveFetched.Clear();
+        liveAnswers.Enqueue("{\"success\":false,\"continue\":\"made.up.c1\"}");
+        liveAnswers.Enqueue("{\"success\":false,\"continue\":\"made.up.c2\"}");
+        var t112c = await LiveService().TravelNowAsync(LiveFind(liveTab));
+        Check($"R112 in demand again after the yes: yes again with the newest value ({string.Join(" | ", sent)}) - \"{t112c}\"",
+            sent.Count == 3 && sent[1].EndsWith("\"continue\":\"made.up.c1\"}", StringComparison.Ordinal) && sent[2].EndsWith("\"continue\":\"made.up.c2\"}", StringComparison.Ordinal)
+            && t112c.StartsWith("travelling to the seller's hideout (the item was in demand: the tool said yes 2 times)", StringComparison.Ordinal));
+        sent.Clear(); liveFetched.Clear();
+        for (var i = 1; i <= 4; i++) liveAnswers.Enqueue("{\"success\":false,\"continue\":\"made.up.c" + i + "\"}");
+        var t112d = await LiveService().TravelNowAsync(LiveFind(liveTab));
+        Check($"R112 in demand every time: {PoE2PriceTool.Live.LiveSearchService.InDemandYeses} yeses at most, then refused ({sent.Count} sent) - \"{t112d}\"",
+            sent.Count == 1 + PoE2PriceTool.Live.LiveSearchService.InDemandYeses && liveAnswers.Count == 0
+            && t112d.StartsWith("travel refused: the site still answered \"in demand\" after 3 yeses", StringComparison.Ordinal));
+        liveAnswers.Clear(); sent.Clear(); liveFetched.Clear();
+        string? Cont(string t) => PoE2PriceTool.Live.LiveSearchService.ContinueOf(t);
+        var contCases = new (string Text, string? Expect)[]
         {
-            SaveChanges = false, Session = () => Task.FromResult<string?>("POESESSID=stand-in-session"),
-            WhisperEndpointStandIn = body => { sent.Add(body); return Task.FromResult((200, liveAnswers.Count > 0 ? liveAnswers.Dequeue() : "{\"success\":true}")); },
-            FetchStandIn = url =>
-            {
-                liveFetched.Add(url);
-                var now = new List<PoE2PriceTool.Net.Listing>();
-                if (liveFetched.Count == 1) now.Add(Parse(Buyout("b1", "exalted", "").Replace("made.up.hideouttoken", "made.up.fresh1")));
-                return Task.FromResult(now);
-            },
+            ("{\"success\":false}", null), ("{\"success\":false,\"continue\":null}", null), ("{\"success\":false,\"continue\":\"\"}", null),
+            ("{\"success\":false,\"continue\":0}", null), ("{\"success\":false,\"continue\":false}", null), ("<html>", null), ("", null),
+            ("{\"success\":false,\"continue\":\"abc\"}", "\"abc\""), ("{\"success\":false,\"continue\":12}", "12"), ("{\"success\":false,\"continue\":true}", "true"),
+            ("{\"success\":false,\"continue\":{\"a\":1}}", "{\"a\":1}"),
         };
-        var t106d = await inDemandGone.TravelNowAsync(LiveFind(liveTab));
-        Check($"R106 in demand, then gone when fetched again: no yes sent ({sent.Count} sent) - \"{t106d}\"",
-            liveFetched.Count == 2 && sent.Count == 1 && t106d.StartsWith("gone:", StringComparison.Ordinal));
-        sent.Clear(); liveFetched.Clear();
+        Check("R112 the continue value read as the site's button reads it (only a truthy one is sent back): " + string.Join(", ", contCases.Select(c => $"{(c.Text.Length > 0 ? c.Text : "(empty)")} -> {Cont(c.Text) ?? "none"}")),
+            contCases.All(c => Cont(c.Text) == c.Expect));
+        Check($"R112 the request bodies: {PoE2PriceTool.Live.LiveSearchService.TravelBody("t.1", null)} / {PoE2PriceTool.Live.LiveSearchService.TravelBody("t.1", "\"abc\"")} / {PoE2PriceTool.Live.LiveSearchService.TravelBody("t.1", "12")}",
+            PoE2PriceTool.Live.LiveSearchService.TravelBody("t.1", null) == "{\"token\":\"t.1\"}"
+            && PoE2PriceTool.Live.LiveSearchService.TravelBody("t.1", "\"abc\"") == "{\"token\":\"t.1\",\"continue\":\"abc\"}"
+            && PoE2PriceTool.Live.LiveSearchService.TravelBody("t.1", "12") == "{\"token\":\"t.1\",\"continue\":12}");
+        // Round 112 (Dillon 12-23 22:46: "I don't know if that's fixable, but the real live search is faster."): the log line of a live message's finds.
+        var heard = new DateTime(2026, 12, 23, 22, 45, 7, DateTimeKind.Utc);
+        var listed = Parse(Buyout("t1", "exalted", "").Replace("\"listing\":{", "\"listing\":{\"indexed\":\"2026-12-23T22:45:04Z\","));
+        var noTime = Parse(Buyout("t2", "exalted", ""));
+        var times = PoE2PriceTool.Live.LiveSearchService.FindTimes([listed, noTime], heard, 812);
+        Check($"R112 the find times line: {times}",
+            times == $"2 finds - the site's message at {heard.ToLocalTime():HH:mm:ss}, fetched in 812 ms; {listed.Item.DisplayName} listed {heard.AddSeconds(-3).ToLocalTime():HH:mm:ss} (3 s before the message); {noTime.Item.DisplayName} (no listed time)"
+            && !times.Contains("MadeUp", StringComparison.Ordinal));
         var noSearch = new PoE2PriceTool.Live.LiveRun { Spec = new PoE2PriceTool.Live.LiveSearchSpec { Name = "check", AutoTravel = false } };
         var t106e = await LiveService().TravelNowAsync(LiveFind(noSearch));
         Check($"R106 a find whose tab has no search id travels with its own token, no fetch ({liveFetched.Count}, {string.Join(" | ", sent)}) - \"{t106e}\"",
             liveFetched.Count == 0 && sent.Count == 1 && sent[0].Contains("made.up.hideouttoken") && t106e.StartsWith("travelling", StringComparison.Ordinal));
-        // The price check's press, in demand: its yes also goes with a token fetched again (its search id).
+        // The price check's press, in demand (round 112): fetched once, the yes with the same token and the site's continue value (a number here).
         sent.Clear(); fetched.Clear();
         answer = "{\"success\":true}";
         var pcFetches = 0;
         var pcService = new PoE2PriceTool.Live.LiveSearchService(eng)
         {
             SaveChanges = false, Session = () => Task.FromResult<string?>("POESESSID=stand-in-session"),
-            WhisperEndpointStandIn = body => { sent.Add(body); return Task.FromResult((200, sent.Count == 1 ? "{\"success\": false}" : "{\"success\":true}")); },
+            WhisperEndpointStandIn = body => { sent.Add(body); return Task.FromResult((200, sent.Count == 1 ? "{\"success\":false,\"continue\":7}" : "{\"success\":true}")); },
             FetchStandIn = url => { fetched.Add(url); pcFetches++; return Task.FromResult(new List<PoE2PriceTool.Net.Listing> { Parse(Buyout("b1", "exalted", "").Replace("made.up.hideouttoken", "made.up.pc" + pcFetches)) }); },
         };
-        var (t106f, _) = await pcService.ListingActionAsync("made-up-search", Anonymous(buyout), travel: true);
-        Check($"R106 a price check listing in demand: fetched twice ({string.Join(" | ", fetched)}), the yes with the second token ({string.Join(" | ", sent)}) - \"{t106f}\"",
-            fetched.Count == 2 && fetched.All(f => f.EndsWith("/api/trade2/fetch/b1?query=made-up-search", StringComparison.Ordinal)) && sent.Count == 2
-            && sent[0].Contains("made.up.pc1") && sent[1].Contains("made.up.pc2") && sent[1].Contains("\"continue\":true") && t106f.StartsWith("travelling", StringComparison.Ordinal));
+        var (t112f, _) = await pcService.ListingActionAsync("made-up-search", Anonymous(buyout), travel: true);
+        Check($"R112 a price check listing in demand: fetched once ({string.Join(" | ", fetched)}), the yes with the same token and the site's value ({string.Join(" | ", sent)}) - \"{t112f}\"",
+            fetched.Count == 1 && fetched[0].EndsWith("/api/trade2/fetch/b1?query=made-up-search", StringComparison.Ordinal) && sent.Count == 2
+            && sent[0] == "{\"token\":\"made.up.pc1\"}" && sent[1] == "{\"token\":\"made.up.pc1\",\"continue\":7}" && t112f.StartsWith("travelling", StringComparison.Ordinal));
         return n;
     }
     return wrong == 0 ? 0 : 1;

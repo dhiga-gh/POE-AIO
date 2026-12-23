@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using PoE2PriceTool.Config;
 using PoE2PriceTool.Net;
+using Stopwatch = System.Diagnostics.Stopwatch;
 
 namespace PoE2PriceTool.Live;
 
@@ -462,17 +463,40 @@ public sealed partial class LiveSearchService(Engine e)
             return;
         }
         List<Listing> listings = [];
+        var heard = DateTime.UtcNow;
+        var clock = Stopwatch.StartNew();
         if (root.TryGetProperty("result", out var token) && token.ValueKind == JsonValueKind.String)
             listings = await FetchSignedAsync($"{Site}/api/trade2/fetch/{token.GetString()}", session, ct);
         else if (root.TryGetProperty("new", out var ids) && ids.ValueKind == JsonValueKind.Array)
             foreach (var chunk in ids.EnumerateArray().Select(i => i.GetString() ?? "").Where(i => i.Length > 0).Chunk(10))
                 listings.AddRange(await FetchSignedAsync($"{Site}/api/trade2/fetch/{string.Join(",", chunk)}?query={run.Spec.SearchId}", session, ct));
         if (listings.Count == 0) return;
+        Log.Info($"Live search {run.Spec.Name}: {FindTimes(listings, heard, clock.ElapsedMilliseconds)}");
 
         run.Found += listings.Count;
         run.LastFound = DateTime.Now;
         Set(run, "live");
         await HandleFindsAsync(run, listings, session, ct);
+    }
+
+    /// <summary>
+    /// Round 112 - Dillon 12-23 22:40: "Is there a delay on our live search feature? ... are we slow with this feature? Like, what's happening?" and
+    /// 22:46: "I set up a live search inside of the item search, and this search we have, and it is delayed. I don't know if that's fixable, but the
+    /// real live search is faster." The log line of a live message's finds: when the site's message came, how long the fetch after it took, and each
+    /// find's listed time (the site's "indexed") with how long before the message that was - so a find that shows late says where the time went: the
+    /// site telling the tool late, or the fetch. The site's own live page fetches each find after its message too (fetch/&lt;ids&gt;?query=, VERIFIED
+    /// 12-23 from its cached code), so both make the same one request. No seller's name is written.
+    /// </summary>
+    public static string FindTimes(IReadOnlyList<Listing> listings, DateTime heardUtc, long fetchMs)
+    {
+        string One(Listing l)
+        {
+            if (l.IndexedUtc is not { } at) return $"{l.Item.DisplayName} (no listed time)";
+            var before = (heardUtc - at).TotalSeconds;
+            return before >= 0 ? $"{l.Item.DisplayName} listed {at.ToLocalTime():HH:mm:ss} ({before:0} s before the message)"
+                : $"{l.Item.DisplayName} listed {at.ToLocalTime():HH:mm:ss} ({-before:0} s after the message: the clocks differ)";
+        }
+        return $"{listings.Count} find{(listings.Count == 1 ? "" : "s")} - the site's message at {heardUtc.ToLocalTime():HH:mm:ss}, fetched in {fetchMs} ms; {string.Join("; ", listings.Select(One))}";
     }
 
     /// <summary>
@@ -490,6 +514,7 @@ public sealed partial class LiveSearchService(Engine e)
         string? acted = null; // what the frame's automatic action was: "travel" or "whisper"
         foreach (var l in listings)
         {
+            var steps = new List<string>(); // round 112: an automatic travel's requests and their times, for the log
             var autoWhisper = run.Spec.AutoTravel && e.Settings.AutoWhisper && LiveHit.CanWhisperTo(l);
             var again = l.Id.Length > 0 && run.AutoActed.Contains(l.Id);
             var travel = l.HideoutToken.Length == 0
@@ -503,7 +528,8 @@ public sealed partial class LiveSearchService(Engine e)
                 : again ? "not travelled: the tool already travelled to this listing by itself - press Travel to hideout"
                 : acted == "travel" ? "not travelled: already travelling to another"
                 : acted is not null ? $"not travelled: {GapNote()}"
-                : await TravelAsync(run, l, session, manual: false, ct, run.Spec.SearchId);
+                : await TravelAsync(run, l, session, manual: false, ct, steps);
+            if (steps.Count > 0) Log.Info($"Live search {run.Spec.Name}: automatic travel for {l.Item.DisplayName} - {travel} [{string.Join(", ", steps)}]");
             if (travel.StartsWith("travelling", StringComparison.Ordinal)) acted = "travel";
             else if (travel.StartsWith("whispered", StringComparison.Ordinal)) acted = "whisper";
             Found?.Invoke(new LiveHit(run, l, DateTime.Now, travel));
@@ -541,6 +567,10 @@ public sealed partial class LiveSearchService(Engine e)
         if (!hit.CanTravel || hit.Sending) return hit.Travel;
         hit.Sending = true;
         SetTravel(hit, "sending Travel to Hideout ...");
+        // Round 112: the find's age at his press and each request's time, on the log line below (FindTimes says when the find came).
+        var age = (DateTime.Now - hit.At).TotalSeconds;
+        var steps = new List<string>();
+        var clock = Stopwatch.StartNew();
         string text;
         try
         {
@@ -554,7 +584,7 @@ public sealed partial class LiveSearchService(Engine e)
             else
             {
                 using var cts = new CancellationTokenSource(ManualTravelWait);
-                try { text = await PressTravelAsync(hit, session, cts.Token); }
+                try { text = await PressTravelAsync(hit, session, steps, cts.Token); }
                 catch (OperationCanceledException ex)
                 {
                     text = $"travel: no answer in {ManualTravelWait.TotalSeconds:0} s - look in the game before pressing again";
@@ -571,7 +601,8 @@ public sealed partial class LiveSearchService(Engine e)
         finally { hit.Sending = false; }
         if (text.StartsWith("travelling", StringComparison.Ordinal)) EndPauses(hit.Run);
         SetTravel(hit, $"{text} (your click, {DateTime.Now:HH:mm:ss})");
-        Log.Info($"Live search {hit.Run.Spec.Name}: Travel pressed for {hit.Listing.Item.DisplayName} - {text}");
+        Log.Info($"Live search {hit.Run.Spec.Name}: Travel pressed for {hit.Listing.Item.DisplayName} - {text} [the find was {age:0} s old; "
+            + $"{(steps.Count > 0 ? string.Join(", ", steps) + "; " : "")}{clock.ElapsedMilliseconds} ms in all]");
         return text;
     }
 
@@ -588,14 +619,16 @@ public sealed partial class LiveSearchService(Engine e)
     /// more; a find sold since says "gone" and sends no travel; a find with no listing id or no search id travels with its own token, as before.
     /// Automatic travel still uses the token of the find's own fetch, seconds old.
     /// </summary>
-    async Task<string> PressTravelAsync(LiveHit hit, string session, CancellationToken ct)
+    async Task<string> PressTravelAsync(LiveHit hit, string session, List<string> steps, CancellationToken ct)
     {
         var search = hit.Run.Spec.SearchId;
-        if (hit.Listing.Id.Length == 0 || search.Length == 0) return await TravelAsync(hit.Run, hit.Listing, session, manual: true, ct);
+        if (hit.Listing.Id.Length == 0 || search.Length == 0) return await TravelAsync(hit.Run, hit.Listing, session, manual: true, ct, steps);
+        var clock = Stopwatch.StartNew();
         var fresh = await FetchAgainAsync(hit.Listing.Id, search, session, ct);
+        steps.Add($"fetch again {clock.ElapsedMilliseconds} ms{(fresh is null ? " (gone)" : "")}");
         if (fresh is null) return "gone: the trade site no longer has this listing (sold or taken down)";
         if (fresh.HideoutToken.Length == 0) return "no Travel to Hideout on this listing now: fetched again, the site gave none (in person now, or it did not take your sign-in)";
-        return await TravelAsync(hit.Run, fresh, session, manual: true, ct, search);
+        return await TravelAsync(hit.Run, fresh, session, manual: true, ct, steps);
     }
 
     /// <summary>
@@ -617,7 +650,7 @@ public sealed partial class LiveSearchService(Engine e)
     /// put it on the clipboard (an in person seller with no Direct Whisper - offline - or a Direct Whisper that did not go: the live search's Copy
     /// whisper, done for him).
     /// CLAUDE-CHOICE(listing-act-signed-fetch): one signed fetch per click through the request guard's fetch policy, then one request to the whisper
-    /// endpoint (two for an in demand travel) | IMPLIES: a listing sold since the price check says "gone" and sends no travel.
+    /// endpoint (more for an in demand travel: TravelAsync's yeses, round 112) | IMPLIES: a listing sold since the price check says "gone" and sends no travel.
     /// CLAUDE-CHOICE(listing-act-wrong-kind): Travel on an in person listing, or Whisper on an instant buyout one, sends nothing more and says which
     /// button the listing has | IMPLIES: the app never guesses which he meant.
     /// </summary>
@@ -641,7 +674,7 @@ public sealed partial class LiveSearchService(Engine e)
             var signed = (await FetchSignedAsync(url, session, cts.Token)).FirstOrDefault(l => l.Id == listing.Id);
             if (signed is null) text = "gone: the trade site no longer has this listing (sold or taken down)";
             else if (travel)
-                text = signed.HideoutToken.Length > 0 ? await TravelAsync(null, signed, session, manual: true, cts.Token, searchId)
+                text = signed.HideoutToken.Length > 0 ? await TravelAsync(null, signed, session, manual: true, cts.Token)
                     : "no Travel to Hideout on this listing: it is in person - press Whisper";
             else if (signed.HideoutToken.Length > 0) text = "no whisper on this listing: it is an instant buyout - press Travel to hideout";
             else if (LiveHit.CanWhisperTo(signed))
@@ -889,7 +922,7 @@ public sealed partial class LiveSearchService(Engine e)
     /// travel keeps the 15 s gap; his click (manual) does not wait for it.
     /// CLAUDE-CHOICE(manual-travel-starts-gap): his click also starts the 15 s gap, so a ping right after it does not move him away from the hideout he chose.
     /// </summary>
-    async Task<string> TravelAsync(LiveRun? run, Listing l, string session, bool manual, CancellationToken ct, string? searchId = null)
+    async Task<string> TravelAsync(LiveRun? run, Listing l, string session, bool manual, CancellationToken ct, List<string>? steps = null)
     {
         if (StartGap(manual, "travel") is not { } stamp) return $"not travelled: {GapNote()}";
         if (!manual && l.Id.Length > 0) run?.AutoActed.Add(l.Id);
@@ -898,34 +931,42 @@ public sealed partial class LiveSearchService(Engine e)
         var travelled = false;
         try
         {
-            var (answer, why, pause) = await SendTravelAsync(JsonSerializer.Serialize(new { token = l.HideoutToken }), session, ct);
+            var clock = Stopwatch.StartNew();
+            var (answer, why, pause, cont) = await SendTravelAsync(TravelBody(l.HideoutToken, null), session, ct);
+            steps?.Add($"travel {clock.ElapsedMilliseconds} ms ({AnswerWord(answer)})");
             if (answer == TravelAnswer.InDemand)
             {
                 // Dillon 12-06 09:01: "if like auto travel the hideout is on, then it needs to also say yes to this next dialog that occurs ... if we can
-                // ignore it, we should ignore it and just travel straight there." The site's own "In demand. Teleport anyway?" sends the same token again
-                // with "continue": true (VERIFIED 12-06 by the research: five open-source tools' code and a copy of the site's own request).
+                // ignore it, we should ignore it and just travel straight there." And 12-06 17:16: "That goes for both button clicks. So like if you get
+                // the second response of like item in demand sort of thing, then it should do it again."
                 // CLAUDE-CHOICE(in-demand-yes-on-click): his own Travel click says yes too, at once | IMPLIES: the tool never stops to ask "in demand".
-                // CLAUDE-CHOICE(in-demand-site-way): the token first, then the same token with continue, as the site sends them - not continue on the first
-                // request (four tools do that; no source says the server takes it the same) | IMPLIES: an in-demand travel takes one more request.
-                // Round 106: the same token's yes was answered "Page reload is required" every time (6 of 6 in his log, 12-19 to 12-22), and a press after
-                // it "Item no longer available". CLAUDE-CHOICE(in-demand-fetch-again): the yes goes with a hideout token fetched again - as the site's page
-                // reload would get one - whenever the search id is known (a tab's, or the price check's) | IMPLIES: an in-demand travel takes one fetch more,
-                // and a listing gone by then says "gone"; HYPOTHESIS until his next in-demand press - no source names what the site wants after "in demand".
+                // Round 112 - Dillon 12-23 22:40: "very frequently now I'm getting just travel refused, resource not found item, and it's just gone from the
+                // trade site". The yes is sent as the site's own button sends it (VERIFIED 12-23 from the trade site's code, its newest bundle in the app
+                // browser's cache): the in-demand answer is {"success": false, "continue": <a value>}, and "In demand. Teleport anyway?" sends the SAME
+                // listing's hideout token with "continue": that value - "continue" only when the value is there. Before round 112 the tool sent
+                // "continue": true (what the 12-06 research found in other tools), since round 106 with a token fetched again: 0 of 10 in-demand yeses in
+                // his log went through, answered "Page reload is required". This CHANGES round 106's in-demand-fetch-again (removed: no fetch before
+                // the yes). That the yes now goes through is HYPOTHESIS until his next in-demand press - no check can press for real.
+                // CLAUDE-CHOICE(in-demand-yes-again): answered "in demand" again, the tool says yes again with the site's newest value, as the site's
+                // button would be pressed again, up to 3 yeses in all | IMPLIES: an in-demand press is at most 4 requests to the whisper endpoint (its
+                // limit is 15 a minute); the 4th "in demand" answer is shown as refused. The "continue" value is never written to the log.
                 Log.Info($"Live search {RunName(run)}: {l.Item.DisplayName} is in demand - saying yes and travelling anyway");
-                var yes = l;
-                if (searchId is { Length: > 0 } && l.Id.Length > 0)
+                var yeses = 0;
+                while (answer == TravelAnswer.InDemand && yeses < InDemandYeses)
                 {
-                    var fresh = await FetchAgainAsync(l.Id, searchId, session, ct);
-                    if (fresh is null) return "gone: the trade site no longer has this listing (it was in demand: sold or taken down)";
-                    if (fresh.HideoutToken.Length > 0) yes = fresh;
+                    yeses++;
+                    clock.Restart();
+                    (answer, why, pause, cont) = await SendTravelAsync(TravelBody(l.HideoutToken, cont), session, ct);
+                    steps?.Add($"yes {yeses} {clock.ElapsedMilliseconds} ms ({AnswerWord(answer)})");
+                    if (answer == TravelAnswer.InDemand && yeses < InDemandYeses)
+                        Log.Info($"Live search {RunName(run)}: {l.Item.DisplayName} still in demand after yes {yeses} - saying yes again");
                 }
-                (answer, why, pause) = await SendTravelAsync(JsonSerializer.Serialize(new { token = yes.HideoutToken, @continue = true }), session, ct);
                 if (answer == TravelAnswer.Travelling)
                 {
                     travelled = true;
-                    return "travelling to the seller's hideout (the item was in demand: the tool said yes)";
+                    return $"travelling to the seller's hideout (the item was in demand: the tool said yes{(yeses > 1 ? $" {yeses} times" : "")})";
                 }
-                if (answer == TravelAnswer.InDemand) why = "the site still answered \"in demand\" after the yes";
+                if (answer == TravelAnswer.InDemand) why = $"the site still answered \"in demand\" after {yeses} yeses";
             }
             if (answer == TravelAnswer.Travelling)
             {
@@ -1049,13 +1090,54 @@ public sealed partial class LiveSearchService(Engine e)
         }
     }
 
-    /// <summary>One request to the whisper endpoint (the site's Travel to Hideout), through the request guard, signed in as him; its answer read.</summary>
-    async Task<(TravelAnswer Answer, string Why, string? Pause)> SendTravelAsync(string body, string session, CancellationToken ct)
+    /// <summary>
+    /// One request to the whisper endpoint (the site's Travel to Hideout), through the request guard, signed in as him; its answer read, and for an
+    /// in-demand answer the site's "continue" value (ContinueOf) the yes sends back.
+    /// </summary>
+    async Task<(TravelAnswer Answer, string Why, string? Pause, string? Continue)> SendTravelAsync(string body, string session, CancellationToken ct)
     {
         var (status, text) = await SendWhisperEndpointAsync(body, session, ct);
         var (answer, why) = ReadTravel(status, text);
-        return (answer, why, answer == TravelAnswer.Refused ? PauseReason(status, text) : null);
+        return (answer, why, answer == TravelAnswer.Refused ? PauseReason(status, text) : null, answer == TravelAnswer.InDemand ? ContinueOf(text) : null);
     }
+
+    /// <summary>The yeses an in-demand travel gets at most (round 112, CLAUDE-CHOICE(in-demand-yes-again) in TravelAsync).</summary>
+    public const int InDemandYeses = 3;
+
+    /// <summary>
+    /// Round 112: an in-demand answer's "continue" value as the site sent it (its JSON text, kept whole), or null when there is none - missing, null,
+    /// false, "" or 0, which the site's button does not send back (its code sends continue only when the value is truthy, VERIFIED 12-23).
+    /// </summary>
+    public static string? ContinueOf(string text)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(text);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("continue", out var c)) return null;
+            return c.ValueKind switch
+            {
+                JsonValueKind.Null or JsonValueKind.False or JsonValueKind.Undefined => null,
+                JsonValueKind.String when c.GetString() is null or "" => null,
+                JsonValueKind.Number when c.TryGetDouble(out var d) && d == 0 => null,
+                _ => c.GetRawText(),
+            };
+        }
+        catch (JsonException) { return null; }
+    }
+
+    /// <summary>
+    /// Round 112: the Travel to Hideout request's body, as the site's button sends it - {"token": the listing's hideout token}, and on the yes to "in
+    /// demand" also "continue" with the value the site's answer gave (its JSON text as it came), only when there is one.
+    /// </summary>
+    public static string TravelBody(string token, string? cont) =>
+        cont is null ? JsonSerializer.Serialize(new { token }) : $"{{\"token\":{JsonSerializer.Serialize(token)},\"continue\":{cont}}}";
+
+    static string AnswerWord(TravelAnswer answer) => answer switch
+    {
+        TravelAnswer.Travelling => "travelling",
+        TravelAnswer.InDemand => "in demand",
+        _ => "refused",
+    };
 
     /// <summary>
     /// One request to the whisper endpoint - Travel to Hideout's and Direct Whisper's alike - through the request guard's one whisper policy (the site
