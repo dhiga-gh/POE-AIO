@@ -1066,7 +1066,7 @@ public partial class MainWindow
         Name = i.Name, TypeLine = switched?.TypeLine ?? i.TypeLine, BaseType = switched?.BaseType ?? i.BaseType, ItemClass = i.ItemClass, Rarity = rarity ?? i.Rarity,
         FrameType = rarity is null ? i.FrameType : FrameOf(rarity), ItemLevel = level ?? i.ItemLevel, W = i.W, H = i.H,
         Icon = switched is null ? i.Icon : "", StackSize = i.StackSize, Identified = i.Identified, Corrupted = corrupted ?? i.Corrupted, Note = i.Note, Mods = [.. i.Mods],
-        Properties = switched is null ? [.. i.Properties] : [], Sockets = sockets ?? i.Sockets, Quality = i.Quality,
+        Properties = switched is null ? [.. i.Properties] : [], Sockets = sockets ?? i.Sockets, SocketsSet = sockets is not null || i.SocketsSet, Quality = i.Quality,
         AttacksPerSecond = switched?.Weapon?.Aps ?? i.AttacksPerSecond, Dps = switched is { } w1 && (w1.Weapon is not null || w1.NoFigures) ? w1.Weapon?.Dps : i.Dps,
         Pdps = switched is { } w2 && (w2.Weapon is not null || w2.NoFigures) ? w2.Weapon?.Pdps : i.Pdps,
         Edps = switched is { } w3 && (w3.Weapon is not null || w3.NoFigures) ? w3.Weapon?.Edps : i.Edps,
@@ -1162,6 +1162,10 @@ public partial class MainWindow
         entry.Item = CopyItem(entry.Item, sockets: sockets);
         entry.OwnItem = true;
         Log.Info($"Price check, sockets changed: {entry.Title}: {was} -> {sockets}");
+        // Check runs only (TestMode): what "Search again" would ask now, with the site's equipment filters (round 108: a socket he set is searched).
+        if (TestMode && _e.Pricer.PlannedQuery(entry.Item, OptionsOf(entry) with { Pressed = true }) is var next)
+            Log.Info($"Check run: after the sockets change, the next search ({next.Kind}) asks: {next.What} | equipment filters "
+                     + (next.Query?["query"]?["filters"]?["equipment_filters"]?.ToJsonString() ?? "none"));
         MarkChanged(entry);
     }
 

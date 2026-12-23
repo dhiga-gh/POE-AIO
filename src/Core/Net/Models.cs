@@ -100,6 +100,10 @@ public sealed partial class TradeItem
     /// socket. ... I can put one in, but I can't put the second one in." The trade site counts the same apart: "Augmentable Sockets" (rune_sockets), and
     /// "Total Augment Sockets", which "Includes sockets with Socket-Bound Augments" (its filter list, data/cache/trade-filters.json).</summary>
     public int OpenSockets => Math.Max(0, Sockets - BoundSockets);
+    /// <summary>The socket count was set on the price check page (its − and +, or "+ Add socket"), not read from the item. Dillon 12-23 05:09 UTC, a
+    /// unique helmet raised from 1 socket to 2: "I added a socket and it did nothing. The thing it took me to only had one socket." The search then asks
+    /// for at least that many (ItemPricer.SocketsAsked).</summary>
+    public bool SocketsSet { get; init; }
     public int Quality { get; init; }
     public double AttacksPerSecond { get; init; }
 

@@ -1584,6 +1584,21 @@ public sealed class ItemPricer(Engine e)
         [("dps", "DPS"), ("pdps", "Physical DPS"), ("edps", "Elemental DPS"), ("ar", "Armour"), ("ev", "Evasion"), ("es", "Energy Shield")];
 
     /// <summary>
+    /// A socket count he set on the price check page (TradeItem.SocketsSet) is searched: at least that many sockets a rune can go in (the site's
+    /// "rune_sockets", as a rare's 2 sockets are searched). Dillon 12-23 05:09 UTC, his Blood Price raised from 1 socket to 2: "I added a socket and it did
+    /// nothing. The thing it took me to only had one socket." Before, a unique's search asked only for his typed boxes (UniqueBoxes), and a rare's only from
+    /// Config.SocketsImportantAt (2) sockets.
+    /// CLAUDE-CHOICE(sockets-he-set-searched): only a count he set is searched on a unique, a copied unique's own sockets are not (as before), and a count he
+    /// set is searched as "at least" whatever it is, on a rare too, also under SocketsImportantAt | IMPLIES: a unique copied with 1 socket finds listings with
+    /// any number until he touches the stepper; a count he lowers (2 to 1) finds listings with 1 or more; set to 0 nothing about sockets is asked; a rare
+    /// with nothing notable on it and a count he set is searched as a rare with 2 sockets always was (its own figures asked too, not its base alone).
+    /// </summary>
+    static bool SocketsAsked(TradeItem item) => item.SocketsSet && item.OpenSockets > 0;
+
+    /// <summary>The search's words for its sockets (the line under the price).</summary>
+    static string SocketsWhat(TradeItem item) => $"{item.OpenSockets}+ sockets{(item.BoundSockets > 0 ? " free for runes" : "")}";
+
+    /// <summary>
     /// A unique's "at least" boxes he typed a number in (PriceOptions.Figures, the site's filter names only), as the site's equipment filters for its
     /// search and the words its result says. Dillon 12-07 02:05: "if in order for me to search the evasion rating of this, like really I have to select
     /// all the evasion rating mods. When really I'd love to just be able to click the evasion sort of on it ... It's more just like the armor that
@@ -2034,6 +2049,7 @@ public sealed class ItemPricer(Engine e)
             var on = byBase ? item.BaseType : e.ClassOf(item)!;
             // His "at least" boxes (UniqueBoxes), on a unique the site does not list yet as on a listed one.
             var (newEquipment, newBoxWhat) = UniqueBoxes(o);
+            if (SocketsAsked(item)) { newEquipment["rune_sockets"] = Min(item.OpenSockets); newBoxWhat.Add(SocketsWhat(item)); }
             if (o.MinItemLevel is { } newLevel) newBoxWhat.Add($"item level {newLevel}+");
             return new Plan(null, "unique", parts => Query(q =>
             {
@@ -2067,6 +2083,7 @@ public sealed class ItemPricer(Engine e)
             var uniqueCorrupted = AsksCorrupted(item, o);
             // His "at least" boxes (UniqueBoxes): the site's equipment filters beside the name, as a similar item's figures are searched.
             var (uniqueEquipment, uniqueBoxWhat) = UniqueBoxes(o);
+            if (SocketsAsked(item)) { uniqueEquipment["rune_sockets"] = Min(item.OpenSockets); uniqueBoxWhat.Add(SocketsWhat(item)); }
             if (o.MinItemLevel is { } uniqueLevel) uniqueBoxWhat.Add($"item level {uniqueLevel}+");
             return new Plan(null, "unique", parts => Query(q =>
             {
@@ -2109,7 +2126,7 @@ public sealed class ItemPricer(Engine e)
         };
         // Only the sockets a rune can go in (OpenSockets), as the filter they are searched by counts them.
         var openSockets = item.OpenSockets;
-        var socketsMatter = s.SocketsImportantAt > 0 && openSockets >= s.SocketsImportantAt;
+        var socketsMatter = s.SocketsImportantAt > 0 && openSockets >= s.SocketsImportantAt || SocketsAsked(item);
         var rarity = SearchedRarity(item, o);
         var asNormal = AsNormal(item, o);
         var weaponMatters = item.IsWeapon && n.Dps >= s.WeaponDpsFloor && !asNormal;
@@ -2240,7 +2257,7 @@ public sealed class ItemPricer(Engine e)
         // listing holding weaker runes (or none) can be left out by the site although Iron Runes would lift it to his number.
         if (o.IronRunes && RuneAdjust.IronRunesChange(item) && figures.Any(f => f.Key != "edps" && own.ContainsKey(f.Key) && boxes.All(b => b.Key != f.Key)))
             what.Add($"with a Greater Iron Rune in {(item.BoundSockets > 0 ? openSockets == 1 ? "its free socket" : $"each of its {openSockets} free sockets" : $"each of its {openSockets} socket{(openSockets == 1 ? "" : "s")}")} ({RuneAdjust.GreaterIronRune:0}% each)");
-        if (socketsMatter) { equipment["rune_sockets"] = Min(openSockets); what.Add($"{openSockets}+ sockets{(item.BoundSockets > 0 ? " free for runes" : "")}"); }
+        if (socketsMatter) { equipment["rune_sockets"] = Min(openSockets); what.Add(SocketsWhat(item)); }
 
         // The notable lines, most important first. Lines compared through one of the site's totals (the resistances) make one part per total,
         // last: their sum on this item (all elemental resistances count three times in the elemental total) at the similar percent.

@@ -19,6 +19,8 @@ using PoE2PriceTool.Pricing;
 /// Reads the file only: no trade search is sent. Each check's two prices (TwoPrices) come after its listings.
 /// query --log &lt;checks.jsonl&gt;: each logged check's listings as it graded them, priced again by TwoPrices beside the price it logged. Reads the file only.
 /// query ... --stash-run: as a stash tabs' "Price check" run prices it, not one item asked about (PriceOptions.OneItem off).
+/// query ... --sockets &lt;n&gt;: the item with n sockets set on the page, as its − / + and "+ Add socket" set them (the App's SetSockets: Sockets n,
+/// TradeItem.SocketsSet on) - round 108.
 /// </summary>
 static class QueryCommand
 {
@@ -45,6 +47,7 @@ static class QueryCommand
         string? rarity = null;
         bool? levelTicked = null;
         int? levelTyped = null;
+        int? socketsSet = null;
         var rest = args.Skip(1).ToList();
         for (var i = 0; i < rest.Count; i++)
         {
@@ -67,6 +70,12 @@ static class QueryCommand
                 continue;
             }
             if (arg == "--stash-run") { oneItem = false; continue; } // as a stash tabs' run prices it (PriceOptions.OneItem off)
+            if (arg == "--sockets" && i + 1 < rest.Count)
+            {
+                if (!int.TryParse(rest[++i], out var socketCount) || socketCount < 0) { Console.WriteLine($"not a socket count: {rest[i]}"); return 1; }
+                socketsSet = socketCount;
+                continue;
+            }
             if (arg is "--tick" or "--untick" && i + 1 < rest.Count) { (arg == "--tick" ? add : remove).Add(rest[++i]); continue; }
             var at = arg.IndexOf('=');
             var key = at > 0 ? arg[..at] : arg;
@@ -75,6 +84,14 @@ static class QueryCommand
             if (value.Length == 0) boxes[key] = null;
             else if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v >= 0) boxes[key] = v;
             else { Console.WriteLine($"not a number of 0 or more: {arg}"); return 1; }
+        }
+        if (socketsSet is { } setTo)
+        {
+            // As the App's SetSockets copies the item (CopyItem: Sockets n, SocketsSet on); the Cli has no copy of its own, so the two init fields are set here.
+            var socketsWere = item.Sockets;
+            typeof(TradeItem).GetProperty(nameof(TradeItem.Sockets))!.SetValue(item, setTo);
+            typeof(TradeItem).GetProperty(nameof(TradeItem.SocketsSet))!.SetValue(item, true);
+            Console.WriteLine($"SOCKETS SET ON THE PAGE {socketsWere} -> {setTo}");
         }
         Console.WriteLine($"ITEM {item.DisplayName} | base {item.BaseType} | {item.Rarity} | corrupted {item.Corrupted} | dps {item.Dps:0.#} pdps {item.Pdps:0.#} edps {item.Edps:0.#} | ar {item.Armour} ev {item.Evasion} es {item.EnergyShield} | sockets {item.Sockets}, {item.BoundSockets} socket-bound, {item.OpenSockets} free");
         var ironNow = RuneAdjust.AsSite(item, true, true);
