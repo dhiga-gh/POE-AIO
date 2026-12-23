@@ -324,8 +324,8 @@ public partial class MainWindow
 
         LiveKeptMoreButton.Visibility = waiting > 0 ? Visibility.Visible : Visibility.Collapsed;
         LiveKeptMoreButton.Content = $"Load more  ·  {Math.Min(KeptPage, waiting)} of {waiting} more in the open hours";
-        LiveHistoryLabel.Text = _historyWords.Length > 0 ? $"SEARCH HISTORY  ·  {matches.Count} OF {notLive.Count}"
-            : notLive.Count > 0 ? $"SEARCH HISTORY  ·  {notLive.Count}" : "SEARCH HISTORY";
+        LiveHistoryLabel.Text = _historyWords.Length > 0 ? $"Search history  ·  {matches.Count} of {notLive.Count}"
+            : notLive.Count > 0 ? $"Search history  ·  {notLive.Count}" : "Search history";
         LiveHistoryEmpty.Text = notLive.Count == 0 ? "Nothing kept yet: each search you make on the right is kept here, by the day and the hour it ran."
             : matches.Count == 0 ? $"No kept search has \"{string.Join(" ", _historyWords)}\" in its name or lines." : "";
         LiveHistoryEmpty.Visibility = LiveHistoryEmpty.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;

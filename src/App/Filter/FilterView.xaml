@@ -595,6 +595,24 @@
                         </Border>
                         <WrapPanel x:Name="Classes" Margin="0,2,0,0"/>
                     </DockPanel>
+                    <!-- Round 109: the borders line and the lower bases line under both views of gear, the Table's and the Brackets' (before, under the Table only).
+                         Dillon 12-23 05:43 UTC: "the button you speak of doesnt exist for where you said it would be also no page matches the descriptioon for
+                         what you are talking about" - FOUND (VERIFIED on a copy of his settings): in the Brackets view, where he was, the tick box was not on the page. -->
+                    <StackPanel x:Name="GearLines" DockPanel.Dock="Bottom">
+                        <!-- what a border says, in maps: the item level; a click on one changes its colour -->
+                        <StackPanel x:Name="BorderLine" Orientation="Horizontal" Margin="6,9,8,0">
+                            <CheckBox x:Name="BordersOn" Content="Borders by item level" VerticalAlignment="Center" Click="BordersOn_Click" ToolTip="In maps, the border of white, magic and rare gear says its item level"/>
+                            <StackPanel x:Name="BorderChips" Orientation="Horizontal" Margin="14,0,0,0"/>
+                        </StackPanel>
+                        <!-- the lower bases line, in maps (FilterLowBases, his 12-22 words): a magic or rare weapon or armour base under it that he never set is hidden at tier 4 and 5 -->
+                        <StackPanel x:Name="LowerBasesLine" Orientation="Horizontal" Margin="6,7,8,0">
+                            <CheckBox x:Name="LowerBasesOn" Content="Hide lower bases at tier 4 and 5: under level" VerticalAlignment="Center" Click="LowerBasesOn_Click"
+                                      ToolTip="In maps, a magic or rare weapon or armour of a base under this level that you never set is hidden at unidentified tier 4 and 5"/>
+                            <TextBox x:Name="LowerBasesLevel" Style="{StaticResource NumberBox}" Width="46" MaxLength="2" Margin="8,0,0,0" VerticalAlignment="Center"
+                                     KeyDown="LowerBases_Key" LostKeyboardFocus="LowerBases_Lost" ToolTip="The level: type it and press Enter"/>
+                            <TextBlock Style="{StaticResource SmallText}" Margin="10,0,0,0" VerticalAlignment="Center" Text="bases you set, exceptional pieces and white bases still show"/>
+                        </StackPanel>
+                    </StackPanel>
                     <Grid>
                         <ScrollViewer x:Name="ShelfScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,8,0">
                             <ItemsControl x:Name="Shelves" ItemTemplate="{StaticResource Shelf}"/>
@@ -624,19 +642,6 @@
                                     <local:GearBar Grid.Row="1" Grid.Column="6" x:Name="AllUnique" Margin="9,0,4,0" MouseLeftButtonDown="Bar_Down"/>
                                 </Grid>
                             </Border>
-                            <!-- the lower bases line, in maps (FilterLowBases, his 12-22 words): a magic or rare weapon or armour base under it that he never set is hidden at tier 4 and 5 -->
-                            <StackPanel x:Name="LowerBasesLine" DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="6,7,8,0">
-                                <CheckBox x:Name="LowerBasesOn" Content="Hide lower bases at tier 4 and 5: under level" VerticalAlignment="Center" Click="LowerBasesOn_Click"
-                                          ToolTip="In maps, a magic or rare weapon or armour of a base under this level that you never set is hidden at unidentified tier 4 and 5"/>
-                                <TextBox x:Name="LowerBasesLevel" Style="{StaticResource NumberBox}" Width="46" MaxLength="2" Margin="8,0,0,0" VerticalAlignment="Center"
-                                         KeyDown="LowerBases_Key" LostKeyboardFocus="LowerBases_Lost" ToolTip="The level: type it and press Enter"/>
-                                <TextBlock Style="{StaticResource SmallText}" Margin="10,0,0,0" VerticalAlignment="Center" Text="bases you set, exceptional pieces and white bases still show"/>
-                            </StackPanel>
-                            <!-- what a border says, in maps: the item level; a click on one changes its colour -->
-                            <StackPanel x:Name="BorderLine" DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="6,9,8,0">
-                                <CheckBox x:Name="BordersOn" Content="Borders by item level" VerticalAlignment="Center" Click="BordersOn_Click" ToolTip="In maps, the border of white, magic and rare gear says its item level"/>
-                                <StackPanel x:Name="BorderChips" Orientation="Horizontal" Margin="14,0,0,0"/>
-                            </StackPanel>
                             <ScrollViewer x:Name="GearScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,8,0" ScrollChanged="GearScroll_Changed" SizeChanged="GearScroll_Sized">
                                 <ItemsControl x:Name="GearRows" ItemTemplateSelector="{StaticResource GearLines}"/>
                             </ScrollViewer>

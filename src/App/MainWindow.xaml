@@ -1920,13 +1920,23 @@
                                  The kept searches' Load more and Clear (T30) are under it, as they were under the list.
                                  CLAUDE-CHOICE(history-under-title): the history sits under the page's title row, above the note and New search | IMPLIES: the
                                  title and the sign-in chip stay the pane's first line; New search and This search start lower by the history's height. -->
-                            <StackPanel x:Name="LiveHistory" Margin="0,0,0,14">
-                                <DockPanel Margin="0,0,0,8">
-                                    <Button x:Name="LiveHistoryExpandAll" DockPanel.Dock="Right" Content="Expand all" Click="LiveHistoryExpandAll_Click" MinHeight="0" Height="28"
-                                            Padding="12,0" Margin="0" FontSize="{StaticResource LabelSm}" ToolTip="Open every day and every hour in the history (once all are open: fold them all)"/>
-                                    <TextBlock x:Name="LiveHistoryLabel" Text="SEARCH HISTORY" FontSize="10.5" FontWeight="Medium" Foreground="{StaticResource OnSurfaceMuted}"
-                                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                </DockPanel>
+                            <StackPanel x:Name="LiveHistory" Margin="0,0,0,10">
+                                <!-- Round 109 - Dillon 12-23: "you're not always going to interact with the search history. Like, make it a single bar at the
+                                     top." The history's head is a bar: its chevron, its name and count, and Expand all while it is open; a click on the bar opens
+                                     or folds everything under it (LiveHistoryBody). MainWindow.ItemSearchFolds.cs. -->
+                                <Border x:Name="LiveHistoryBar" Style="{StaticResource Bubble}" Padding="12,6,8,6" Margin="0" Cursor="Hand"
+                                        MouseLeftButtonDown="LiveHistoryBar_Click">
+                                    <DockPanel MinHeight="30">
+                                        <Button x:Name="LiveHistoryExpandAll" DockPanel.Dock="Right" Content="Expand all" Click="LiveHistoryExpandAll_Click" MinHeight="0" Height="28"
+                                                Padding="12,0" Margin="8,0,0,0" FontSize="{StaticResource LabelSm}" Visibility="Collapsed"
+                                                ToolTip="Open every day and every hour in the history (once all are open: fold them all)"/>
+                                        <TextBlock x:Name="LiveHistoryChevron" DockPanel.Dock="Left" Text="&#xE76C;" FontFamily="{StaticResource IconFont}" FontSize="11"
+                                                   Foreground="{StaticResource AccentIndigo}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                        <TextBlock x:Name="LiveHistoryLabel" Text="Search history" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource OnSurface}"
+                                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                    </DockPanel>
+                                </Border>
+                                <StackPanel x:Name="LiveHistoryBody" Margin="0,8,0,4" Visibility="Collapsed">
                                 <Grid Margin="0,0,0,8">
                                     <TextBox x:Name="LiveHistorySearch" TextChanged="LiveHistorySearch_TextChanged" Padding="34,6,12,6" MinHeight="0" Height="34"
                                              ToolTip="Every word typed must be in a search's name, its item line or one of its stat lines"/>
@@ -2040,6 +2050,7 @@
                                 <TextBlock x:Name="LiveClearText" FontSize="{StaticResource LabelSm}" Foreground="{StaticResource OnSurfaceMuted}" TextWrapping="Wrap"
                                            VerticalAlignment="Center" Margin="2,0,10,0"/>
                             </DockPanel>
+                                </StackPanel>
                             </StackPanel>
                             <StackPanel x:Name="LiveSetup">
                                 <!-- His notes 12-06: "a one-line note" (the left column fits two more searches below the open one). -->
@@ -2147,14 +2158,23 @@
                                  (live-expand-top-row). -->
                             <DockPanel x:Name="LiveListPart">
                             <!-- The list's head: "Item searches" (his notes 12-06: "it says live searches ... Probably should say item search"). -->
-                            <DockPanel DockPanel.Dock="Top" Margin="0,14,0,8">
-                                <TextBlock x:Name="LiveListLabel" Text="ITEM SEARCHES" FontSize="10.5" FontWeight="Medium" Foreground="{StaticResource OnSurfaceMuted}"
-                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                            </DockPanel>
+                            <!-- Round 109 - Dillon 12-23: "this item searches here at the bottom needs to be a bar too, because it's just too hard to move
+                                 through what is set up here." The list's head is a bar as the history's is: a click opens or folds the list under it. -->
+                            <Border x:Name="LiveListBar" DockPanel.Dock="Top" Style="{StaticResource Bubble}" Padding="12,6,12,6" Margin="0,10,0,8" Cursor="Hand"
+                                    MouseLeftButtonDown="LiveListBar_Click">
+                                <DockPanel MinHeight="30">
+                                    <TextBlock x:Name="LiveListHint" DockPanel.Dock="Right" Text="right click shows one · double click: its tab" FontSize="11"
+                                               Foreground="{StaticResource OnSurfaceFaint}" VerticalAlignment="Center" Margin="10,0,0,0" Visibility="Collapsed"/>
+                                    <TextBlock x:Name="LiveListChevron" DockPanel.Dock="Left" Text="&#xE76C;" FontFamily="{StaticResource IconFont}" FontSize="11"
+                                               Foreground="{StaticResource AccentIndigo}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                    <TextBlock x:Name="LiveListLabel" Text="Item searches" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource OnSurface}"
+                                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                </DockPanel>
+                            </Border>
                             <!-- Dillon 12-06 06:50: "Maybe it's like if you right click it, it like pulls that one up on the right." A double click shows its tab;
                                  the selected card has Start, Stop, Show its tab and Remove (05). A kept search's card (T30) has its own template below. -->
                             <ListBox x:Name="LiveList" Tag="1" MouseDoubleClick="LiveList_DoubleClick" MouseRightButtonUp="LiveList_RightClick"
-                                     theme:Motion.RiseNew="True"
+                                     theme:Motion.RiseNew="True" Visibility="Collapsed"
                                      ScrollViewer.CanContentScroll="False">
                                 <ListBox.ItemsPanel>
                                     <ItemsPanelTemplate>

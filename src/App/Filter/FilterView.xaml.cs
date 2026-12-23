@@ -136,7 +136,7 @@ public partial class FilterView : UserControl
         _filling = false;
         ShelfScroll.Visibility = IsTable ? Visibility.Collapsed : Visibility.Visible;
         GearPage.Visibility = IsTable ? Visibility.Visible : Visibility.Collapsed;
-        if (IsTable) ShowGear(); else ShowShelves();
+        if (IsTable) ShowGear(); else { ShowShelves(); ShowBorders(); } // round 109: the two lines under the Brackets too (the Table's ShowGear shows them)
         ShowPricesBar();
     }
 

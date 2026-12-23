@@ -523,6 +523,7 @@ public partial class MainWindow
         ShowLiveList();
         if (TestMode) Dispatcher.BeginInvoke(ShowKeptForCheck, DispatcherPriority.ApplicationIdle); // POE2PT_KEPT_VIEW (kept-check-hook)
         if (TestMode) Dispatcher.BeginInvoke(ShowHistoryForCheck, DispatcherPriority.ApplicationIdle); // POE2PT_HISTORY_VIEW / _CHECK (history-check-hook)
+        if (TestMode) ClickFoldsForCheck(); // POE2PT_ITEM_FOLDS_CLICK (item-folds-check-hook, round 109)
         _browserReady = StartBrowserAsync();
         if (TestMode && Environment.GetEnvironmentVariable("POE2PT_LIVE_PAGE_CHECK") == "1")
             _ = LivePageCheckAsync().ContinueWith(t => Log.Error("live page check", "stopped", t.Exception), TaskContinuationOptions.OnlyOnFaulted);
@@ -2074,8 +2075,10 @@ public partial class MainWindow
         // CLAUDE-CHOICE(list-caption-both-kinds): since round 17 (T61) the list holds the live searches only (the kept ones are in the Search history at
         // the pane's top), so the caption names one kind: a right click shows one, a double click its tab | IMPLIES: the caption no longer speaks of kept
         // searches; the tooltip says where they are.
-        LiveListLabel.Text = (_liveExpanded ? $"ITEM SEARCHES  ·  {rows.Count}" : "ITEM SEARCHES") + "  ·  RIGHT CLICK SHOWS ONE  ·  DOUBLE CLICK: ITS TAB";
-        LiveListLabel.ToolTip = "The live searches. Right click one to show it on the right; double click one for its tab. The searches you made and kept are in Search history at the top.";
+        // Round 109: the list's head is a bar (MainWindow.ItemSearchFolds.cs); the caption's two clicks stand at its right while it is open.
+        LiveListLabel.Text = rows.Count > 0 ? $"Item searches  ·  {rows.Count}" : "Item searches";
+        LiveListBar.ToolTip = "The live searches. A click on this bar opens or folds the list. Right click one to show it on the right; double click one for its tab. The searches you made and kept are in Search history at the top.";
+        if (!_liveFoldsShown) ShowLiveFolds();
         SyncLiveTabs();
         DropRemovedRunBrowsers();
         ShowSignIn();
@@ -2214,6 +2217,7 @@ public partial class MainWindow
         // The fresh check's F4: in the full-page view the history stands beside the list, the page's height (list-pinned-under-pane), not a 420 px box.
         LivePane.SideBySide = _liveExpanded;
         LiveHistoryList.MaxHeight = _liveExpanded ? double.PositiveInfinity : 420;
+        ShowLiveFolds(); // round 109: the full-page view shows both open
         LiveExpandButton.Content = _liveExpanded ? "" : "";
         LiveExpandButton.ToolTip = _liveExpanded ? "Back to the page (the list and the browser)" : "Expand the history and the list to the whole page";
         ShowLiveList();

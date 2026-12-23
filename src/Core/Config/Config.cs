@@ -138,6 +138,18 @@ public sealed class Settings
     /// </summary>
     public bool HeaderFolded { get; set; }
 
+    /// <summary>
+    /// Round 109: the Item search page's Search history and Item searches list each a bar that opens and folds. Dillon 12-23 05:47 UTC: "This item search
+    /// is a bit of a mess. It needs to be cleaned up. There's too much scrolling involved with it. Like, I think we just need collapsible sections. Like,
+    /// you're not always going to interact with the search history. Like, make it a single bar at the top. And then this item searches here at the bottom
+    /// needs to be a bar too, because it's just too hard to move through what is set up here."
+    /// CLAUDE-CHOICE(item-search-folds-start-folded): both start folded and are saved as soon as one is opened or folded, so the page opens as he left it |
+    /// IMPLIES: the first time the page shows the history's bar, the setup (New search, This search) and the list's bar, nothing scrolled.
+    /// </summary>
+    public bool ItemSearchHistoryOpen { get; set; }
+    /// <summary>The Item searches list open under its bar (round 109, ItemSearchHistoryOpen).</summary>
+    public bool ItemSearchesOpen { get; set; }
+
     public PricingSettings Pricing { get; set; } = new();
 
     /// <summary>The agent: its hot mic key, mic, Whisper model and the claude command (AgentSettings.cs).</summary>

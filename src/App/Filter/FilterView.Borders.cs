@@ -16,7 +16,7 @@ public partial class FilterView
     void ShowBorders()
     {
         var borders = Editor.Borders;
-        BorderLine.Visibility = _place == FilterPlace.Maps ? Visibility.Visible : Visibility.Collapsed;
+        BorderLine.Visibility = _place == FilterPlace.Maps && IsGear ? Visibility.Visible : Visibility.Collapsed; // round 109: under both views of gear (GearLines)
         BordersOn.IsChecked = borders.On;
         BorderChips.Children.Clear();
         BorderChips.Opacity = borders.On ? 1 : 0.35;
@@ -40,7 +40,7 @@ public partial class FilterView
     void ShowLowerBases()
     {
         var below = Editor.Borders.LowerBasesBelow;
-        LowerBasesLine.Visibility = _place == FilterPlace.Maps ? Visibility.Visible : Visibility.Collapsed;
+        LowerBasesLine.Visibility = _place == FilterPlace.Maps && IsGear ? Visibility.Visible : Visibility.Collapsed;
         LowerBasesOn.IsChecked = below != null;
         LowerBasesLevel.Text = (below ?? FilterLowBases.Line).ToString();
         LowerBasesLevel.IsEnabled = below != null;
