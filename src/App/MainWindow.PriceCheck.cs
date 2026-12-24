@@ -1581,17 +1581,19 @@ public partial class MainWindow
     /// </summary>
     Button IronRunesButton(CheckEntry entry, Action commit)
     {
-        var count = entry.Item.OpenSockets;
         var bound = entry.Item.BoundSockets;
+        // Round 115: the sockets are the ones Artificer's Orbs can give its class when it has fewer (RuneAdjust.IronRuneSockets, iron-runes-orb-sockets) -
+        // Dillon 12-24 17:05 UTC: "we know how many augmentation slots each item has. Can we make it so that that's there and I don't have to put in
+        // artificers to figure it out?"
         var button = new Button
         {
             Content = entry.IronRunes ? "Price without runes" : "Price with Greater Iron Runes",
             IsEnabled = !entry.Busy,
             ToolTip = entry.IronRunes
-                ? "Priced now as if each rune socket held a Greater Iron Rune. Press to price it without runes again, as every check starts."
-                : $"Prices it as if {(bound > 0 ? count == 1 ? "its one free rune socket" : $"each of its {count} free rune sockets" : $"each of its {count} rune socket{(count == 1 ? "" : "s")}")} held a Greater Iron Rune ({RuneAdjust.GreaterIronRune:0}% increased "
-                  + "physical damage or defences each), at 20% quality - every listing counted the same way, by its own sockets. One search."
-                  + (bound > 0 ? $" {SocketBoundWords(bound)}" : ""),
+                ? $"Priced now as if {RuneAdjust.IronSocketWords(entry.Item)} held a Greater Iron Rune. Press to price it without runes again, as every check starts."
+                : $"Prices it as if {RuneAdjust.IronSocketWords(entry.Item)} held a Greater Iron Rune ({RuneAdjust.GreaterIronRune:0}% increased "
+                  + "physical damage or defences each), at 20% quality - every listing counted the same way, with the sockets it has or as many as Artificer's Orbs "
+                  + "give its class. One search." + (bound > 0 ? $" {SocketBoundWords(bound)}" : ""),
         };
         button.Click += async (_, _) =>
         {
@@ -2380,7 +2382,7 @@ public partial class MainWindow
                     _ => $"Both counted with a Greater Iron Rune ({RuneAdjust.GreaterIronRune:0}%) in each rune socket, at 20% quality - as the number you picked.",
                 });
             else if (atSite) tips.Add($"Yours counted at 20% quality, as the trade site counts every listing (your copy is at {yours.Quality}%).");
-            if (iron) tips.Add($"Both counted with a Greater Iron Rune ({RuneAdjust.GreaterIronRune:0}%) in each free rune socket: yours {yours.OpenSockets}, theirs {g.Listing.Item.OpenSockets}.");
+            if (iron) tips.Add($"Both counted with a Greater Iron Rune ({RuneAdjust.GreaterIronRune:0}%) in each rune socket it has or Artificer's Orbs can give it: yours {RuneAdjust.IronRuneSockets(yours)}, theirs {RuneAdjust.IronRuneSockets(g.Listing.Item)}.");
             if (tips.Count > 0) cell.ToolTip = string.Join("\n", tips);
             figures.Children.Add(cell);
         }
@@ -2954,7 +2956,7 @@ public partial class MainWindow
                     {
                         var plain = _e.Pricer.PlannedQuery(entry.Item, OptionsOf(entry) with { IronRunes = false });
                         var iron = _e.Pricer.PlannedQuery(entry.Item, OptionsOf(entry) with { IronRunes = true });
-                        Log.Info($"IRON RUNES CHECK: {entry.Title}, {entry.Item.Sockets} socket(s), {entry.Item.BoundSockets} socket-bound, quality {entry.Item.Quality}%: without runes asks \"{plain.What}\"; "
+                        Log.Info($"IRON RUNES CHECK: {entry.Title}, {entry.Item.Sockets} socket(s), {entry.Item.BoundSockets} socket-bound, {RuneAdjust.IronRuneSockets(entry.Item)} for runes, quality {entry.Item.Quality}%: without runes asks \"{plain.What}\"; "
                                  + $"with Greater Iron Runes asks \"{iron.What}\"");
                     }
                 }

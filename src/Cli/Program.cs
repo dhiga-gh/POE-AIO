@@ -65,6 +65,10 @@ using PoE2PriceTool.Stash;
 //                          tier at the item's level, how far below it is, low / mid / high roll, the item level its tier needs; no trade search
 //   query <file> [box=n]   the trade query the price check page would send first for an item copied in the game, its "At least" boxes given as the
 //                          site's filter names (dps, pdps, edps, ar, ev, es); built and printed, never sent
+//   guard-overlap-check   the request guard against a made-up slow site in memory: his request sent while a background one waits for its answer,
+//                          requests overlapping, the limit kept, the background share kept (round 115; set POE2PT_DATA to a scratch folder)
+//   iron-sockets-check   the sockets the Greater Iron Rune price fills on made-up items (with none of its own: as many as Artificer's Orbs give its
+//                          class), and the page's socket limit (round 115); no engine, no request
 //   new-item-check [--no-price]   the price check's New item list (NewItemChoice): the round 13 search beside today's, each kind and quick pick,
 //                          Lifesprig found and its "same unique" query (built, never sent; --no-price starts no engine) - src/Cli/NewItemCheck.cs
 
@@ -728,6 +732,10 @@ if (cmd == "buy-fetch-check")
     Console.WriteLine(bad == 0 ? "buy-fetch-check: all OK" : $"buy-fetch-check: {bad} WRONG");
     return bad == 0 ? 0 : 1;
 }
+
+// Round 115: the request guard against a made-up slow site in memory (GuardOverlapCheck) - no request leaves the machine; POE2PT_DATA must be a scratch folder.
+if (cmd == "guard-overlap-check") return await GuardOverlapCheck.RunAsync();
+if (cmd == "iron-sockets-check") return IronSocketsCheck.Run(); // round 115: the sockets the Greater Iron Rune price fills, on made-up items
 
 Log.Line += line => { if (line.Contains(" WARN ")) Console.WriteLine(line); };
 var e = new Engine();

@@ -242,6 +242,7 @@ public sealed class Engine
         try { Learned = LearnedItems.Load(); }
         catch (Exception ex) { Log.Warn($"{LearnedItems.FilePath} not used ({ex.GetType().Name}: {ex.Message}); the app starts without what copies taught it."); }
         Names = await ItemNames.LoadAsync(Guard, ct);
+        PoE2PriceTool.Pricing.RuneAdjust.ClassOfBase = b => Names?.ItemClass(b); // round 115: a listing's class, for the sockets Artificer's Orbs give it
         try { Names.UseLearned(Learned.BaseToClass()); }
         catch (Exception ex)
         {
@@ -547,6 +548,7 @@ public sealed class Engine
         // F3 (the P3 check): a file that is there but does not read is said so, never checked as if empty ("nothing").
         if (Learned.ReadError is { } why) return (LearnedItems.UnreadLine(why), Learned.Snapshot);
         Names = await ItemNames.FromCacheAsync(ct) ?? new ItemNames();
+        PoE2PriceTool.Pricing.RuneAdjust.ClassOfBase = b => Names?.ItemClass(b); // round 115, as at the start
         Names.UseLearned(Learned.BaseToClass());
         if (StatIndex.FromFile(Paths.Data("cache", "trade-stats.json")) is { } stats) Stats = stats;
         TradeItems = TradeItemList.FromCache();

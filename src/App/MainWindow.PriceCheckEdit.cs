@@ -371,7 +371,7 @@ public partial class MainWindow
         if (!madeUnique && (attack || item.HasDefences) && kind is not ("similar" or "skipped" or "unique"))
         {
             var without = RuneAdjust.AsSite(item, true);
-            var count = item.OpenSockets;
+            var count = RuneAdjust.IronRuneSockets(item); // round 115: with none of its own, the sockets Artificer's Orbs give its class
             var with = count > 0 ? RuneAdjust.AsSite(item, true, true) : null;
             var figures = new List<(string Name, double? Without, double? With)>();
             if (attack) figures.Add(("physical", without.Pdps, with?.Pdps));
@@ -383,7 +383,7 @@ public partial class MainWindow
             var line = $"{at} its runes: {string.Join(", ", figures.Select(f => $"{f.Name} {f.Without ?? 0:0}"))}"
                        + (attack ? $", elemental {without.Edps ?? 0:0}" : "")
                        + (with is null ? "  ·  no rune sockets for Iron Runes"
-                           : $"  ·  with {count} Greater Iron Rune{(count == 1 ? "" : "s")} ({RuneAdjust.GreaterIronRune:0}% each): {string.Join(", ", figures.Select(f => $"{f.Name} {f.With ?? 0:0}"))}");
+                           : $"  ·  with {count} Greater Iron Rune{(count == 1 ? "" : "s")} ({RuneAdjust.GreaterIronRune:0}% each{(count > item.OpenSockets ? $", in {RuneAdjust.IronSocketWords(item)}" : "")}): {string.Join(", ", figures.Select(f => $"{f.Name} {f.With ?? 0:0}"))}");
             stack.Children.Add(Part(Text(line, 11, muted)));
         }
         // The item's totals as "at least" boxes (Dillon 12-06: "there's no like DPS, physical DPS. Elemental DPS, boxes"); part of "Search again".
@@ -1029,10 +1029,10 @@ public partial class MainWindow
             Add(Pick(RuneAdjust.AsSite(item, false), key), $"{site} · with its runes", $"The item {site}, its runes counted.");
         Add(Pick(RuneAdjust.AsSite(item, true), key), site.Length == 0 ? "without runes" : site + (runesHere ? " · without runes" : ""),
             $"The item {(site.Length == 0 ? "" : site + ", ")}{(runesHere ? "without its runes (runes are not counted when pricing)" : "as the trade site's filter counts it")}.");
-        var count = item.OpenSockets;
+        var count = RuneAdjust.IronRuneSockets(item); // round 115: with none of its own, the sockets Artificer's Orbs give its class
         if (count > 0 && !elemental)
             Add(Pick(RuneAdjust.AsSite(item, true, true), key), $"{count} Greater Iron Rune{(count == 1 ? "" : "s")}{(site.Length > 0 ? " · " + site : "")}",
-                $"The item with a Greater Iron Rune ({RuneAdjust.GreaterIronRune:0}% increased) in {(item.BoundSockets > 0 ? count == 1 ? "its one free socket" : $"each of its {count} free sockets" : $"each of its {count} socket{(count == 1 ? "" : "s")}")}{(site.Length > 0 ? ", " + site : "")}.{(item.BoundSockets > 0 ? " " + SocketBoundWords(item.BoundSockets) : "")}",
+                $"The item with a Greater Iron Rune ({RuneAdjust.GreaterIronRune:0}% increased) in {RuneAdjust.IronSocketWords(item)}{(site.Length > 0 ? ", " + site : "")}.{(item.BoundSockets > 0 ? " " + SocketBoundWords(item.BoundSockets) : "")}",
                 $"{count} Greater Iron Rune{(count == 1 ? "" : "s")}");
         if (ownValue is { } own)
             Add(own * pct / 100.0, $"{pct}% of {own:0} · the first search",
@@ -1083,27 +1083,8 @@ public partial class MainWindow
         BaseArt = switched?.BaseArt ?? i.BaseArt,
     };
 
-    /// <summary>
-    /// The most rune sockets an item of this class can be given on the page. Dillon 12-21 08:35 UTC: "there's not a place to add sockets on items that
-    /// have sockets. So like I just copied a sword and I want to add some sockets to it ... To be honest, you should know how many sockets something can
-    /// have. So ideally, it just remains an option, even if it at the moment doesn't have any sockets."
-    /// The game's files the app reads (ItemClasses, bases.json, RePoE's base items) hold no socket limit, so the limit is by class:
-    /// CLAUDE-CHOICE(socket-limits): body armours and two-handed weapons (bows, crossbows, quarterstaves, staves, talismans and the two-hand swords, axes
-    /// and maces) 2, the other weapons and armour pieces 1, each with one more allowed for a corruption's or an exceptional base's extra socket (his
-    /// logged copies show quarterstaves and crossbows with 3, sceptres and boots with 2); rings, amulets, belts, quivers, jewels, flasks and charms 0 |
-    /// IMPLIES: a two-hand sword goes up to 3, a one-hand sword up to 2; an item that has more already keeps them.
-    /// </summary>
-    static int SocketLimit(TradeItem item, string? itemClass)
-    {
-        var c = (itemClass ?? item.ItemClass ?? "").Trim().ToLowerInvariant();
-        if (c.Length == 0) return 0;
-        string[] none = ["ring", "amulet", "belt", "quiver", "jewel", "flask", "charm", "relic", "tablet", "waystone", "currency", "gem"];
-        if (none.Any(c.Contains)) return Math.Max(0, item.Sockets);
-        string[] armour = ["body armour", "helmet", "glove", "boot", "shield", "buckler", "focus", "foci"];
-        if (!item.IsWeapon && !armour.Any(c.Contains)) return item.Sockets;
-        string[] twoHand = ["two hand", "bow", "crossbow", "quarterstaff", "quarterstaves", "staff", "staves", "talisman", "body armour"];
-        return Math.Max(item.Sockets, (twoHand.Any(c.Contains) ? 2 : 1) + 1);
-    }
+    /// <summary>The most rune sockets an item of this class can be given on the page: RuneAdjust.SocketLimit (socket-limits; moved to the pricing in round 115).</summary>
+    static int SocketLimit(TradeItem item, string? itemClass) => RuneAdjust.SocketLimit(item, itemClass);
 
     /// <summary>The Sockets figure's − and + (SocketLimit), under its number; nothing on an item that can have none.</summary>
     void AddSocketStepper(StackPanel cell, CheckEntry entry, string? itemClass)

@@ -13,8 +13,8 @@ namespace PoE2PriceTool.App;
 /// <summary>
 /// A tab of his shop on the Stash tabs page, and his tablets' page beside it (round 64). Dillon 12-17 06:25 UTC: "In your shop, I just want to check whether things
 /// are priced properly. So I want the Waystone screen grab kind of thing to also work here." 06:27: "This is my shop panel, like for my merchant."
-/// The tab is read as a Waystone page is (MainWindow.WaystonePage.cs); every item is priced as the Price check page prices it and held against what he asks for it
-/// (AskingPrices). The "Asking prices" card lists the ones that are off, and the same ones are marked in the game (Overlay/MainWindow.WaystoneOverlay.cs).
+/// The tab is read as a Waystone page is (MainWindow.WaystonePage.cs); every item is priced (since round 115 with every number at 100% of its own, ShopRunOptions)
+/// and held against what he asks for it (AskingPrices). The "Asking prices" card lists the ones that are off, and the same ones are marked in the game (Overlay/MainWindow.WaystoneOverlay.cs).
 /// </summary>
 public partial class MainWindow
 {
@@ -38,13 +38,31 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// How a run prices an item of his shop: as the Price check page; null for his Waystones and tablets, which have their own price lists, and for other tabs' items.
-    /// CLAUDE-CHOICE(shop-as-price-check): not by the quicker way of a public tab's run (the notable lines alone) | IMPLIES: the price beside his own is the one he
-    /// would get by checking the item himself; an item takes one search and up to three fetches.
+    /// The choices an item of his shop is priced with (round 115): the Price check page's defaults (ShopOptions), with every line at its own roll (AsIs) and
+    /// every figure, total and unique key line at 100% of his (PriceOptions.Percent) - one search. Dillon 12-24 17:06 UTC: "when I have it read this page of
+    /// my shop, separately, it pretty sure it's using like 90% of the items roles. It should check 100% of the roles. It for that check specifically. That
+    /// one's really inaccurate." 17:07: "I should say specifically, it's when I was checking items, the waystones seem okay."
+    /// </summary>
+    PriceOptions ShopRunOptions() => ShopOptions() with { AsIs = true, Normalized = false, Percent = ShopPercent };
+
+    /// <summary>The share of his roll the read of his shop asks of every line and figure (round 115, his "It should check 100% of the roles").</summary>
+    const int ShopPercent = 100;
+
+    /// <summary>An item of his shop priced as the shop's read prices it (ShopRunOptions): one search. ownId: its own listing, left out.</summary>
+    Task<PriceResult> PriceShopItemAsync(TradeItem item, string? ownId, CancellationToken ct) => _e.Pricer.PriceAsync(item, ct, ownId, ShopRunOptions());
+
+    /// <summary>
+    /// How a run prices an item of his shop; null for his Waystones and tablets, which have their own price lists, and for other tabs' items.
+    /// CLAUDE-CHOICE(shop-as-price-check): not by the quicker way of a public tab's run (the notable lines alone) | IMPLIES: an item takes one search and up to
+    /// three fetches.
+    /// Round 115 CHANGES this choice (it was "as the Price check page", the normalized price at similarPercent, 90%): every line, figure and total at 100%
+    /// of his own (ShopRunOptions), his 12-24 17:06 words above; his Waystones and tablets as before (17:07: "the waystones seem okay") | IMPLIES: the price
+    /// beside his own asking price is no longer the one the Price check page gives the same item (that one still asks 90%); a shop item with nothing
+    /// listed at every number in full is searched again with fewer lines, as any first price is (drop-on-empty).
     /// </summary>
     Task<PriceResult>? ShopPrices(PricedItem item, HashSet<PricedItem> inShop, CancellationToken ct) =>
         !inShop.Contains(item) || _e.Waystones.Prices(item.Listing.Item, PriceOptions.Default) || _e.Tablets.Prices(item.Listing.Item, PriceOptions.Default) ? null
-            : PriceAsCheckedAsync(item.Listing.Item, null, ct);
+            : PriceShopItemAsync(item.Listing.Item, null, ct);
 
     /// <summary>The tabs of his shop whose asking prices were looked up among his own listings since they were read.</summary>
     readonly HashSet<StashTab> _asksRead = [];
@@ -139,7 +157,7 @@ public partial class MainWindow
               + $"{TabletPricer.OwnShare * 100:0}% of its range or more, or whose cell goes for your notable price or more, gets its own search by your lines on it, each from 90% of its roll. {tabletsHow} "
               + $"Each search also fetches its 10 cheapest, one request against the fetch limit. A cell is kept for {TabletPricer.CellsFreshFor.TotalHours:0} hours and a tablet's own search for "
               + $"{TabletPricer.FreshFor.TotalHours:0}, so the next page takes fewer searches."
-            : (shop ? "Each item is priced as the Price check page prices it, then held against what you ask for it. " : "")
+            : (shop ? $"Each item is searched with every line, damage and defence at {ShopPercent}% of its own (one search; Waystones and tablets are priced their own way), then held against what you ask for it. " : "")
               + (plan.OwnListings > 0 ? "The game's copies carry no asking price, so yours are read from your own listings first. " : "")
               + (plan.TabletSearches + plan.SpentTablets > 0 ? tabletsHow + " " : "")
               + "The tool never sends a request past a limit: at the limit the run waits and prices the rest as room frees up.";

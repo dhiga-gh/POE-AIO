@@ -100,6 +100,7 @@ public sealed class RequestGuard
         var p = Get(policyName);
         Interlocked.Increment(ref p.Waiting);
         var counted = true;
+        var released = false;
         Changed?.Invoke();
         try { await EnterAsync(p, BackgroundShare.Value, ct); }
         catch
@@ -121,6 +122,17 @@ public sealed class RequestGuard
             lock (_lock) p.Hits.Add(DateTime.UtcNow);
             Interlocked.Decrement(ref p.Waiting);
             counted = false;
+            // Round 115: the queue is given back as soon as the request is counted, before it is sent - the next request no longer waits for this one's
+            // answer (the site took 4-9 s an answer on 12-23), only for room under the limit. Dillon 12-24 17:05 UTC, answering T170: "it's just when
+            // you're doing a manual search, it should still keep you below the total limit, but it should keep you below, but it should push it through
+            // because it sits below the limit anyways. But it should push it through". VERIFIED from this code before the change: the queue (p.Gate) was
+            // held until the answer came, so his own search waited behind every background search already sent.
+            // CLAUDE-CHOICE(guard-release-at-count): every request of a policy is counted when it is sent, as before, and the count still stops at the
+            // site's limit less one (Margin); a background request still leaves its share free (monitor-reserve) | IMPLIES: requests of one policy can be
+            // on the way at the same time; the site's own count is read from each answer as before (ReadHeaders), and ours, counted at the send, is never
+            // below it for our own requests.
+            p.Gate.Release();
+            released = true;
             Save();
             Changed?.Invoke();
 
@@ -139,7 +151,7 @@ public sealed class RequestGuard
         finally
         {
             if (counted) Interlocked.Decrement(ref p.Waiting);
-            p.Gate.Release();
+            if (!released) p.Gate.Release();
         }
     }
 

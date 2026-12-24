@@ -181,8 +181,16 @@ public sealed record PriceOptions(bool AsIs = false, IReadOnlySet<string>? Add =
     bool Normalized = false, IReadOnlySet<string>? Totals = null, int? MinItemLevel = null, bool AnyItemLevel = false,
     IReadOnlyDictionary<string, double?>? Figures = null, bool Accurate = false, bool NotOtherGold = false, IReadOnlySet<string>? TotalsOff = null,
     string? Rarity = null, bool LevelAsked = false, bool Pressed = false, IReadOnlySet<string>? ResOwn = null, bool IronRunes = false,
-    IReadOnlySet<string>? Exact = null, IReadOnlyDictionary<string, double>? TotalValues = null, bool OneItem = false)
+    IReadOnlySet<string>? Exact = null, IReadOnlyDictionary<string, double>? TotalValues = null, bool OneItem = false, int? Percent = null)
 {
+    /// <summary>
+    /// Percent (round 115): the share of his item's own number every compared figure (damage, defences), total and unique key line asks, in place of
+    /// settings' similarPercent; null keeps similarPercent. With AsIs its lines ask their own rolls too, so 100 asks every number in full. Set only by
+    /// the read of his shop's page (MainWindow.ShopPage.cs, ShopRunOptions). Dillon 12-24 17:06 UTC: "when I have it read this page of my shop,
+    /// separately, it pretty sure it's using like 90% of the items roles. It should check 100% of the roles. It for that check specifically. That one's
+    /// really inaccurate." 17:07: "it's when I was checking items, the waystones seem okay."
+    /// </summary>
+    public double Share(Settings s) => (Percent ?? s.Pricing.SimilarPercent) / 100.0;
 
     /// <summary>
     /// Exact (round 56): the lines and totals he pressed "Exact" on, by tick key (NotableMatcher.TickKey; a total's "pseudo_total_life"). Dillon 12-16 05:41
@@ -1037,17 +1045,92 @@ public static partial class RuneAdjust
     /// </summary>
     public const double GreaterIronRune = 18;
 
+    /// <summary>The item class of a base, for an item that carries no class of its own (a trade site listing, a stash item): Engine sets it once the item
+    /// names are read (Engine.ClassOf). Null: only an item's own ItemClass is known.</summary>
+    public static Func<string, string?>? ClassOfBase { get; set; }
+
+    /// <summary>The item's class in lower case, for the socket counts: the one given, else the item's own, else its base's (ClassOfBase); "" when none is known.</summary>
+    static string ClassWords(TradeItem item, string? itemClass) =>
+        (itemClass is { Length: > 0 } given ? given : item.ItemClass.Length > 0 ? item.ItemClass : ClassOfBase?.Invoke(item.BaseType) ?? "").Trim().ToLowerInvariant();
+
+    /// <summary>
+    /// The sockets Artificer's Orbs can give an item of this class (socket-limits, below): 2 for a body armour or a two-handed weapon, 1 for another weapon
+    /// or armour piece; null for a class that takes none, or none known.
+    /// </summary>
+    static int? OrbSockets(TradeItem item, string c)
+    {
+        if (c.Length == 0) return null;
+        string[] none = ["ring", "amulet", "belt", "quiver", "jewel", "flask", "charm", "relic", "tablet", "waystone", "currency", "gem"];
+        if (none.Any(c.Contains)) return null;
+        string[] armour = ["body armour", "helmet", "glove", "boot", "shield", "buckler", "focus", "foci"];
+        if (!item.IsWeapon && !armour.Any(c.Contains)) return null;
+        string[] twoHand = ["two hand", "bow", "crossbow", "quarterstaff", "quarterstaves", "staff", "staves", "talisman", "body armour"];
+        return twoHand.Any(c.Contains) ? 2 : 1;
+    }
+
+    /// <summary>
+    /// The most rune sockets an item of this class can be given on the page (moved here from the price check page, MainWindow.PriceCheckEdit.cs, in round
+    /// 115, so the pricing can count them too). Dillon 12-21 08:35 UTC: "there's not a place to add sockets on items that
+    /// have sockets. So like I just copied a sword and I want to add some sockets to it ... To be honest, you should know how many sockets something can
+    /// have. So ideally, it just remains an option, even if it at the moment doesn't have any sockets."
+    /// The game's files the app reads (ItemClasses, bases.json, RePoE's base items) hold no socket limit, so the limit is by class:
+    /// CLAUDE-CHOICE(socket-limits): body armours and two-handed weapons (bows, crossbows, quarterstaves, staves, talismans and the two-hand swords, axes
+    /// and maces) 2, the other weapons and armour pieces 1, each with one more allowed for a corruption's or an exceptional base's extra socket (his
+    /// logged copies show quarterstaves and crossbows with 3, sceptres and boots with 2); rings, amulets, belts, quivers, jewels, flasks and charms 0 |
+    /// IMPLIES: a two-hand sword goes up to 3, a one-hand sword up to 2; an item that has more already keeps them.
+    /// </summary>
+    public static int SocketLimit(TradeItem item, string? itemClass = null)
+    {
+        var c = ClassWords(item, itemClass);
+        if (c.Length == 0) return 0;
+        return OrbSockets(item, c) is { } orbs ? Math.Max(item.Sockets, orbs + 1) : Math.Max(0, item.Sockets);
+    }
+
+    /// <summary>
+    /// The rune sockets the Greater Iron Rune price fills (round 115): as many as Artificer's Orbs can give the item's class (OrbSockets), or its own when it
+    /// has more, less the ones a socket-bound augment holds. Dillon 12-24 17:05 UTC: "Right now, I have to put in artificer orbs in an item in order for it
+    /// to search with potentially runes going in it. Like, we know how many augmentation slots each item has. Can we make it so that that's there and I
+    /// don't have to put in artificers to figure it out?"
+    /// CLAUDE-CHOICE(iron-runes-orb-sockets): the class's Artificer's Orb count (2 or 1), not the one more a corruption or an exceptional base can add
+    /// (socket-limits); a corrupted or mirrored item keeps its own sockets, as nothing can be added to it; a count he set on the page (the socket stepper,
+    /// TradeItem.SocketsSet) is his. Round 115 CHANGES iron-runes-own-sockets (round 45: "full" was the sockets the item has, not the most its base could
+    /// get) | IMPLIES: a body armour with no sockets is priced with 2 Greater Iron Runes, a one-hand sword with 1; every listing is counted the same way, by
+    /// its class, so a listing with fewer sockets than its class can take is counted with as many; the search still asks for no sockets.
+    /// </summary>
+    public static int IronRuneSockets(TradeItem item, string? itemClass = null)
+    {
+        if (item.SocketsSet || item.Corrupted || item.Mirrored) return item.OpenSockets;
+        var most = OrbSockets(item, ClassWords(item, itemClass)) is { } orbs ? Math.Max(item.Sockets, orbs) : item.Sockets;
+        return Math.Max(0, most - item.BoundSockets);
+    }
+
+    /// <summary>
+    /// Where the Greater Iron Rune price puts its runes, in words: "each of its 2 sockets", "its free socket", "each of the 2 sockets Artificer's Orbs
+    /// give it", "each of 2 sockets (1 its own, 1 more from an Artificer's Orb)".
+    /// </summary>
+    public static string IronSocketWords(TradeItem item, string? itemClass = null)
+    {
+        var count = IronRuneSockets(item, itemClass);
+        var own = item.OpenSockets;
+        var added = Math.Max(0, count - own);
+        if (added == 0)
+            return item.BoundSockets > 0 ? count == 1 ? "its free socket" : $"each of its {count} free sockets" : count == 1 ? "its one socket" : $"each of its {count} sockets";
+        if (own == 0) return count == 1 ? "the socket an Artificer's Orb gives it" : $"each of the {count} sockets Artificer's Orbs give it";
+        return $"each of {count} sockets ({own} its own, {added} more from {(added == 1 ? "an Artificer's Orb" : "Artificer's Orbs")})";
+    }
+
     /// <summary>
     /// The item's numbers as if each of its rune sockets held a Greater Iron Rune (Dillon 12-15 00:31 UTC: "It just calculates it as though it had the
     /// greater iron runes in it in it."): its numbers without its runes (Of), then each rune's 18% added to its own local increase - quality multiplies
-    /// apart, as in Of. A listing is counted the same way, by its own sockets.
+    /// apart, as in Of. A listing is counted the same way.
     /// CLAUDE-CHOICE(iron-runes-own-sockets): "full" is the sockets the item has, not the most its base could get, less the ones a socket-bound augment
     /// holds (TradeItem.OpenSockets, round 58) | IMPLIES: a 1-socket shield gets one rune; a listing with more sockets is counted with more.
+    /// Round 115 CHANGES it: the sockets are IronRuneSockets (iron-runes-orb-sockets) - with no sockets of its own, the ones Artificer's Orbs can give it.
     /// </summary>
     public static Numbers WithIronRunes(TradeItem item)
     {
         var n = Of(item, true);
-        var count = item.OpenSockets;
+        var count = IronRuneSockets(item);
         if (count == 0) return n;
         var own = OwnLines(item);
         double? Add(double? value, string what)
@@ -1062,9 +1145,10 @@ public static partial class RuneAdjust
         };
     }
 
-    /// <summary>True when Greater Iron Runes change a figure the search compares: the item has rune sockets and physical damage or a defence.</summary>
+    /// <summary>True when Greater Iron Runes change a figure the search compares: the item has rune sockets, or its class can be given them (IronRuneSockets,
+    /// round 115), and physical damage or a defence.</summary>
     public static bool IronRunesChange(TradeItem item) =>
-        item.OpenSockets > 0 && Of(item, true) is var n && (n.Pdps is > 0 || n.Armour is > 0 || n.Evasion is > 0 || n.EnergyShield is > 0);
+        IronRuneSockets(item) > 0 && Of(item, true) is var n && (n.Pdps is > 0 || n.Armour is > 0 || n.Evasion is > 0 || n.EnergyShield is > 0);
 
     public static Numbers Of(TradeItem item, bool withoutRunes)
     {
@@ -1569,7 +1653,7 @@ public sealed class ItemPricer(Engine e)
         if (withRunes && without) return "";
         if (withRunes) return "site";
         if (without) return "bare";
-        if (item.OpenSockets > 0 && Is(RuneAdjust.AsSite(item, true, true))) return "iron";
+        if (RuneAdjust.IronRuneSockets(item) > 0 && Is(RuneAdjust.AsSite(item, true, true))) return "iron";
         return "site";
     }
 
@@ -1997,7 +2081,7 @@ public sealed class ItemPricer(Engine e)
     Plan MakePlan(TradeItem item, PriceOptions o)
     {
         var s = e.Settings;
-        var pct = s.Pricing.SimilarPercent / 100.0;
+        var pct = o.Share(s); // similarPercent, or the shop read's 100 (PriceOptions.Percent, round 115)
         // His search terms (the pseudo lines he added) go in any search, a unique's too.
         var termParts = item.Mods.Select(m => TermPart(item, m, o, pct)).OfType<Part>().ToList();
         if (ExchangeRate(item) is { } rate)
@@ -2256,7 +2340,7 @@ public sealed class ItemPricer(Engine e)
         // listings whose own number reaches 90% of his with Greater Iron Runes, and the cards then count theirs with Greater Iron Runes too | IMPLIES: a
         // listing holding weaker runes (or none) can be left out by the site although Iron Runes would lift it to his number.
         if (o.IronRunes && RuneAdjust.IronRunesChange(item) && figures.Any(f => f.Key != "edps" && own.ContainsKey(f.Key) && boxes.All(b => b.Key != f.Key)))
-            what.Add($"with a Greater Iron Rune in {(item.BoundSockets > 0 ? openSockets == 1 ? "its free socket" : $"each of its {openSockets} free sockets" : $"each of its {openSockets} socket{(openSockets == 1 ? "" : "s")}")} ({RuneAdjust.GreaterIronRune:0}% each)");
+            what.Add($"with a Greater Iron Rune in {RuneAdjust.IronSocketWords(item)} ({RuneAdjust.GreaterIronRune:0}% each)");
         if (socketsMatter) { equipment["rune_sockets"] = Min(openSockets); what.Add(SocketsWhat(item)); }
 
         // The notable lines, most important first. Lines compared through one of the site's totals (the resistances) make one part per total,
@@ -2323,7 +2407,9 @@ public sealed class ItemPricer(Engine e)
             var mod = item.Mods.FirstOrDefault(m => !(e.Settings.IgnoreRunes && m.Kind == "rune") && m.StatId != null
                                                     && e.Stats.TextForKey(m.StatKey) is { } text && StatIndex.Normalize(text) == want);
             if (mod?.Value is not { } value || mod.StatId is null) continue; // the line is not on this copy
-            var share = (line.Percent ?? e.Settings.Pricing.SimilarPercent) / 100.0;
+            // CLAUDE-CHOICE(shop-share-over-line-percent): the shop read's 100 (PriceOptions.Percent, round 115) comes before a key line's own percent in
+            // unique-lines.json | IMPLIES: a unique in his shop is compared with copies that roll every key line at least as high as his.
+            var share = (o.Percent ?? line.Percent ?? e.Settings.Pricing.SimilarPercent) / 100.0;
             var id = e.Stats.HasId("explicit." + mod.StatKey) ? "explicit." + mod.StatKey : mod.StatId;
             // CLAUDE-CHOICE(unique-key-line-negative-floor): the share widens the floor downward whatever the value's sign - value less |value| x
             // (1 - share): 90% of +50 is 45 as before, and -20 (a "reduced" line the site counts as a negative "increased") gives -22, where value x

@@ -774,13 +774,13 @@ public partial class MainWindow : Window
         // Round 64: the tablets by their own count, as the Waystones; his shop's other items as the Price check page prices them (ShopOptions).
         bool Tablet(PricedItem i) => _e.Tablets.Prices(i.Listing.Item, PriceOptions.Default);
         var inShop = tabs.Where(t => t.ShopPage).SelectMany(t => t.Items).ToHashSet();
-        var shopOptions = OptionsFor(ShopOptions(), PricesToRun(_e.Settings.Pricing.CheckPrices)[0]);
+        var shopOptions = ShopRunOptions(); // round 115: one search an item, every number at 100% of its own
         var tablets = order.Where(Tablet).ToList();
         var free = order.Where(i => Waystone(i) || Tablet(i) || (inShop.Contains(i) ? _e.Pricer.IsFree(i.Listing.Item, shopOptions) : _e.Pricer.IsFree(i.Listing.Item))).ToHashSet();
         var shopSearched = order.Count(i => inShop.Contains(i) && !free.Contains(i));
         return new StashPlan(unpricedOnly, order, free)
         {
-            Extra = shopSearched * (PricesToRun(_e.Settings.Pricing.CheckPrices).Count - 1), MoreFetches = shopSearched * 2 + groupSearches /* round 73: a Waystone search fetches 20, two requests */, Pages = tabs.All(t => t.ReadPage),
+            Extra = 0 /* round 115: the shop's read runs one price an item (ShopRunOptions), whatever Settings' price checks are */, MoreFetches = shopSearched * 2 + groupSearches /* round 73: a Waystone search fetches 20, two requests */, Pages = tabs.All(t => t.ReadPage),
             // Round 80: a page's or tab's tablets are priced from the tablet table; his shop's as the Price check page prices them (ShopOptions, one each).
             TabletSearches = TabletSearchesAbout(tablets, inShop), OpenTablets = tablets.Count(i => !_e.Tablets.IsFree(i.Listing.Item, table: !inShop.Contains(i))),
             SpentTablets = tablets.Count(i => TabletStats.IsSpent(i.Listing.Item)), OwnListings = tabs.Any(NeedsAsks) ? 1 : 0,
@@ -1918,7 +1918,13 @@ public partial class MainWindow : Window
             // clicks give the same number (the stash tabs' "Price check" run keeps to the catalogue). His "it just does the price check for you instantly".
             // Accurate as the Price check page's default (Settings' "Price check default", PricingSettings.AccurateByDefault), as the price check does
             // (MainWindow.PriceCheck.cs) - asked by the price tool session, 12-06.
-            var result = await PriceAsCheckedAsync(item, stashItem.Listing.Id, CancellationToken.None); // round 64: his shop's run prices its items so too
+            // CLAUDE-CHOICE(shop-right-click-at-100): a right click on a gear item of his shop prices it as the shop's read does (every number at 100% of
+            // its own, round 115), so the price held against his asking price is the same whichever priced it; anywhere else, and his Waystones and
+            // tablets, as before | IMPLIES: a shop item's right click and its left click (the Price check page, 90%) can give two prices.
+            var inShopGear = _tabs.Any(t => t.ShopPage && t.Items.Contains(stashItem))
+                             && !_e.Waystones.Prices(item, PriceOptions.Default) && !_e.Tablets.Prices(item, PriceOptions.Default);
+            var result = inShopGear ? await PriceShopItemAsync(item, stashItem.Listing.Id, CancellationToken.None)
+                : await PriceAsCheckedAsync(item, stashItem.Listing.Id, CancellationToken.None);
             SetStashPrice(stashItem, result);
             StatusText.Text = $"{item.DisplayName}: {_e.Format(result.Ex)} ({result.Kind}: {result.Detail})";
             Log.Info($"Stash price check (right click): {item.DisplayName} ({stashItem.Listing.StashName}, column {stashItem.Listing.X + 1}, row {stashItem.Listing.Y + 1}): {_e.Format(result.Ex)}");

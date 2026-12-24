@@ -21,6 +21,8 @@ using PoE2PriceTool.Pricing;
 /// query ... --stash-run: as a stash tabs' "Price check" run prices it, not one item asked about (PriceOptions.OneItem off).
 /// query ... --sockets &lt;n&gt;: the item with n sockets set on the page, as its − / + and "+ Add socket" set them (the App's SetSockets: Sockets n,
 /// TradeItem.SocketsSet on) - round 108.
+/// query ... --shop: as the read of his shop prices a gear item (round 115, the App's ShopRunOptions): every line at its own roll, every figure and total
+/// at 100% of it (PriceOptions.Percent). query ... --iron: with Greater Iron Runes (PriceOptions.IronRunes, the page's "Price with Greater Iron Runes").
 /// </summary>
 static class QueryCommand
 {
@@ -42,7 +44,8 @@ static class QueryCommand
         var remove = new HashSet<string>(StringComparer.Ordinal);
         var totals = new HashSet<string>(StringComparer.Ordinal);
         var totalsOff = new HashSet<string>(StringComparer.Ordinal);
-        bool not = false, asIs = false, normalized = false, pressed = false, send = false, oneItem = true;
+        bool not = false, asIs = false, normalized = false, pressed = false, send = false, oneItem = true, iron = false;
+        int? percent = null;
         bool? matchBase = null;
         string? rarity = null;
         bool? levelTicked = null;
@@ -54,6 +57,8 @@ static class QueryCommand
             var arg = rest[i];
             if (arg == "--not") { not = true; continue; }
             if (arg == "--asis") { asIs = true; continue; }
+            if (arg == "--shop") { asIs = true; percent = 100; continue; } // round 115: as the read of his shop prices it
+            if (arg == "--iron") { iron = true; continue; }
             if (arg == "--pressed") { pressed = true; continue; }
             if (arg == "--send") { send = true; continue; }
             if (arg == "--normalized") { normalized = true; continue; }
@@ -95,14 +100,14 @@ static class QueryCommand
         }
         Console.WriteLine($"ITEM {item.DisplayName} | base {item.BaseType} | {item.Rarity} | corrupted {item.Corrupted} | dps {item.Dps:0.#} pdps {item.Pdps:0.#} edps {item.Edps:0.#} | ar {item.Armour} ev {item.Evasion} es {item.EnergyShield} | sockets {item.Sockets}, {item.BoundSockets} socket-bound, {item.OpenSockets} free");
         var ironNow = RuneAdjust.AsSite(item, true, true);
-        Console.WriteLine($"WITH GREATER IRON RUNES ({item.OpenSockets}) pdps {ironNow.Pdps:0.#} | ar {ironNow.Armour:0.#} ev {ironNow.Evasion:0.#} es {ironNow.EnergyShield:0.#} | changes a figure: {RuneAdjust.IronRunesChange(item)}");
+        Console.WriteLine($"WITH GREATER IRON RUNES ({RuneAdjust.IronRuneSockets(item)}: {RuneAdjust.IronSocketWords(item)}) pdps {ironNow.Pdps:0.#} | ar {ironNow.Armour:0.#} ev {ironNow.Evasion:0.#} es {ironNow.EnergyShield:0.#} | changes a figure: {RuneAdjust.IronRunesChange(item)}");
         Console.WriteLine("BOXES " + (boxes.Count == 0 ? "none" : string.Join(", ", boxes.Select(b => $"{b.Key}={(b.Value is { } n ? n.ToString(CultureInfo.InvariantCulture) : "empty")}"))));
-        Console.WriteLine($"OPTIONS not other gold lines {(not ? "on" : "off")} | ticked {(add.Count == 0 ? "-" : string.Join(", ", add))} | unticked {(remove.Count == 0 ? "-" : string.Join(", ", remove))} | pseudo rows ticked {(totals.Count == 0 ? "-" : string.Join(", ", totals))}{(totalsOff.Count == 0 ? "" : $" | pseudo rows unticked {string.Join(", ", totalsOff)}")} | this base only {(matchBase is { } mb ? mb ? "ticked" : "unticked" : "as the catalogue says")} | rarity {rarity ?? "the item's own"} | price {(asIs ? "as is" : normalized ? "normalized" : "tier floor")}");
+        Console.WriteLine($"OPTIONS not other gold lines {(not ? "on" : "off")} | ticked {(add.Count == 0 ? "-" : string.Join(", ", add))} | unticked {(remove.Count == 0 ? "-" : string.Join(", ", remove))} | pseudo rows ticked {(totals.Count == 0 ? "-" : string.Join(", ", totals))}{(totalsOff.Count == 0 ? "" : $" | pseudo rows unticked {string.Join(", ", totalsOff)}")} | this base only {(matchBase is { } mb ? mb ? "ticked" : "unticked" : "as the catalogue says")} | rarity {rarity ?? "the item's own"} | price {(percent is { } pc ? $"the shop read: every number at {pc}%" : asIs ? "as is" : normalized ? "normalized" : "tier floor")}{(iron ? " | with Greater Iron Runes" : "")}");
         var o = PriceOptions.Default with
         {
             Figures = boxes.Count > 0 ? boxes : null, NotOtherGold = not, Add = add.Count > 0 ? add : null, Remove = remove.Count > 0 ? remove : null,
             AsIs = asIs, Normalized = normalized, Totals = totals.Count > 0 ? totals : null, TotalsOff = totalsOff.Count > 0 ? totalsOff : null, MatchBase = matchBase,
-            Rarity = rarity, Pressed = pressed, OneItem = oneItem,
+            Rarity = rarity, Pressed = pressed, OneItem = oneItem, Percent = percent, IronRunes = iron,
         };
         o = e.Pricer.WithLevel(item, o, levelTicked, levelTyped);
         Console.WriteLine($"ITEM LEVEL the item's {item.ItemLevel} | box {(levelTicked is { } lt ? lt ? "ticked" : "unticked" : "as it starts")} | asked {(o.MinItemLevel is { } ask ? ask + "+" : "none")}");
