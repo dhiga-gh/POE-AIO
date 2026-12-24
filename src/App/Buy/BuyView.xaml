@@ -362,7 +362,7 @@
                         </StackPanel>
                     </Button>
                     <Button x:Name="MoreButton" DockPanel.Dock="Right" Click="More_Click" Margin="10,0,0,0" MinHeight="36" Padding="14,0" IsEnabled="False"
-                            FontSize="{StaticResource LabelSm}" FontWeight="SemiBold" Content="Show more" ToolTip="Fetches the next cheapest of this search"/>
+                            FontSize="{StaticResource LabelSm}" FontWeight="SemiBold" Content="Show more" ToolTip="Fetches the next 10 cheapest of this search (one fetch, as the trade site's own page)"/>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock x:Name="ResultTitle" Text="Listed" Style="{StaticResource TitleSmText}" VerticalAlignment="Center"/>
                         <TextBlock x:Name="ResultCount" FontSize="{StaticResource BodyMd}" Foreground="{StaticResource OnSurfaceMuted}" VerticalAlignment="Center" Margin="10,0,0,0"/>

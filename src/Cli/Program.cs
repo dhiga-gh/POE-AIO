@@ -71,7 +71,7 @@ using PoE2PriceTool.Stash;
 var cmd = args.Length > 0 ? args[0] : "help";
 if (cmd is "help" or "-h" or "--help")
 {
-    Console.WriteLine("commands: header | tabs [account] | bases | stats <words> | classes | sample <category> [n] | copy <file> | roundtrip <category> [n] | tiercheck <category> [n] | livetest [searchId] | monitor <search id or link> [minutes] [runs] | modifiers [file] | tiers-check [--fix] | guard | parse-check [file] | game-mods [class] [--rebuild] | game-data [--accept] [--check] | game-data skill <name> [--levels 1,20] | game-table <Table> [filter] | pob2-uniques [--local] [name ...] | game-data rolls <mod id>... | game-data attributes | game-data favourites [--star <base>] [--unstar <base>] | game-data unique-base <name>... | learned [--check] | campaign-log <file> [--follow [seconds]] | campaign-log --where | travel-check | kept-check | tier-check <file> | craft-odds [file] [--makers] | query <file> [ev=500 ...]");
+    Console.WriteLine("commands: header | tabs [account] | bases | stats <words> | classes | sample <category> [n] | copy <file> | roundtrip <category> [n] | tiercheck <category> [n] | livetest [searchId] | monitor <search id or link> [minutes] [runs] | modifiers [file] | tiers-check [--fix] | guard | parse-check [file] | game-mods [class] [--rebuild] | game-data [--accept] [--check] | game-data skill <name> [--levels 1,20] | game-table <Table> [filter] | pob2-uniques [--local] [name ...] | game-data rolls <mod id>... | game-data attributes | game-data favourites [--star <base>] [--unstar <base>] | game-data unique-base <name>... | learned [--check] | campaign-log <file> [--follow [seconds]] | campaign-log --where | travel-check | kept-check | buy-fetch-check | tier-check <file> | craft-odds [file] [--makers] | query <file> [ev=500 ...]");
     return 0;
 }
 // Before the engine: it reads only the file and RePoE's cached base list (Dillon 12-06 06:52: "I'd rather just have the full item display").
@@ -671,6 +671,61 @@ if (cmd == "kept-check")
     }
     finally { Directory.Delete(dir, recursive: true); }
     Console.WriteLine(bad == 0 ? "kept-check: all OK" : $"kept-check: {bad} WRONG");
+    return bad == 0 ? 0 : 1;
+}
+
+// Round 114: the Buy maps page's fetching (MapBuyer.MoreAsync's steps) on made-up listings - no request is sent: how many fetches a Search press and a
+// Show more press make, which of them are automatic (after the press's first: the monitors' share), and that the fetching stops without room.
+if (cmd == "buy-fetch-check")
+{
+    var bad = 0;
+    void Check(string what, bool ok) { if (!ok) bad++; Console.WriteLine($"{(ok ? "OK   " : "WRONG")} {what}"); }
+    const string mine = "YourAccount#0000";
+    static PoE2PriceTool.Net.Listing Made(string id) => new() { Id = id, Account = id == "id005" ? mine : "MadeUpSeller", Item = new PoE2PriceTool.Net.TradeItem() };
+    static int Num(PoE2PriceTool.Net.Listing l) => int.Parse(l.Id[2..], System.Globalization.CultureInfo.InvariantCulture);
+    var calls = new List<(int Count, bool Extra)>();
+    var room = true;
+    Task<List<PoE2PriceTool.Net.Listing>?> Fetch(List<string> ids, bool extra, CancellationToken _)
+    {
+        if (extra && !room) return Task.FromResult<List<PoE2PriceTool.Net.Listing>?>(null);
+        calls.Add((ids.Count, extra));
+        return Task.FromResult<List<PoE2PriceTool.Net.Listing>?>(ids.Select(Made).ToList());
+    }
+    PoE2PriceTool.Pricing.BuyResult Result(int ids, Func<PoE2PriceTool.Net.Listing, bool>? keep) =>
+        new("Standard", new PoE2PriceTool.Net.SearchResult("made-up-search", 10000, Enumerable.Range(0, ids).Select(i => $"id{i:D3}").ToList()), []) { Keep = keep };
+    string Calls() => string.Join(" ", calls.Select(c => $"{c.Count}{(c.Extra ? " auto" : "")}"));
+    async Task Press(PoE2PriceTool.Pricing.BuyResult r) { calls.Clear(); await PoE2PriceTool.Pricing.MapBuyer.MoreAsync(r, mine, Fetch, default); }
+
+    Check($"the page's numbers: {PoE2PriceTool.Pricing.MapBuyer.FetchEach} a fetch, until {PoE2PriceTool.Pricing.MapBuyer.ShowAtLeast} show or {PoE2PriceTool.Pricing.MapBuyer.FetchAtMost} are fetched",
+        PoE2PriceTool.Pricing.MapBuyer.FetchEach == 10 && PoE2PriceTool.Pricing.MapBuyer.ShowAtLeast == 10 && PoE2PriceTool.Pricing.MapBuyer.FetchAtMost == 40);
+    var plain = Result(100, null);
+    await Press(plain);
+    Check($"a Search press, every hit counted by the site: one fetch of 10 ({Calls()}); his own listing left out: {plain.Listings.Count} shown of {plain.Fetched}",
+        Calls() == "10" && plain.Fetched == 10 && plain.Listings.Count == 9 && plain.Listings.All(l => l.Account != mine));
+    await Press(plain);
+    Check($"Show more: one fetch of 10 more ({Calls()}), {plain.Fetched} fetched", Calls() == "10" && plain.Fetched == 20 && plain.Listings.Count == 19);
+    var here = Result(100, l => Num(l) % 4 == 0);
+    await Press(here);
+    Check($"Item Rarity counted here, 1 listing in 4 has it: 10, then automatic 10s until 10 show ({Calls()}); {here.Listings.Count} shown of {here.Fetched}",
+        Calls() == "10 10 auto 10 auto 10 auto" && here.Fetched == 40 && here.Listings.Count == 10);
+    var rare = Result(100, l => Num(l) % 20 == 0);
+    await Press(rare);
+    Check($"a rarer ask, 1 in 20: stops at 40 fetched ({Calls()}); {rare.Listings.Count} shown", Calls() == "10 10 auto 10 auto 10 auto" && rare.Fetched == 40 && rare.Listings.Count == 2);
+    room = false;
+    var held = Result(100, l => Num(l) % 4 == 0);
+    await Press(held);
+    Check($"no room in the monitors' share: only the press's own fetch ({Calls()}); {held.Listings.Count} shown of {held.Fetched}, the rest kept for Travel and live finds",
+        Calls() == "10" && held.Fetched == 10 && held.Listings.Count == 3);
+    room = true;
+    await Press(held);
+    Check($"Show more after that, room back: its first fetch is the press's own, then automatic ({Calls()}); {held.Listings.Count} shown of {held.Fetched}",
+        Calls() == "10 10 auto 10 auto 10 auto" && held.Fetched == 50 && held.Listings.Count == 13);
+    var shortList = Result(15, l => Num(l) % 20 == 0);
+    await Press(shortList);
+    Check($"a search with 15 listings: 10, then the last 5, then nothing more to fetch ({Calls()})", Calls() == "10 5 auto" && shortList.Fetched == 15);
+    await Press(shortList);
+    Check($"Show more at the end: no fetch ({(calls.Count == 0 ? "none" : Calls())})", calls.Count == 0 && shortList.Fetched == 15);
+    Console.WriteLine(bad == 0 ? "buy-fetch-check: all OK" : $"buy-fetch-check: {bad} WRONG");
     return bad == 0 ? 0 : 1;
 }
 

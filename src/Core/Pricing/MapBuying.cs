@@ -295,24 +295,36 @@ public sealed record BuyResult(string League, SearchResult Search, List<Listing>
 /// <summary>
 /// The buy page's searches (round 98): a Waystone search by its pools' hits, a tablet search by its lines. Only made when he presses Search or Show more; each
 /// goes through the trade site's pacing as every other search (RequestGuard).
-/// CLAUDE-CHOICE(buy-fetch-40): a search fetches its 40 cheapest (one search and four fetches), Show more 40 more | IMPLIES: sorting by hits sorts those
+/// CLAUDE-CHOICE(buy-fetch-10): a search fetches its 10 cheapest (one search and one fetch), Show more 10 more | IMPLIES: sorting by hits sorts those
 /// fetched, not every listing the site has.
+/// Round 114 - this CHANGES round 98's buy-fetch-40 (a search fetched its 40 cheapest: one search and four fetches). Dillon 12-24 02:13 UTC, a picture of
+/// the page with "Fetches 49 / 49 per 5 min ... next in 112 s, 3 waiting" and a Travel press waiting: "why does this cost so many fetches it shouldnt its
+/// essentially a trade search". VERIFIED in his log 19:10:17 to 19:12:46 local: 11 Search presses fetched 450 listings (45 fetches: ten of 40, one of 50)
+/// and his three Travel presses one each, 48 of the 49 the site allowed in 5 minutes. VERIFIED in the trade site's own page (its code, unpacked 12-23):
+/// it fetches the first 10 of a search's ids it has not fetched yet (`.slice(0,10)`) and 10 more as the list is scrolled.
 /// Round 99, Dillon 12-21 18:54 UTC: "Immediately got an error, nothing is showing up on the waystone one." VERIFIED 12-21 (real searches, the log's
 /// "trade search complexity" lines): the site gives an answered search a complexity of 10, plus 10 and one for each line of each count group (one group of
 /// 6 lines: 26, of 11: 31, two of 5 and 6: 41); 52 (one group of all 32 Waystone lines) and 62 (his search: groups of 5, 6 and 11) were refused as "too
 /// complex"; an "and" group of the two modifier counts below: 16. So a search's pools are split (SplitPools): the most telling ones the site counts while
-/// the search stays at 41 or under, the rest are counted here on the fetched listings, which are then fetched until 20 show (ShowAtLeast).
+/// the search stays at 41 or under, the rest are counted here on the fetched listings, which are then fetched until 10 show (ShowAtLeast).
 /// </summary>
 public sealed class MapBuyer(Engine e)
 {
-    public const int FetchEach = 40;
+    public const int FetchEach = 10;
 
     /// <summary>
-    /// CLAUDE-CHOICE(buy-fetch-until-20): when some of the asked hits are counted here, the page fetches 40 at a time until 20 listings show or 120 are
-    /// fetched (at most 12 fetches; the request guard paces them as every fetch) | IMPLIES: a search whose pools the site could not all count still
-    /// shows a page of Waystones, at the price of up to two more rounds of fetches; a rarer ask may show fewer than 20.
+    /// CLAUDE-CHOICE(buy-fetch-until-10): when some of the asked hits are counted here, the page fetches 10 at a time until 10 listings show or 40 are
+    /// fetched (at most 4 fetches a press) | IMPLIES: a search whose pools the site could not all count still shows a page of Waystones; a rarer ask
+    /// may show fewer than 10 (Show more fetches on). Round 114: this CHANGES round 99's buy-fetch-until-20 (40 at a time until 20 showed or 120 were
+    /// fetched, up to 12 fetches a press).
+    /// CLAUDE-CHOICE(buy-extra-fetch-share): a press's fetches after its first are made only while the price monitors' share of the fetch limits has room
+    /// (MonitorService.Reserve: 29 of 49 in 5 minutes), asked before each as the monitors ask (RoomSlackSec 15), and as background requests; without
+    /// room the fetching stops there and the page shows what it has | IMPLIES: a Travel press or a live find always finds the fetches the page's
+    /// automatic ones leave (in his picture the press waited for "next in 112 s"); a press of Search or Show more is still his and fetches its first 10
+    /// at once.
     /// </summary>
-    public const int ShowAtLeast = 20, FetchAtMost = 120;
+    public const int ShowAtLeast = 10, FetchAtMost = 40;
+    const int RoomSlackSec = 15;
 
     /// <summary>
     /// CLAUDE-CHOICE(buy-complexity-41): a search is kept at the highest complexity seen answered (41) | IMPLIES: a search that would be 42 to 51 - where
@@ -454,9 +466,23 @@ public sealed class MapBuyer(Engine e)
         return r;
     }
 
-    /// <summary>The next 40 listings of a search (fewer at its end); his own and (a tablet's) spent ones left out. When hits are counted here, 40 more at a
-    /// time until ShowAtLeast show or FetchAtMost are fetched (buy-fetch-until-20).</summary>
-    public async Task MoreAsync(BuyResult r, CancellationToken ct)
+    /// <summary>The next 10 listings of a search (fewer at its end); his own and (a tablet's) spent ones left out. When hits are counted here, 10 more at a
+    /// time until ShowAtLeast show or FetchAtMost are fetched (buy-fetch-until-10), the ones after the first only while the monitors' share has room
+    /// (buy-extra-fetch-share).</summary>
+    public Task MoreAsync(BuyResult r, CancellationToken ct) => MoreAsync(r, e.Settings.AccountName.Trim(), async (ids, extra, c) =>
+    {
+        if (!extra) return await e.Trade.FetchAsync(r.Search, ids, c);
+        if (e.Guard.RoomAt(Policies.Fetch, 1, PoE2PriceTool.Monitoring.MonitorService.Reserve).AtUtc > DateTime.UtcNow.AddSeconds(RoomSlackSec))
+        {
+            Log.Info($"Buy page: {r.Listings.Count} shown of the {r.Fetched} fetched; no more fetched now - the fetches left are kept for Travel presses and live finds (press Show more for the next 10)");
+            return null;
+        }
+        return await RequestGuard.InBackground(PoE2PriceTool.Monitoring.MonitorService.Reserve, () => e.Trade.FetchAsync(r.Search, ids, c));
+    }, ct);
+
+    /// <summary>MoreAsync's steps with the fetching given (the buy-fetch-check runs them on made-up listings, no request sent): `fetch` gets the ids and
+    /// whether it is an automatic fetch after the press's first (extra); null from it stops the fetching.</summary>
+    public static async Task MoreAsync(BuyResult r, string account, Func<List<string>, bool, CancellationToken, Task<List<Listing>?>> fetch, CancellationToken ct)
     {
         var shownBefore = r.Listings.Count;
         var fetchedBefore = r.Fetched;
@@ -464,9 +490,8 @@ public sealed class MapBuyer(Engine e)
         {
             var ids = r.Search.Ids.Skip(r.Fetched).Take(FetchEach).ToList();
             if (ids.Count == 0) return;
-            var fetched = await e.Trade.FetchAsync(r.Search, ids, ct);
+            if (await fetch(ids, r.Fetched > fetchedBefore, ct) is not { } fetched) return;
             r.Fetched += ids.Count;
-            var account = e.Settings.AccountName.Trim();
             r.Listings.AddRange(fetched.Where(l => (account.Length == 0 || !string.Equals(l.Account, account, StringComparison.OrdinalIgnoreCase)) && (r.Keep?.Invoke(l) ?? true)));
         }
         while (r.Keep is not null && r.Listings.Count - shownBefore < ShowAtLeast && r.Fetched - fetchedBefore < FetchAtMost);

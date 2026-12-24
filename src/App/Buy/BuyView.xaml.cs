@@ -160,7 +160,10 @@ public partial class BuyView : UserControl
             ToolTip = "Every pool's hits together: the least modifiers that add to any of the four pools" };
         all.Inlines.Add(new System.Windows.Documents.Run("Total hits") { Foreground = Brush("OnSurface"), FontWeight = FontWeights.SemiBold });
         all.Inlines.Add(new System.Windows.Documents.Run("   all four pools together") { Foreground = Brush("OnSurfaceFaint"), FontSize = (double)FindResource("LabelSm") });
-        var allPips = PipRow(6, () => _totalHits, v => _totalHits = v, "modifier");
+        // Round 114, Dillon 12-24 UTC, a picture of this page: "also this needs a 7th hit spot as well". CLAUDE'S READING (not his words): "this" is the
+        // Total hits row, the row with six spots that counts all four pools together; the pools' own rows keep theirs. The search asks the site for at
+        // least that many modifiers (LeastModifiers), so 7 finds a Waystone with 7 modifiers when the site has one.
+        var allPips = PipRow(7, () => _totalHits, v => _totalHits = v, "modifier");
         Grid.SetColumn(allPips, 1);
         TotalHitsRow.Children.Add(all);
         TotalHitsRow.Children.Add(allPips);
