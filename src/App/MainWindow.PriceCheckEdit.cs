@@ -1061,15 +1061,18 @@ public partial class MainWindow
 
     /// <summary>The item copied (its lines in a list of its own, the lines themselves shared), with a new rarity or item level when given - a TradeItem's
     /// fields are fixed once made.</summary>
-    static TradeItem CopyItem(TradeItem i, string? rarity = null, int? level = null, bool? corrupted = null, int? sockets = null, SwitchedBase? switched = null) => new()
+    static TradeItem CopyItem(TradeItem i, string? rarity = null, int? level = null, bool? corrupted = null, int? sockets = null, SwitchedBase? switched = null,
+        (double? Dps, double? Pdps, double? Edps, double Aps)? made = null) => new()
     {
         Name = i.Name, TypeLine = switched?.TypeLine ?? i.TypeLine, BaseType = switched?.BaseType ?? i.BaseType, ItemClass = i.ItemClass, Rarity = rarity ?? i.Rarity,
         FrameType = rarity is null ? i.FrameType : FrameOf(rarity), ItemLevel = level ?? i.ItemLevel, W = i.W, H = i.H,
         Icon = switched is null ? i.Icon : "", StackSize = i.StackSize, Identified = i.Identified, Corrupted = corrupted ?? i.Corrupted, Note = i.Note, Mods = [.. i.Mods],
         Properties = switched is null ? [.. i.Properties] : [], Sockets = sockets ?? i.Sockets, SocketsSet = sockets is not null || i.SocketsSet, Quality = i.Quality,
-        AttacksPerSecond = switched?.Weapon?.Aps ?? i.AttacksPerSecond, Dps = switched is { } w1 && (w1.Weapon is not null || w1.NoFigures) ? w1.Weapon?.Dps : i.Dps,
-        Pdps = switched is { } w2 && (w2.Weapon is not null || w2.NoFigures) ? w2.Weapon?.Pdps : i.Pdps,
-        Edps = switched is { } w3 && (w3.Weapon is not null || w3.NoFigures) ? w3.Weapon?.Edps : i.Edps,
+        // A made weapon's damage worked out from its base and lines (FillMadeFigures) comes before all else.
+        AttacksPerSecond = made?.Aps ?? switched?.Weapon?.Aps ?? i.AttacksPerSecond,
+        Dps = made is { } m1 ? m1.Dps : switched is { } w1 && (w1.Weapon is not null || w1.NoFigures) ? w1.Weapon?.Dps : i.Dps,
+        Pdps = made is { } m2 ? m2.Pdps : switched is { } w2 && (w2.Weapon is not null || w2.NoFigures) ? w2.Weapon?.Pdps : i.Pdps,
+        Edps = made is { } m3 ? m3.Edps : switched is { } w3 && (w3.Weapon is not null || w3.NoFigures) ? w3.Weapon?.Edps : i.Edps,
         Armour = switched is { NoFigures: true } ? null : i.Armour, Evasion = switched is { NoFigures: true } ? null : i.Evasion,
         EnergyShield = switched is { NoFigures: true } ? null : i.EnergyShield, SiteFigures = i.SiteFigures,
         // The full item display's fields (Dillon 12-06 06:52: "I'd rather just have the full item display"), kept through an edit.
@@ -1153,9 +1156,35 @@ public partial class MainWindow
     /// <summary>The item changed: its prices are of the item before until "Search again"; the list's row and the page are redrawn.</summary>
     void MarkChanged(CheckEntry entry)
     {
+        FillMadeFigures(entry);
         entry.Dirty = true;
         entry.Show(_e.Format);
         if (CheckList.SelectedItem == entry) ShowCheck(entry);
+    }
+
+    /// <summary>
+    /// Round 115b: a weapon made on New item gets its damage per second, physical and elemental, as a copy of it shows them - worked out from its base
+    /// (the game's files) and its lines, as Path of Building works out a weapon (RuneAdjust.MadeWeapon) - when it is made and after every change to its
+    /// lines (MarkChanged). Dillon 12-25 his time: "also i hand made anitem and dps phys dps and ele dps didnt get filled out can we makenit do that".
+    /// CLAUDE-CHOICE(made-weapon-searched): the figures are the item's own, as a copy's are, so its DPS boxes start from them and its search asks them (at
+    /// 90%, at the site's 20% quality) | IMPLIES: a weapon base made with no line is now searched at once by its base damage, as a copied white weapon of
+    /// that base is, where before it waited "nothing notable" for a line; a number he types in a box still wins over the item's own.
+    /// CLAUDE-CHOICE(made-armour-no-defences): armour's defences are not filled - the game files the app reads give no base armour, evasion or energy
+    /// shield (as switch-base-figures) | IMPLIES: a made armour piece is still searched by its lines and the numbers he types in its boxes.
+    /// A made unique is left as it is (it is priced as its unique), and so is one made from an "Any ..." tile (CheckEntry.MadeAny) until he switches it to a base.
+    /// </summary>
+    void FillMadeFigures(CheckEntry entry)
+    {
+        var item = entry.Item;
+        if (!entry.Made || entry.MadeAny || item.Rarity == "Unique" || item.BaseType.Length == 0) return;
+        var weapon = (_newItemBases ?? []).FirstOrDefault(b => b.Weapon is not null && b.Name.Equals(item.BaseType, StringComparison.OrdinalIgnoreCase))?.Weapon
+                     ?? PoE2PriceTool.GameFiles.GameBasesSource.Get()?.Bases.FirstOrDefault(b => b.Weapon is not null && b.Name.Equals(item.BaseType, StringComparison.OrdinalIgnoreCase))?.Weapon;
+        if (RuneAdjust.MadeWeapon(item, weapon) is not { } made) return;
+        static bool Same(double? a, double? b) => a is null ? b is null : b is not null && Math.Abs(a.Value - b.Value) < 0.005;
+        if (Same(made.Dps, item.Dps) && Same(made.Pdps, item.Pdps) && Same(made.Edps, item.Edps) && Same(made.Aps, item.AttacksPerSecond)) return;
+        entry.Item = CopyItem(item, made: made);
+        Log.Info($"Price check, made weapon's damage: {entry.Title}: {made.Pdps?.ToString("0.#") ?? "-"} physical, {made.Edps?.ToString("0.#") ?? "-"} elemental, "
+                 + $"{made.Dps?.ToString("0.#") ?? "-"} in all, {made.Aps:0.##} attacks a second");
     }
 
     /// <summary>01l's quiet mark at a row's end (✎, ✕): no pill, the muted colour.</summary>
@@ -2594,7 +2623,8 @@ public partial class MainWindow
             BaseArt = EquipmentBases.ArtFor(chosen.BaseName) ?? "",
         };
         var entry = new CheckEntry { Item = item, Made = true, OwnItem = true, ItemLevelTicked = chosenTicked, Unmatched = uniqueUnmatched };
-        if (chosen.AnyBase) entry.MatchBase = false;
+        if (chosen.AnyBase) { entry.MatchBase = false; entry.MadeAny = true; }
+        FillMadeFigures(entry); // round 115b: a made weapon's damage per second, physical and elemental, from its base
         // T64 ("can we autofill them in here, just unchecked?"): every line its search would take by itself (a unique's key lines, unique-lines.json) is
         // unticked, as a line he unticked is (CheckEntry.Removed); the others are unticked already. A line he ticks is searched as any ticked line is.
         if (chosen.IsUnique)

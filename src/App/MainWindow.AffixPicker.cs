@@ -613,10 +613,14 @@ public partial class MainWindow
         // What a tier's button says: "+ Add", or "Replace" while the modifier is on already (Dillon 12-12 11:01 UTC: "anywhere you're selecting a modifier,
         // you're replacing it"). CLAUDE-CHOICE(button-says-replace): the word on the button changes with what it does | IMPLIES: the tier buttons of a
         // modifier with "✓ on the item" read "Replace".
+        // Round 115b: a rune on the price check's item while a socket is open is put in again (AddAnotherRune), so its buttons read "+ Add" (Dillon 12-25:
+        // "i cantbadd two iron runes cause it says replace").
         void AddWords(Button b, bool on)
         {
-            b.Content = on ? "Replace" : "+ Add";
-            b.ToolTip = (mode, on) switch
+            var again = on && target.AddsAgain(generation);
+            b.Content = on && !again ? "Replace" : "+ Add";
+            b.ToolTip = again ? $"Puts another of this in an open socket: its line on {target.Noun} adds up both, as the game shows two of a kind. The picker stays open for the next one."
+                : (mode, on) switch
             {
                 (AffixPickMode.Values, false) => "Adds this tier to the item at its lowest roll; click its line on the left to raise it on a slider. The picker stays open for the next one.",
                 (AffixPickMode.Values, true) => "Puts this tier, at its lowest roll, in place of the line the item has now; click its line on the left to raise it on a slider. The picker stays open.",
@@ -1033,14 +1037,21 @@ public partial class MainWindow
     /// give one line. His added augment lines each fill one more socket.
     /// CLAUDE-CHOICE(augments-copied-unknown): a copied item with rune lines of its own counts at least one filled socket and says it is not known how many
     /// more - "1+ of 2", "up to 1 socket open" | IMPLIES: the count never claims an empty socket that may be filled, nor a full one that may be empty.
+    /// Round 115b: a rune line holding several runes (one he put in again, AddAnotherRune: its tiers, one a rune) fills as many sockets - his own lines
+    /// count one each, or their runes when more; the item's own rune lines count one each, or their tiers when more (still "+": a copied line may hold
+    /// more). The sockets are RuneAdjust.RuneSockets - with fewer of its own, as many as Artificer's Orbs give its class.
+    /// CLAUDE-CHOICE(augment-room-orb-sockets): the picker counts the sockets Artificer's Orbs can give, as the Iron Rune price does (round 115) - Dillon
+    /// 12-24 17:05 UTC: "we know how many augmentation slots each item has. Can we make it so that that's there and I don't have to put in artificers to
+    /// figure it out?" | IMPLIES: a body armour with no sockets reads "Augments 0 of 2" and takes two runes; the Sockets figure and the search still go
+    /// by the sockets it has.
     /// </summary>
     static (int Filled, bool Known, int Sockets, string Count) AugmentsOn(TradeItem item)
     {
-        var sockets = Math.Max(item.Sockets, item.Socketed.Count);
-        var added = item.Mods.Count(m => m.Kind == "rune" && m.ByYou);
-        var ownLines = item.Mods.Any(m => m.Kind == "rune" && !m.ByYou);
+        var sockets = Math.Max(RuneAdjust.RuneSockets(item), item.Socketed.Count);
+        var added = item.Mods.Where(m => m.Kind == "rune" && m.ByYou).Sum(m => Math.Max(1, m.Tiers.Count));
+        var own = item.Mods.Where(m => m.Kind == "rune" && !m.ByYou).Sum(m => Math.Max(1, m.Tiers.Count));
         var named = item.Socketed.Count(x => x.Name.Length > 0);
-        var (filled, known) = named > 0 ? (named + added, true) : ownLines ? (1 + added, false) : (added, true);
+        var (filled, known) = named > 0 ? (Math.Max(named, own) + added, true) : own > 0 ? (own + added, false) : (added, true);
         var count = $"{filled}{(known ? "" : "+")}{(sockets > 0 ? $" of {sockets}" : "")}";
         return (filled, known, sockets, count);
     }

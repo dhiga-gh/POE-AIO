@@ -106,7 +106,7 @@ public partial class MainWindow
         // level), as New item starts | IMPLIES: "a crossbow with 700 physical DPS" finds crossbows of any item level.
         // He asked the agent to price it, so it is searched as a press on "Search again" is (SearchPressed), a plain base too.
         var entry = new CheckEntry { Item = item, Made = true, OwnItem = true, ItemLevelTicked = level is not null, SearchPressed = true };
-        if (classOnly) entry.MatchBase = false;
+        if (classOnly) { entry.MatchBase = false; entry.MadeAny = true; }
         else if (AgentTools.Bool(args, "this_base_only") is { } only) entry.MatchBase = only;
 
         // The lines, each as the picker adds one: an explicit line with its tier (RePoE's table for the base: by the value given, or the tier's lowest
@@ -176,6 +176,7 @@ public partial class MainWindow
         if (mods.Count == 0 && boxes.Count == 0) throw new AgentToolException("Give at least one line or one At least box: a base alone is \"nothing notable\" and is not searched.");
 
         // New item made and shown, its lines added and its boxes filled - then Search again.
+        FillMadeFigures(entry); // round 115b: a made weapon's damage from its base; its lines added below work it out again (MarkChanged)
         _checks.Insert(0, entry);
         AgentShowPage(PriceCheckPage);
         CheckList.SelectedItem = entry;

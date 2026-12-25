@@ -994,6 +994,54 @@ public static partial class RuneAdjust
     /// <summary>True when the site counts this copied item's physical damage and defences higher than its copy shows them (its quality is below 20%).</summary>
     public static bool RaisedToSite(TradeItem item) => !item.SiteFigures && SiteQuality(item) > item.Quality;
 
+    /// <summary>A line that adds damage to a weapon's hits: "Adds 10 to 18 Physical Damage", "Adds 3 to 51 Lightning Damage".</summary>
+    [GeneratedRegex(@"^Adds (?<lo>[\d.]+) to (?<hi>[\d.]+) (?<kind>Physical|Fire|Cold|Lightning|Chaos) Damage$", RegexOptions.IgnoreCase)] private static partial Regex AddedDamage();
+
+    /// <summary>A weapon's own attack speed line: "12% increased Attack Speed".</summary>
+    [GeneratedRegex(@"^\+?(?<v>[\d.]+)% increased Attack Speed$", RegexOptions.IgnoreCase)] private static partial Regex LocalAttackSpeed();
+
+    /// <summary>
+    /// A made weapon's damage per second, physical and elemental, as a copy of it would show them (round 115b): its base's damage (the game's files,
+    /// WeaponInfo) with the damage its lines add, its physical hit times its own "increased Physical Damage" and, apart, its quality (as Of counts them),
+    /// every part times its base's attacks a second raised by its "increased Attack Speed". Dillon 12-25 his time: "also i hand made anitem and dps phys
+    /// dps and ele dps didnt get filled out can we makenit do that".
+    /// Worked out as Path of Building (PoE2) works out a weapon (Classes/Item.lua, its weaponData - Dillon 12-25: "might be some insigh in path of
+    /// building" / "on how calc"): each damage type's low and high end rounded after its increases, the attacks a second rounded to 2 places, each
+    /// type's damage per second (low + high) / 2 x attacks a second.
+    /// CLAUDE-CHOICE(made-weapon-figures): every line of the item counts (affixes, implicit, runes, corruption), as the game counts a weapon's own
+    /// lines; a weapon's local "increased Fire / Cold / Lightning / Elemental Damage" (PoB's LocalFireDamage ...) is not counted | IMPLIES: the site's
+    /// 20% quality is added after, as for a copy (AsSite). Null: no base numbers known, or no attacks a second.
+    /// </summary>
+    public static (double? Dps, double? Pdps, double? Edps, double Aps)? MadeWeapon(TradeItem item, PoE2PriceTool.GameFiles.WeaponInfo? weapon)
+    {
+        if (weapon is null || weapon.AttacksPerSecond <= 0) return null;
+        var lines = item.Mods.Where(m => m.Kind != "pseudo").ToList();
+        var added = lines.Select(m => AddedDamage().Match(m.Text)).Where(x => x.Success).ToList();
+        var speed = lines.Select(m => LocalAttackSpeed().Match(m.Text)).Where(x => x.Success).Sum(x => double.Parse(x.Groups["v"].Value, CultureInfo.InvariantCulture));
+        var aps = Math.Round(weapon.AttacksPerSecond * (1 + speed / 100), 2, MidpointRounding.AwayFromZero);
+        var physicalMore = (1 + Increased(lines, "Physical Damage") / 100) * (1 + item.Quality / 100.0);
+        double? pdps = null, edps = null, chaos = null;
+        foreach (var kind in new[] { "Physical", "Fire", "Cold", "Lightning", "Chaos" })
+        {
+            double lo = weapon.Damage.Where(d => d.Kind.Equals(kind, StringComparison.OrdinalIgnoreCase)).Sum(d => d.Min), hi = weapon.Damage.Where(d => d.Kind.Equals(kind, StringComparison.OrdinalIgnoreCase)).Sum(d => d.Max);
+            foreach (var x in added.Where(x => x.Groups["kind"].Value.Equals(kind, StringComparison.OrdinalIgnoreCase)))
+            {
+                lo += double.Parse(x.Groups["lo"].Value, CultureInfo.InvariantCulture);
+                hi += double.Parse(x.Groups["hi"].Value, CultureInfo.InvariantCulture);
+            }
+            var more = kind == "Physical" ? physicalMore : 1;
+            lo = Math.Round(lo * more, MidpointRounding.AwayFromZero);
+            hi = Math.Round(hi * more, MidpointRounding.AwayFromZero);
+            if (lo <= 0 || hi <= 0) continue;
+            var perSecond = (lo + hi) / 2 * aps;
+            if (kind == "Physical") pdps = perSecond;
+            else if (kind == "Chaos") chaos = perSecond;
+            else edps = (edps ?? 0) + perSecond;
+        }
+        double? dps = pdps is null && edps is null && chaos is null ? null : (pdps ?? 0) + (edps ?? 0) + (chaos ?? 0);
+        return (dps, pdps, edps, aps);
+    }
+
     /// <summary>A flat defence line of the item's own: "+194 to Armour", "+28 to maximum Energy Shield".</summary>
     [GeneratedRegex(@"^\+?[\d.]+ to (?:maximum )?(?<what>Armour|Evasion Rating|Energy Shield)$", RegexOptions.IgnoreCase)] private static partial Regex LocalFlat();
 
@@ -1097,12 +1145,17 @@ public static partial class RuneAdjust
     /// get) | IMPLIES: a body armour with no sockets is priced with 2 Greater Iron Runes, a one-hand sword with 1; every listing is counted the same way, by
     /// its class, so a listing with fewer sockets than its class can take is counted with as many; the search still asks for no sockets.
     /// </summary>
-    public static int IronRuneSockets(TradeItem item, string? itemClass = null)
-    {
-        if (item.SocketsSet || item.Corrupted || item.Mirrored) return item.OpenSockets;
-        var most = OrbSockets(item, ClassWords(item, itemClass)) is { } orbs ? Math.Max(item.Sockets, orbs) : item.Sockets;
-        return Math.Max(0, most - item.BoundSockets);
-    }
+    public static int IronRuneSockets(TradeItem item, string? itemClass = null) =>
+        item.SocketsSet || item.Corrupted || item.Mirrored ? item.OpenSockets : Math.Max(0, RuneSockets(item, itemClass) - item.BoundSockets);
+
+    /// <summary>
+    /// The rune sockets the item is counted with (round 115b): its own, or as many as Artificer's Orbs can give its class when it has fewer
+    /// (iron-runes-orb-sockets); a corrupted or mirrored item, or a count he set on the page, its own. IronRuneSockets is this less the socket-bound
+    /// ones; the price check's augment picker counts its open sockets from it (MainWindow.AugmentsOn).
+    /// </summary>
+    public static int RuneSockets(TradeItem item, string? itemClass = null) =>
+        item.SocketsSet || item.Corrupted || item.Mirrored ? item.Sockets
+            : OrbSockets(item, ClassWords(item, itemClass)) is { } orbs ? Math.Max(item.Sockets, orbs) : item.Sockets;
 
     /// <summary>
     /// Where the Greater Iron Rune price puts its runes, in words: "each of its 2 sockets", "its free socket", "each of the 2 sockets Artificer's Orbs

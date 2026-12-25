@@ -67,6 +67,7 @@ public partial class MainWindow
         var required = Math.Max(to.RequiredLevel, was is not null && item.RequiredLevel <= was.RequiredLevel ? 0 : item.RequiredLevel);
         var switched = new SwitchedBase(to.Name, typeLine, EquipmentBases.ArtFor(to.Name) ?? "", required, weapon, NoFigures: weapon is null && hasFigures);
         entry.Item = item = CopyItem(item, switched: switched);
+        entry.MadeAny = false; // round 115b: a base picked, its damage is worked out from it (FillMadeFigures)
 
         // Each old implicit's place given to the new base's line at its index (Parts stay in step with the lines, as ReplaceLines keeps them); an old one
         // past the new base's count is taken off, a new one past the old count goes at the end (as a picked line does).

@@ -69,6 +69,7 @@ using PoE2PriceTool.Stash;
 //                          requests overlapping, the limit kept, the background share kept (round 115; set POE2PT_DATA to a scratch folder)
 //   iron-sockets-check   the sockets the Greater Iron Rune price fills on made-up items (with none of its own: as many as Artificer's Orbs give its
 //                          class), and the page's socket limit (round 115); no engine, no request
+//   made-weapon-check    a made weapon's damage per second, physical and elemental, on made-up bases (round 115b, Path of Building's way)
 //   new-item-check [--no-price]   the price check's New item list (NewItemChoice): the round 13 search beside today's, each kind and quick pick,
 //                          Lifesprig found and its "same unique" query (built, never sent; --no-price starts no engine) - src/Cli/NewItemCheck.cs
 
@@ -736,6 +737,7 @@ if (cmd == "buy-fetch-check")
 // Round 115: the request guard against a made-up slow site in memory (GuardOverlapCheck) - no request leaves the machine; POE2PT_DATA must be a scratch folder.
 if (cmd == "guard-overlap-check") return await GuardOverlapCheck.RunAsync();
 if (cmd == "iron-sockets-check") return IronSocketsCheck.Run(); // round 115: the sockets the Greater Iron Rune price fills, on made-up items
+if (cmd == "made-weapon-check") return MadeWeaponCheck.Run(); // round 115b: a made weapon's damage per second, worked out as Path of Building does
 
 Log.Line += line => { if (line.Contains(" WARN ")) Console.WriteLine(line); };
 var e = new Engine();

@@ -48,6 +48,9 @@ public partial class MainWindow
         public required Func<PickWhat, PickDone> Add;
         /// <summary>Why nothing can be added right now (the price check's item being priced), or null.</summary>
         public Func<string?> Busy = () => null;
+        /// <summary>True when a modifier of this side that is on already is put in again beside it, not replaced: the price check's augments while a
+        /// socket is open (round 115b, AddAnotherRune). Its buttons then say "+ Add".</summary>
+        public Func<string, bool> AddsAgain = _ => false;
     }
 
     /// <summary>A pick: a modifier at a tier (Tier null with Family = "any tier", the crafting page's), or a pseudo modifier at least Least.</summary>
@@ -88,7 +91,8 @@ public partial class MainWindow
             var (maxP, maxS) = SlotsOf(item.Rarity);
             var (p, s, _) = FilledSlots(item);
             // CLAUDE-CHOICE(switch-counts): Prefixes and Suffixes "n of the rarity's slots"; Augments the filled sockets (AugmentsOn), "of" the sockets
-            // when the item says how many it has; Corruption and Pseudo no count (as 10e) | IMPLIES: a made item (no sockets known) reads "Augments 0".
+            // when the item says how many it has; Corruption and Pseudo no count (as 10e) | IMPLIES: a made item reads "Augments 0 of" the sockets
+            // Artificer's Orbs can give its class (round 115b, augment-room-orb-sockets): "0 of 2" on a body armour.
             return gen switch
             {
                 "prefix" => $"{p} of {maxP}", "suffix" => $"{s} of {maxS}", AugmentGen => AugmentsOn(item).Count,
@@ -98,7 +102,11 @@ public partial class MainWindow
         DrawPane = p => DrawCheckPane(entry, p),
         Add = w => AddToCheck(entry, w),
         Busy = () => entry.Busy ? "The item is being priced: add it once its search is done." : null,
+        AddsAgain = gen => gen == AugmentGen && RuneRoom(entry.Item) > 0,
     };
+
+    /// <summary>The price check item's open rune sockets (AugmentsOn: the sockets it has or Artificer's Orbs can give it, less the runes in them).</summary>
+    static int RuneRoom(TradeItem item) => AugmentsOn(item) is var a ? a.Sockets - a.Filled : 0;
 
     /// <summary>Why the switch cannot show a side for the price check's item, or null (as the item's page offers its buttons: an item with affix slots
     /// has all five; one without - a unique - only its pseudo modifiers; an augment or a corruption needs the game's groups).</summary>
@@ -140,6 +148,8 @@ public partial class MainWindow
         }
         if (w.Family is not { } family || w.Tier is not { } tier) return new(false, "");
         var slotless = IsSlotless(family.Generation);
+        if (w.Replacing is { } again && entry.Item.Mods.Contains(again) && family.Generation == AugmentGen && RuneRoom(entry.Item) > 0)
+            return AddAnotherRune(entry, family, tier, again);
         if (w.Replacing is { } on && entry.Item.Mods.Contains(on)) return ReplaceOnCheck(entry, family, tier, on);
         if (!slotless)
         {
@@ -215,6 +225,42 @@ public partial class MainWindow
         var was = string.Join(" / ", swaps.Select(s => s.Old.Text));
         ReplaceLines(entry, swaps, $"T{tier.Number} picked from the list");
         return new(true, $"Replaced on the item: {string.Join(" / ", swaps.Select(s => s.New.Text))} (was {was}) - click it on the left to move it on a slider",
+            entry.Item.Mods.IndexOf(swaps[0].New));
+    }
+
+    /// <summary>
+    /// A rune put in again while the price check's item has a socket open (round 115b): its line on the item adds up both, as the game's copy shows two
+    /// equal runes as one line ("36% increased ..." for two 18%), its tiers one a rune, so the search asks the total and AugmentsOn counts both sockets.
+    /// Dillon 12-25 his time: "i cantbadd two iron runes cause it says replace" / "on price check".
+    /// This CHANGES, for augments with a socket open only, his 12-12 11:01 UTC rule "anywhere you're selecting a modifier, you're replacing it": a rune
+    /// picked while it is on already and every socket is filled still replaces it (ReplaceOnCheck).
+    /// CLAUDE-CHOICE(rune-again-adds-up): a second rune of a kind already on the item adds to its line, never a second line of the same stat (the search
+    /// reads one line a stat, NotableMatcher.HandAdded) | IMPLIES: two Greater Iron Runes read as one line at twice the number, "T? + T?" style tiers on
+    /// the page; a Lesser and a Greater of the same stat add up the same way; to take one out he moves the line on its slider or takes it off (✕).
+    /// </summary>
+    PickDone AddAnotherRune(CheckEntry entry, ModFamily family, FamilyTier tier, ItemMod on)
+    {
+        var picked = PickedMods(family, tier);
+        var swaps = new List<(ItemMod Old, ItemMod New)>();
+        for (var i = 0; i < family.Lines.Count; i++)
+        {
+            var line = family.Lines[i];
+            var old = entry.Item.Mods.Where(m => m.Kind == "rune" && line.StatId.Length > 0 && m.StatId == line.StatId && swaps.All(s => !ReferenceEquals(s.Old, m)))
+                .OrderBy(m => ReferenceEquals(m, on) ? 0 : 1).FirstOrDefault();
+            var had = old?.Values ?? [];
+            var add = picked[i].Values;
+            if (old is null || had.Count == 0 || had.Count != add.Count)
+                return new(false, $"\"{on.Text}\" and this rune's line do not add up as numbers: take it off (✕) on the left, or move it on its slider.");
+            var text = old.Text;
+            for (var k = had.Count - 1; k >= 0; k--) text = WithNumber(text, k, had[k] + add[k]);
+            // Its tiers, one a rune: a line with none (a copy that names no rune) keeps one unnamed for what it held, so AugmentsOn counts both.
+            var tiers = (old.Tiers.Count > 0 ? old.Tiers : [new ModTier("", "", 0, false, null, null, null)]).Append(picked[i].Tiers[0]).ToList();
+            swaps.Add((old, new ItemMod { Kind = old.Kind, Text = text, StatId = old.StatId, Tiers = tiers, ByYou = old.ByYou, Cultivated = old.Cultivated }));
+        }
+        var was = string.Join(" / ", swaps.Select(s => s.Old.Text));
+        var name = tier.Name.Length > 0 ? tier.Name : "this rune";
+        ReplaceLines(entry, swaps, $"another {name} in an open socket");
+        return new(true, $"Added to the item: another {name} - {string.Join(" / ", swaps.Select(s => s.New.Text))} (was {was}); {RuneRoom(entry.Item) switch { 0 => "every socket is filled now", 1 => "1 socket still open", var n => $"{n} sockets still open" }}",
             entry.Item.Mods.IndexOf(swaps[0].New));
     }
 

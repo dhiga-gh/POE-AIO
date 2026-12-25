@@ -26,6 +26,9 @@ public sealed class CheckEntry : INotifyPropertyChanged
     public bool OwnItem { get; set; }
     /// <summary>Made with "New item" (Dillon 12-06 03:27: "doing like new item on price check").</summary>
     public bool Made { get; init; }
+    /// <summary>Made from an "Any ..." tile (round 97): any base of its class, so it has no base damage of its own (FillMadeFigures leaves it, as New
+    /// item's preview shows an "Any" tile no weapon numbers) until he switches it to a base.</summary>
+    public bool MadeAny { get; set; }
     /// <summary>True when the item became corrupted because he added a corruption (it was not before): taking his last corruption off makes it
     /// uncorrupted again.</summary>
     public bool CorruptedByYou { get; set; }
