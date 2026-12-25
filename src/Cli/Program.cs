@@ -51,6 +51,7 @@ using PoE2PriceTool.Stash;
 //                          character of the last level-up line (Core GameLogPoints); --append checks the update on a temp copy; never the name
 //   craft-odds [file] [--makers]   the odds and costs of every outcome in a crafting-bases.json (CraftOddsCommand), as the Crafting bases page shows
 //                          them; --makers lists what could make each line; no trade request
+//   bone-odds-check        round 116: the bones' pick of three and the weights shown (BoneOddsCheck), on made-up numbers; no file, no request
 //   uniques-check          Headhunter and Mageblood in the title bar (TrackedUniquesCheck): their searches, saved hours, change and pace; no trade request
 //   filter-check <filter> [out.filter]   the loot filter engine on a copy of a filter (FilterCheckCommand)
 //   filter-every <filter> ...            every item on every shelf and every base from every tier, on each filter (FilterEveryCommand)
@@ -76,7 +77,7 @@ using PoE2PriceTool.Stash;
 var cmd = args.Length > 0 ? args[0] : "help";
 if (cmd is "help" or "-h" or "--help")
 {
-    Console.WriteLine("commands: header | tabs [account] | bases | stats <words> | classes | sample <category> [n] | copy <file> | roundtrip <category> [n] | tiercheck <category> [n] | livetest [searchId] | monitor <search id or link> [minutes] [runs] | modifiers [file] | tiers-check [--fix] | guard | parse-check [file] | game-mods [class] [--rebuild] | game-data [--accept] [--check] | game-data skill <name> [--levels 1,20] | game-table <Table> [filter] | pob2-uniques [--local] [name ...] | game-data rolls <mod id>... | game-data attributes | game-data favourites [--star <base>] [--unstar <base>] | game-data unique-base <name>... | learned [--check] | campaign-log <file> [--follow [seconds]] | campaign-log --where | travel-check | kept-check | buy-fetch-check | tier-check <file> | craft-odds [file] [--makers] | query <file> [ev=500 ...]");
+    Console.WriteLine("commands: header | tabs [account] | bases | stats <words> | classes | sample <category> [n] | copy <file> | roundtrip <category> [n] | tiercheck <category> [n] | livetest [searchId] | monitor <search id or link> [minutes] [runs] | modifiers [file] | tiers-check [--fix] | guard | parse-check [file] | game-mods [class] [--rebuild] | game-data [--accept] [--check] | game-data skill <name> [--levels 1,20] | game-table <Table> [filter] | pob2-uniques [--local] [name ...] | game-data rolls <mod id>... | game-data attributes | game-data favourites [--star <base>] [--unstar <base>] | game-data unique-base <name>... | learned [--check] | campaign-log <file> [--follow [seconds]] | campaign-log --where | travel-check | kept-check | buy-fetch-check | tier-check <file> | craft-odds [file] [--makers] | bone-odds-check | query <file> [ev=500 ...]");
     return 0;
 }
 // Before the engine: it reads only the file and RePoE's cached base list (Dillon 12-06 06:52: "I'd rather just have the full item display").
@@ -678,6 +679,9 @@ if (cmd == "kept-check")
     Console.WriteLine(bad == 0 ? "kept-check: all OK" : $"kept-check: {bad} WRONG");
     return bad == 0 ? 0 : 1;
 }
+
+// Round 116: the bones' odds and the weights shown, on made-up numbers (BoneOddsCheck.cs); reads no file, sends no request.
+if (cmd == "bone-odds-check") return BoneOddsCheck.Run();
 
 // Round 114: the Buy maps page's fetching (MapBuyer.MoreAsync's steps) on made-up listings - no request is sent: how many fetches a Search press and a
 // Show more press make, which of them are automatic (after the press's first: the monitors' share), and that the fetching stops without room.

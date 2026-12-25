@@ -130,7 +130,11 @@ public static class CraftOdds
         public required IReadOnlyList<string> Tags { get; init; }
         public List<Unit> Units { get; } = [];
         public List<GameEntry> NoWeight { get; } = [];
+        /// <summary>Round 116: the modifiers whose weight is another class's poe2db estimate (ModWeights weight-borrow-kin), poe2db having none here.</summary>
+        public List<GameEntry> Borrowed { get; } = [];
         public List<(EssenceRef Ref, GameEntry Entry, int Unit)> Essences { get; } = [];
+        /// <summary>Round 116: the desecrated-domain modifiers a bone can give this class (no orb adds them; an item holds one), each with its tier.</summary>
+        public List<(GameEntry Entry, int Tier)> Desecrated { get; } = [];
     }
 
     static readonly Dictionary<string, Pool> Pools = [];
@@ -169,11 +173,21 @@ public static class CraftOdds
                 foreach (var e in g.OrderByDescending(e => e.Level).ThenByDescending(e => e.Max.Sum(x => (double)Math.Abs(x))))
                 {
                     n++;
-                    var w = ModWeights.Weight(e.Id, c.Id, attr, baseName.Length > 0 ? baseName : null);
-                    if (w is { } known && ModWeights.IsEstimate(known)) pool.Units[UnitOf(e)].Mods.Add(new Mod(e, known, n));
+                    // Round 116 (Dillon 12-25 19:47 UTC: "why on earth does crafting bases say not known ..."): the weight the Compendium shows - poe2db's
+                    // own, or where it has not estimated the class yet the same modifier's estimate on the nearest kind of item (weight-borrow-kin).
+                    var shown = ModWeights.WeightShown(e.Id, c.Id, attr, baseName.Length > 0 ? baseName : null);
+                    if (shown.Borrowed && shown.IsEstimate) pool.Borrowed.Add(e);
+                    if (shown.Weight is { } known && ModWeights.IsEstimate(known)) pool.Units[UnitOf(e)].Mods.Add(new Mod(e, known, n));
                     else { pool.NoWeight.Add(e); pool.Units[UnitOf(e)].Mods.Add(new Mod(e, 0, n)); }
                 }
             }
+            if (c.Desecrated)
+                foreach (var g in mods.Data.Entries.Where(e => e.Domain == GameModBuilder.DomainDesecrated && e.Gen is GameModBuilder.GenPrefix or GameModBuilder.GenSuffix && e.Spawns(tagSet))
+                             .GroupBy(e => (e.Gen, string.Join(",", e.Stats.OrderBy(s => s, StringComparer.Ordinal)))))
+                {
+                    var n = 0;
+                    foreach (var e in g.OrderByDescending(e => e.Level).ThenByDescending(e => e.Max.Sum(x => (double)Math.Abs(x)))) pool.Desecrated.Add((e, ++n));
+                }
             foreach (var essence in c.Essences.GroupBy(r => r.Essence))
             {
                 var mine = essence.Select(r => (Ref: r, Entry: byId.GetValueOrDefault(r.Mod))).Where(x => x.Entry is not null).ToList();
@@ -265,6 +279,8 @@ public static class CraftOdds
         var inPool = all.Select(x => x.Entry).ToHashSet();
         // An essence's own modifier that no orb can add: its tier against the orbs' ladder is judged by its roll (no tier number of its own).
         foreach (var x in pool.Essences) if (inPool.Add(x.Entry)) all.Add((x.Entry, 0));
+        // A bone's own modifiers (round 116): a line can be one of them.
+        foreach (var x in pool.Desecrated) if (inPool.Add(x.Entry)) all.Add((x.Entry, x.Tier));
         for (var i = 0; i < o.Affixes.Count;)
         {
             var a = o.Affixes[i];
@@ -303,9 +319,12 @@ public static class CraftOdds
     /// <summary>
     /// How the item looks: Junk - the unwanted kinds on it (a bit per unit); Lines - six bits per wanted modifier: 0 not on it, 63 on it with a kind not
     /// known, else its unit + 1; Suffix - a bit per wanted modifier whose kind is not known and that is a suffix; OtherP / OtherS - unwanted modifiers
-    /// whose kind is not known; Locked - a bit per wanted modifier that is fractured; Rarity 1 normal, 2 magic, 3 rare, 0 not said.
+    /// whose kind is not known; Locked - a bit per wanted modifier that is fractured; Rarity 1 normal, 2 magic, 3 rare, 0 not said; Bone - a bone has
+    /// desecrated it ("Items with a desecrated modifier cannot be desecrated again", poe2wiki).
+    /// CLAUDE-CHOICE(bone-once-per-try): once a bone is used the item counts as desecrated for the rest of the try, even if a Chaos Orb or an Annulment
+    /// may have taken that modifier off | IMPLIES: a case with two bones gets "cannot" on the second; the Omen of Light's way back is not counted.
     /// </summary>
-    readonly record struct State(ulong Junk, ulong Lines, byte Suffix, byte OtherP, byte OtherS, byte Locked, byte Rarity)
+    readonly record struct State(ulong Junk, ulong Lines, byte Suffix, byte OtherP, byte OtherS, byte Locked, byte Rarity, bool Bone = false)
     {
         public int LineUnit(int i) => (int)(Lines >> (6 * i) & 63);
         public bool Has(int i) => LineUnit(i) != 0;
@@ -335,7 +354,7 @@ public static class CraftOdds
         CraftDoes.ToMagic => (1, 1),
         CraftDoes.Alchemy => (1, 2),
         CraftDoes.AddToMagic or CraftDoes.MagicToRare or CraftDoes.Essence => (2, 2),
-        CraftDoes.AddToRare or CraftDoes.Swap or CraftDoes.SwapForEssence or CraftDoes.Fracture => (3, 3),
+        CraftDoes.AddToRare or CraftDoes.Swap or CraftDoes.SwapForEssence or CraftDoes.Fracture or CraftDoes.Desecrate => (3, 3),
         CraftDoes.Remove => (2, 3),
         _ => (0, 3),
     };
@@ -525,6 +544,153 @@ public static class CraftOdds
             return to;
         }
 
+        readonly Dictionary<(int Floor, int Open, int Side, ulong On, string Lord), (double[] Pick, int[] Unit)?> _picks = [];
+
+        int OpenOf(State s)
+        {
+            var open = 0;
+            for (var i = 0; i < wants.Count; i++) if (!s.Has(i)) open |= 1 << i;
+            return open;
+        }
+
+        /// <summary>The chance a bone's exclusive option is each wanted modifier (side t), or null when none can roll: its desecrated-domain modifiers at
+        /// this item level, a Minimum Modifier Level kept as Table keeps it, only the lord's when an omen names one.</summary>
+        double[]? Exclusive(int t, int floor, int open, string? lord)
+        {
+            var mine = pool.Desecrated.Where(x => (x.Entry.Gen == GameModBuilder.GenSuffix ? 1 : 0) == t && Counts(x.Entry)
+                                                  && (lord is null || x.Entry.Name.Contains(lord, StringComparison.Ordinal) || x.Entry.Id.Contains(lord, StringComparison.Ordinal)))
+                .GroupBy(x => x.Entry.Type)
+                .SelectMany(g => g.Any(x => x.Entry.Level >= floor) ? g.Where(x => x.Entry.Level >= floor) : g.Where(x => x.Entry.Level == g.Max(y => y.Entry.Level)))
+                .ToList();
+            if (mine.Count == 0) return null;
+            var e = new double[wants.Count];
+            foreach (var x in mine)
+            {
+                // CLAUDE-CHOICE(bone-exclusive-even): every desecrated-domain modifier that can roll is as likely as the others - poe2wiki: "exclusive
+                // modifiers appear to have uneven weights", and neither poe2db nor Craft of Exile publishes them (Craft of Exile writes 1 for all) |
+                // IMPLIES: a wanted Ulaman line among 9 that can roll is offered 1 time in 9, though the game may favour some.
+                var left = 1.0 / mine.Count;
+                for (var i = 0; i < wants.Count && left > 0; i++)
+                {
+                    if ((open >> i & 1) == 0 || !wants[i].Share.TryGetValue(x.Entry, out var share)) continue;
+                    e[i] += left * share;
+                    left -= left * share;
+                }
+            }
+            return e;
+        }
+
+        /// <summary>What the Well of Souls gives on side t (one bone's pick): Pick[i] the chance it is wanted modifier i, Pick[n] none is offered; Unit[i]
+        /// the unit wanted modifier i is of (-1 when not one unit). Null when nothing can be offered there.</summary>
+        (double[] Pick, int[] Unit)? Reveal(State s, int t, int floor, string? lord)
+        {
+            var open = OpenOf(s);
+            var on = OnItem(s);
+            var key = (floor, open, t, on, lord ?? "");
+            if (_picks.TryGetValue(key, out var had)) return had;
+            var (hit, rest) = Table(floor, open);
+            var units = new List<(double Weight, double[] Hit)>();
+            var unitOf = new int[wants.Count];
+            Array.Fill(unitOf, -2);
+            for (var u = 0; u < pool.Units.Count; u++)
+            {
+                if (pool.Units[u].Side != t || (on >> u & 1) == 1) continue;
+                var w = rest[u] + hit[u].Sum();
+                if (w <= 0) continue;
+                units.Add((w, hit[u].Select(h => h / w).ToArray()));
+                for (var i = 0; i < wants.Count; i++) if (hit[u][i] > 0) unitOf[i] = unitOf[i] == -2 ? u : -1;
+            }
+            var exclusive = Exclusive(t, floor, open, lord);
+            if (units.Count == 0 && exclusive is null) return _picks[key] = null;
+            // CLAUDE-CHOICE(bone-pick-two-and-one): poe2wiki's "At least one option is an exclusive desecrated modifier" (item level about 65 and up, one
+            // existing for that type) is one of the three from the exclusive modifiers and two from the regular ones by poe2db's weights ("Regular
+            // affixes appear to use their usual weights"); with no exclusive one that can roll, all three are regular | IMPLIES: a regular line on a
+            // level 65+ item has two chances in the pick, not three.
+            var pick = PickOfThree(units, exclusive is null ? 3 : 2, exclusive ?? new double[wants.Count]);
+            for (var i = 0; i < wants.Count; i++) if (unitOf[i] == -2 || exclusive is { } x && x[i] > 0) unitOf[i] = -1;
+            return _picks[key] = (pick, unitOf);
+        }
+
+        /// <summary>
+        /// A bone (round 116): "Desecrates a Rare ..." - an Unrevealed modifier on one side, revealed at the Well of Souls as a pick of three, where the
+        /// wanted one is taken when it is offered. side: an omen's (Necromancy), -1 either.
+        /// CLAUDE-CHOICE(bone-side-even): with room on both sides each side is as likely (the game's files and the sites do not say how it picks) |
+        /// IMPLIES: a wanted suffix on an item with room on both sides is offered half the time a Dextral Necromancy omen gives.
+        /// CLAUDE-CHOICE(bone-full-takes-one): "if modifiers are full, a random modifier is also removed" (poe2wiki) - on a full item, or on the side an
+        /// omen names when that side is full, a random modifier there goes first | IMPLIES: a bone on a full item can take off a line made before it,
+        /// and that way is lost.
+        /// CLAUDE-CHOICE(bone-lord-omen): an omen of a lord ("will guarantee a random Ulaman modifier") makes the pick's exclusive option that lord's, on a
+        /// side where he has one; on a class that is not a weapon or jewellery it does nothing | IMPLIES: an Omen of the Sovereign makes a wanted
+        /// Ulaman line likelier by the share the other two lords had.
+        /// </summary>
+        Dictionary<State, double> Desecrate(Dictionary<State, double> from, CraftCurrency c, int side, List<OmenDoes> omens, bool must)
+        {
+            var to = new Dictionary<State, double>();
+            var echoes = omens.Contains(OmenDoes.Reroll);
+            var lord = omens.Select(CraftCurrencies.LordOf).FirstOrDefault(x => x is not null);
+            if (lord is not null && !CraftCurrencies.Weapons.Contains(pool.Class.Id) && !CraftCurrencies.Jewellery.Contains(pool.Class.Id))
+            {
+                Notes.Add($"The omen of {lord}'s modifier is for weapons and jewellery: on {pool.Class.Name} it changes nothing.");
+                lord = null;
+            }
+            Notes.Add("Bones: the Well of Souls offers three modifiers of the side the Unrevealed one is on, and the wanted one is taken when offered. Regular ones are drawn"
+                      + " by poe2db's weights; from item level 65 one of the three is a desecrated-only modifier (Ulaman's, Amanamu's, Kurgal's), each counted as likely"
+                      + " as the others - no site publishes their weights. With room on both sides, each side is counted as likely.");
+            foreach (var (s0, p0) in from)
+            {
+                if (s0.Bone)
+                {
+                    if (must) Lose("the item already has a desecrated modifier, and an item is desecrated once", p0); else Put(to, s0, p0);
+                    continue;
+                }
+                var room = Room(s0);
+                var (np, ns) = Sides(s0);
+                var ways = new Dictionary<State, double> { [s0] = p0 };
+                if (side switch { 0 => np >= room, 1 => ns >= room, _ => np >= room && ns >= room }) ways = Remove(ways, _ => side, false, c.Name);
+                foreach (var (s, p) in ways)
+                {
+                    var (a, b) = Sides(s);
+                    var sides = new List<int>();
+                    if (side != 1 && a < room) sides.Add(0);
+                    if (side != 0 && b < room) sides.Add(1);
+                    if (lord is not null && sides.Where(t => Exclusive(t, c.Floor, OpenOf(s), lord) is not null).ToList() is { Count: > 0 } his) sides = his;
+                    if (sides.Count == 0)
+                    {
+                        if (must) Lose(side switch { 0 => "there is no open prefix left for it", 1 => "there is no open suffix left for it", _ => "the item is full by then" }, p);
+                        else Put(to, s, p);
+                        continue;
+                    }
+                    foreach (var t in sides)
+                    {
+                        var q = p / sides.Count;
+                        if (Reveal(s, t, c.Floor, lord) is not { } r)
+                        {
+                            if (must) Lose($"{c.Name} has no modifier left to give", q); else Put(to, s, q);
+                            continue;
+                        }
+                        var none = r.Pick[wants.Count];
+                        // Omen of Abyssal Echoes: "you can reroll the options once" - taken when the first three hold no wanted one.
+                        var again = echoes ? 1 + none : 1;
+                        for (var i = 0; i < wants.Count; i++)
+                        {
+                            if (r.Pick[i] <= 0) continue;
+                            var made = s.With(i, r.Unit[i] >= 0 ? r.Unit[i] + 1 : 63) with { Bone = true };
+                            if (r.Unit[i] < 0 && t == 1) made = made with { Suffix = (byte)(made.Suffix | 1 << i) };
+                            Put(to, made, q * r.Pick[i] * again);
+                        }
+                        Put(to, (t == 1 ? s with { OtherS = (byte)(s.OtherS + 1) } : s with { OtherP = (byte)(s.OtherP + 1) }) with { Bone = true }, q * none * (echoes ? none : 1));
+                    }
+                }
+            }
+            return to;
+        }
+
+        /// <summary>Why this currency cannot be used on this item at all (its classes, its highest item level), or null.</summary>
+        public string? NotOn(CraftCurrency c) =>
+            c.Classes is { } on && !on.Contains(pool.Class.Id, StringComparer.OrdinalIgnoreCase) ? $"{c.Name} is not used on {pool.Class.Name}"
+            : c.MaxLevel > 0 && itemLevel > c.MaxLevel ? $"{c.Name} is used on items of item level {c.MaxLevel} or below, and this one's is {itemLevel}"
+            : null;
+
         static readonly string[] RarityWords = ["", "Normal", "Magic", "Rare"];
 
         Dictionary<State, double> Need(Dictionary<State, double> from, string name, byte becomes, Func<int, bool> can, string needs)
@@ -544,15 +710,21 @@ public static class CraftOdds
         {
             var c = step.Currencies[0];
             var (least, most) = UsedOn(c.Does);
+            if (NotOn(c) is { } not)
+            {
+                if (dist.Count > 0) Notes.Add($"{not}: only its cost counts.");
+                return dist;
+            }
             for (var n = 0; n < step.Times; n++)
             {
                 var stay = new Dictionary<State, double>();
                 var go = new Dictionary<State, double>();
-                foreach (var (s, p) in dist) Put((s.Rarity == 0 || s.Rarity >= least && s.Rarity <= most) && !(c.Floor > 0 && itemLevel > 0 && itemLevel < c.Floor) ? go : stay, s, p);
+                var low = c.Floor > 0 && itemLevel > 0 && itemLevel < c.Floor && c.Does != CraftDoes.Desecrate;
+                foreach (var (s, p) in dist) Put((s.Rarity == 0 || s.Rarity >= least && s.Rarity <= most) && !low ? go : stay, s, p);
                 if (go.Count == 0)
                 {
                     if (dist.Count > 0)
-                        Notes.Add(c.Floor > 0 && itemLevel > 0 && itemLevel < c.Floor ? $"{c.Name} needs item level {c.Floor} or more: only its cost counts."
+                        Notes.Add(low ? $"{c.Name} needs item level {c.Floor} or more: only its cost counts."
                             : $"{c.Name} cannot be used{(step.Times > 1 ? $" {step.Times} times" : "")}: the item is {RarityWords[dist.Keys.First().Rarity]} by then. Only its cost counts.");
                     return dist;
                 }
@@ -570,9 +742,16 @@ public static class CraftOdds
             {
                 var omens = step.Omens.Where(o => o.For is { } f && f.Contains(c.Does)).Select(o => o.Omen).ToList();
                 var side = omens.Contains(OmenDoes.Prefixes) ? 0 : omens.Contains(OmenDoes.Suffixes) ? 1 : -1;
-                if (c.Floor > 0 && itemLevel > 0 && itemLevel < c.Floor)
+                // A bone's Minimum Modifier Level only narrows its options (Table keeps one tier of each type): poe2wiki's Ancient Jawbone names no
+                // lowest item level.
+                if (c.Floor > 0 && itemLevel > 0 && itemLevel < c.Floor && c.Does != CraftDoes.Desecrate)
                 {
                     foreach (var (_, p) in dist) Lose($"{c.Name} needs item level {c.Floor} or more", p);
+                    return [];
+                }
+                if (NotOn(c) is { } not)
+                {
+                    foreach (var (_, p) in dist) Lose(not, p);
                     return [];
                 }
                 switch (c.Does)
@@ -627,6 +806,9 @@ public static class CraftOdds
                         dist = AddEssence(dist, c.Name, true);
                         break;
                     }
+                    case CraftDoes.Desecrate:
+                        dist = Desecrate(Need(dist, c.Name, 3, r => r == 3, "Rare"), c, side, omens, must);
+                        break;
                     case CraftDoes.Fracture:
                     {
                         var to = new Dictionary<State, double>();
@@ -725,7 +907,7 @@ public static class CraftOdds
                 case CraftDoes.Alchemy: return 1;
                 case CraftDoes.AddToMagic: return 2;
                 case CraftDoes.MagicToRare or CraftDoes.Essence: return 3;
-                case CraftDoes.AddToRare or CraftDoes.Swap or CraftDoes.SwapForEssence: return 4;
+                case CraftDoes.AddToRare or CraftDoes.Swap or CraftDoes.SwapForEssence or CraftDoes.Desecrate: return 4;
             }
         return 5;
     }
@@ -775,7 +957,9 @@ public static class CraftOdds
 
         int? UnitOf(Want w)
         {
-            var units = w.Share.Keys.Select(e => pool.Units.FindIndex(u => u.Mods.Any(m => m.Entry == e) || pool.Essences.Any(x => x.Entry == e && pool.Units[x.Unit] == u))).Distinct().ToList();
+            // A bone's own modifiers are of no unit (an item holds one desecrated modifier): "kind not known".
+            var units = w.Share.Keys.Where(e => e.Domain != GameModBuilder.DomainDesecrated)
+                .Select(e => pool.Units.FindIndex(u => u.Mods.Any(m => m.Entry == e) || pool.Essences.Any(x => x.Entry == e && pool.Units[x.Unit] == u))).Distinct().ToList();
             return units is [var one] && one >= 0 ? one : null;
         }
         State Place(State s, int i, Want from, int side)
@@ -824,7 +1008,7 @@ public static class CraftOdds
         {
             if (a.Count <= 0 || a.Name.Length == 0) continue;
             var c = CraftCurrencies.Of(a.Name, pool.Class);
-            if (c.Does is CraftDoes.ToMagic or CraftDoes.Alchemy or CraftDoes.AddToMagic or CraftDoes.MagicToRare or CraftDoes.AddToRare or CraftDoes.Essence) steps.Add(Loose(c, a.Count, kind));
+            if (c.Does is CraftDoes.ToMagic or CraftDoes.Alchemy or CraftDoes.AddToMagic or CraftDoes.MagicToRare or CraftDoes.AddToRare or CraftDoes.Essence or CraftDoes.Desecrate) steps.Add(Loose(c, a.Count, kind));
             else if (c.Does is not (CraftDoes.NoModifier or CraftDoes.Omen)) silent.Add(c.Name);
         }
         steps = InOrder([.. steps.Select((s, i) => (s, i)).OrderBy(x => x.s.Stage).ThenBy(x => x.s.Kind == StepKind.Line ? 0 : 1).ThenBy(x => x.i).Select(x => x.s)], o.Order);
@@ -944,6 +1128,11 @@ public static class CraftOdds
         double? total = missing > 0 || anyUnknown ? null : prefixes > 3 || suffixes > 3 ? 0 : known;
         notes.AddRange(run.Notes);
         if (silent.Count > 0) notes.Add($"No line names {string.Join(", ", silent)}: what {(silent.Count == 1 ? "it does" : "they do")} to the item is not in the odds, only the cost.");
+        if (pool.Borrowed.Count > 0)
+        {
+            var kinds = pool.Borrowed.Select(e => e.Type).Distinct().Count();
+            notes.Add($"poe2db has not estimated {pool.Class.Name} yet: {kinds} {(kinds == 1 ? "kind of modifier uses" : "kinds of modifier use")} the same modifier's poe2db estimate on the nearest kind of item (the Compendium shows them as ≈).");
+        }
         if (pool.NoWeight.Count > 0)
             notes.Add($"poe2db has no estimate for {Names(pool.NoWeight)}: left out, so the chances are a little high.");
         var (own, ownEx, unpriced, perStep, atTheEnd) = Costs(b, o, steps, rates);
@@ -1016,10 +1205,67 @@ public static class CraftOdds
         }
         if (w.Specs[0].Pseudo is not null && ItemPricer.TotalParts(w.Specs[0].Pseudo!) is null) return ("The app cannot add this total up from single modifiers", true);
         var mods = pool.Units.SelectMany(u => u.Mods).Where(m => w.Share.ContainsKey(m.Entry)).ToList();
+        var bone = pool.Desecrated.Where(x => w.Share.ContainsKey(x.Entry)).Select(x => x.Entry).ToList();
+        if (maker.Does == CraftDoes.Desecrate)
+        {
+            var any = mods.Select(m => m.Entry).Concat(bone).ToList();
+            if (any.Count == 0) return ($"{maker.Name} cannot give this line to {pool.Class.Name}", false);
+            if (itemLevel > 0 && any.All(e => e.Level > itemLevel)) return ($"This needs item level {any.Min(e => e.Level)}; the item's is {itemLevel}", false);
+            if (bone.Count == 0 && mods.All(m => m.Weight == 0)) return ("poe2db has no estimate for this modifier", true);
+            return (w.Side switch { 0 => "There is no open prefix left for it", 1 => "There is no open suffix left for it", _ => "There is no room left for it" }, false);
+        }
+        if (mods.Count == 0 && bone.Count > 0) return ("Only a bone gives this line: it is a desecrated modifier", false);
         if (mods.Count == 0) return (w.Specs[0].Pseudo is not null ? "No single modifier reaches this total" : $"Orbs cannot add this line to {pool.Class.Name}", false);
         if (itemLevel > 0 && mods.All(m => m.Entry.Level > itemLevel)) return ($"This tier needs item level {mods.Min(m => m.Entry.Level)}; the item's is {itemLevel}", false);
         if (mods.All(m => m.Weight == 0)) return ("poe2db has no estimate for this modifier", true);
         return (w.Side switch { 0 => "There is no open prefix left for it", 1 => "There is no open suffix left for it", _ => "There is no room left for it" }, false);
+    }
+
+    /// <summary>
+    /// The Well of Souls' pick (round 116), worked out exactly: "draws" options drawn by weight from the units, never one unit twice, and one exclusive
+    /// option beside them (exclusive[i]: the chance it is wanted modifier i; all 0 for none). units[u].Hit[i]: the chance unit u's option is wanted
+    /// modifier i (its tiers' share of its weight). The pick takes the first wanted modifier offered (the lowest i). Returns n + 1 chances: [i] the pick
+    /// is wanted modifier i, [n] no wanted one is offered. At most 64 units.
+    /// </summary>
+    public static double[] PickOfThree(IReadOnlyList<(double Weight, double[] Hit)> units, int draws, double[] exclusive)
+    {
+        var n = exclusive.Length;
+        if (units.Count > 64) throw new ArgumentException("at most 64 units", nameof(units));
+        // c[u][i]: unit u's option is a wanted modifier before i. f[i]: no option is a wanted modifier before i.
+        var c = new double[units.Count][];
+        for (var u = 0; u < units.Count; u++)
+        {
+            c[u] = new double[n + 1];
+            for (var i = 0; i < n; i++) c[u][i + 1] = c[u][i] + (i < units[u].Hit.Length ? units[u].Hit[i] : 0);
+        }
+        var f = new double[n + 1];
+        var buf = new double[draws + 1][];
+        for (var d = 0; d <= draws; d++) buf[d] = new double[n + 1];
+        Array.Fill(buf[0], 1.0);
+        void Go(int d, double rest, ulong used, double p)
+        {
+            var any = false;
+            if (d < draws)
+                for (var u = 0; u < units.Count; u++)
+                {
+                    if ((used >> u & 1) == 1 || units[u].Weight <= 0) continue;
+                    any = true;
+                    for (var i = 0; i <= n; i++) buf[d + 1][i] = buf[d][i] * (1 - c[u][i]);
+                    Go(d + 1, rest - units[u].Weight, used | 1UL << u, p * units[u].Weight / rest);
+                }
+            if (!any) for (var i = 0; i <= n; i++) f[i] += p * buf[d][i];
+        }
+        Go(0, units.Sum(x => Math.Max(x.Weight, 0)), 0, 1);
+        var before = 0.0;
+        for (var i = 0; i <= n; i++)
+        {
+            f[i] *= 1 - before;
+            if (i < n) before += exclusive[i];
+        }
+        var pick = new double[n + 1];
+        for (var i = 0; i < n; i++) pick[i] = Math.Max(f[i] - f[i + 1], 0);
+        pick[n] = f[n];
+        return pick;
     }
 
     /// <summary>A base's line is the outcome's line: the same text(s), at least as good as the outcome asks.</summary>
@@ -1068,6 +1314,7 @@ public static class CraftOdds
         CraftDoes.Swap => "a Chaos Orb",
         CraftDoes.Remove => "an Orb of Annulment",
         CraftDoes.Alchemy => "an Orb of Alchemy",
+        CraftDoes.Desecrate => "a bone",
         _ => "an Alloy, Perfect or Corrupted Essence",
     };
 
@@ -1093,7 +1340,9 @@ public static class CraftOdds
         if (line < 0 || line >= o.Affixes.Count || NoPool(b, o, mods ?? GameMods.Current, out var pool, out _) is not null || pool is null) return [];
         var want = Wants(o, pool).FirstOrDefault(w => w.Index <= line && line < w.Index + w.Specs.Count);
         if (want is null) return [];
-        var names = pool.Essences.Where(x => want.Share.ContainsKey(x.Entry)).Select(x => x.Ref.Essence).Distinct().Concat(CraftCurrencies.Makers);
+        // Round 116: the bones used on the class are makers too (Gnawed, Preserved, Ancient).
+        var names = pool.Essences.Where(x => want.Share.ContainsKey(x.Entry)).Select(x => x.Ref.Essence).Distinct().Concat(CraftCurrencies.Makers)
+            .Concat(pool.Class.Desecrated ? CraftCurrencies.BonesFor(pool.Class.Id) : Enumerable.Empty<string>());
         var list = new List<Maker>();
         foreach (var name in names)
         {

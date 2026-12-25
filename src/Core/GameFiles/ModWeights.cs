@@ -86,9 +86,12 @@ public static class ModWeights
     /// gives it | IMPLIES: "+# to maximum Life" on Body Armour shows 1000 although the str/dex/int page says 1; a tier the attribute types rank
     /// differently shows no number on a class-wide card.
     /// </summary>
-    public static int? Weight(string modId, string itemClass, string? attr = null, string? baseName = null)
+    public static int? Weight(string modId, string itemClass, string? attr = null, string? baseName = null) => WeightIn(Current, modId, itemClass, attr, baseName);
+
+    /// <summary>Weight, in a given copy of the weights (the check's made-up ones).</summary>
+    public static int? WeightIn(WeightsFile? weights, string modId, string itemClass, string? attr = null, string? baseName = null)
     {
-        if (Current is not { } w || !w.Weights.TryGetValue(modId, out var byPage)) return null;
+        if (weights is not { } w || !w.Weights.TryGetValue(modId, out var byPage)) return null;
         var pages = w.Pages.Where(p => string.Equals(p.ItemClass, itemClass, StringComparison.OrdinalIgnoreCase)).ToList();
         if (pages.Count == 0) return null;
         // poe2db gives some classes a page per base (Jewel: Ruby, Time-Lost Ruby ...; Relic: Vase Relic ...): baseName picks it; a base without a page
@@ -101,6 +104,84 @@ public static class ModWeights
         var estimates = found.Where(IsEstimate).Distinct().ToList();
         if (estimates.Count > 0) return estimates.Count == 1 ? estimates[0] : null;
         return found.Count > 0 ? 1 : null;
+    }
+
+    /// <summary>
+    /// A tier's weight as the Compendium and the crafting odds show and use it (round 116; Dillon 12-25 19:36 UTC: "where is the weighting on the
+    /// modifiers page this is not an optional field to display they neeeeeed to be there"; 19:47: "why on earth does crafting bases say not known for
+    /// jawbones what half baked system did we build there for crafting odds"). Weight: poe2db's number; From: the pages it came from when it is not
+    /// the class's one own estimate ("Quarterstaves 750", "Body Armours str 1,000 · Body Armours dex 800"); Borrowed: from another class's page.
+    /// VERIFIED 12-25 (poe2db's pages read again that day): poe2db gives only 1 (not estimated) on every modifier of Claws, One Hand Swords, One Hand
+    /// Axes, Flails, Two Hand Swords, Two Hand Axes and Traps - the weapon types new in 1.0 - and Craft of Exile's PoE2 data has the same 1s there.
+    /// </summary>
+    public readonly record struct Shown(int? Weight, string From, bool Borrowed)
+    {
+        public bool IsEstimate => Weight is { } w && w > 1;
+    }
+
+    // CLAUDE-CHOICE(weight-borrow-kin): where poe2db has not estimated a tier on a class (only its 1), the tier shows the same modifier's poe2db
+    // estimate from the nearest kind of item: the class's own other pages (an armour's other attribute types), then the same group (one-hand martial,
+    // two-hand martial, ranged, caster, armour, jewellery), then any martial weapon for a martial weapon, then every page; within the first that has
+    // one, the number most of its pages give (a tie: the lower) | IMPLIES: a Two Hand Sword's Dexterity shows Quarterstaves' 750, not the gloves'
+    // 1,000; a borrowed number is marked as borrowed wherever it shows, and a tier no page estimates still reads "not estimated".
+    static readonly string[][] KinGroups =
+    [
+        ["Claw", "Dagger", "One Hand Sword", "One Hand Axe", "One Hand Mace", "Spear", "Flail"],
+        ["Two Hand Sword", "Two Hand Axe", "Two Hand Mace", "Warstaff", "Talisman"],
+        ["Bow", "Crossbow", "TrapTool"],
+        ["Wand", "Sceptre", "Staff", "Focus"],
+        ["Gloves", "Boots", "Body Armour", "Helmet", "Buckler", "TowerShield", "Targe", "CrestShield"],
+        ["Amulet", "Ring", "Belt"],
+    ];
+
+    static bool SameClass(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    static string[]? GroupOf(string itemClass) => KinGroups.FirstOrDefault(g => g.Any(c => SameClass(c, itemClass)));
+
+    static bool Martial(string itemClass) => KinGroups.Take(3).Any(g => g.Any(c => SameClass(c, itemClass)));
+
+    /// <summary>A page's name as words ("Body_Armours_str_dex" -> "Body Armours str dex").</summary>
+    public static string PageWords(string page) => page.Replace('_', ' ');
+
+    /// <summary>The tier's weight on the class as shown (Shown): its own estimate, the number its own pages give most (a class poe2db splits with
+    /// no attr), or one borrowed from the nearest kind of item (weight-borrow-kin); 1 when no page estimates it; null when poe2db gives none there.</summary>
+    public static Shown WeightShown(string modId, string itemClass, string? attr = null, string? baseName = null) => ShownIn(Current, modId, itemClass, attr, baseName);
+
+    /// <summary>WeightShown, in a given copy of the weights (the check's made-up ones).</summary>
+    public static Shown ShownIn(WeightsFile? weights, string modId, string itemClass, string? attr = null, string? baseName = null)
+    {
+        var own = WeightIn(weights, modId, itemClass, attr, baseName);
+        if (own is { } o && IsEstimate(o)) return new(o, "", false);
+        if (weights is not { } w || !w.Weights.TryGetValue(modId, out var byPage)) return new(own, "", false);
+        var mine = w.Pages.Where(p => SameClass(p.ItemClass, itemClass)).ToList();
+        if (mine.Count == 0) return new(own, "", false);
+        var whole = string.IsNullOrEmpty(attr) && string.IsNullOrEmpty(baseName);
+        // A class poe2db splits whose pages give different estimates (own is null for it): the number most of them give, its own (not borrowed).
+        if (own is null && whole && Most(mine, byPage) is { } split) return new(split.Weight, split.From, false);
+        // poe2db does not list the tier on the class at all: no weight there, nothing borrowed.
+        if (own is null && !mine.Any(p => byPage.ContainsKey(p.Page))) return new(null, "", false);
+        var group = GroupOf(itemClass);
+        var levels = new List<Func<PageInfo, bool>>
+        {
+            p => SameClass(p.ItemClass, itemClass),
+            p => group is not null && group.Any(c => SameClass(c, p.ItemClass)),
+            p => Martial(itemClass) && Martial(p.ItemClass),
+            _ => true,
+        };
+        foreach (var level in levels)
+            if (Most(w.Pages.Where(level).ToList(), byPage) is { } got) return new(got.Weight, got.From, true);
+        return new(own ?? 1, "", false);
+    }
+
+    /// <summary>Of these pages, the estimate most give (a tie: the lower) and the pages that give estimates, in words; null when none does.</summary>
+    static (int Weight, string From)? Most(List<PageInfo> pages, Dictionary<string, int> byPage)
+    {
+        var est = pages.Where(p => byPage.TryGetValue(p.Page, out var v) && IsEstimate(v)).Select(p => (p.Page, Value: byPage[p.Page])).ToList();
+        if (est.Count == 0) return null;
+        var pick = est.GroupBy(x => x.Value).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).First().Key;
+        var words = est.Take(6).Select(x => $"{PageWords(x.Page)} {x.Value.ToString("N0", CultureInfo.InvariantCulture)}").ToList();
+        if (est.Count > 6) words.Add($"{est.Count - 6} more");
+        return (pick, string.Join(" · ", words));
     }
 
     /// <summary>Every class page's weight for the tier (page -> weight; empty when poe2db has none).</summary>
@@ -131,13 +212,34 @@ public static class ModWeights
         {
             if (_starting is { IsCompleted: false }) return _starting;
             var w = Current;
-            if (w != null && w.ReadUtc > DateTime.UtcNow - MaxAge) return Task.CompletedTask;
+            var stale = w is null || w.ReadUtc <= DateTime.UtcNow - MaxAge;
+            var hungry = w is null ? [] : Unestimated(w).Where(p => p.CheckedUtc <= DateTime.UtcNow - UnestimatedAge).Select(p => p.Page).ToHashSet(StringComparer.Ordinal);
+            if (!stale && hungry.Count == 0) return Task.CompletedTask;
+            Func<string, TimeSpan>? ageOf = stale ? null : page => hungry.Contains(page) ? UnestimatedAge : MaxAge;
             return _starting = Task.Run(async () =>
             {
-                try { Log.Info((await RefreshAsync(MaxAge)).Line); }
+                try { Log.Info((stale ? "" : $"poe2db pages with no estimate yet, read again after a day ({string.Join(", ", hungry.Order(StringComparer.Ordinal))}): ") + (await RefreshAsync(MaxAge, ageOf: ageOf)).Line); }
                 catch (Exception ex) when (ex is not OperationCanceledException) { Log.Error("ModWeights.StartAsync", "poe2db weights not read again", ex); }
             });
         }
+    }
+
+    /// <summary>
+    /// CLAUDE-CHOICE(weights-unestimated-daily): a weapon, armour or jewellery class page on which poe2db gives no estimate at all (only its 1) is read
+    /// again at the window app's start once a day, not once a week - poe2db fills the 1.0 classes in over time (Daggers had none on 12-18 and 157 on
+    /// 12-25) | IMPLIES: about 8 requests a day at the crawler's pace while those pages wait for numbers; flasks, charms, jewels, relics and tablets
+    /// (pages poe2db gives no weights on by design) keep the 7 days.
+    /// </summary>
+    public static readonly TimeSpan UnestimatedAge = TimeSpan.FromDays(1);
+
+    /// <summary>The weapon, armour and jewellery class pages with no estimate on any tier (weights-unestimated-daily).</summary>
+    public static List<PageInfo> Unestimated(WeightsFile w)
+    {
+        var withEstimate = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var byPage in w.Weights.Values)
+            foreach (var (page, v) in byPage)
+                if (IsEstimate(v)) withEstimate.Add(page);
+        return w.Pages.Where(p => GroupOf(p.ItemClass) is not null && !withEstimate.Contains(p.Page)).ToList();
     }
 
     /// <summary>
@@ -164,9 +266,10 @@ public static class ModWeights
     /// saved pages against data/game/modifiers.json. As RePoE's files in the release-day re-read: the new copy replaces the old only when it holds more
     /// than 0 weights; a stopped or skipped read says "not refreshed" and what was kept.
     /// </summary>
-    public static async Task<SourceRefresh.Outcome> RefreshAsync(TimeSpan maxAge, Action<string>? line = null, CancellationToken ct = default)
+    public static async Task<SourceRefresh.Outcome> RefreshAsync(TimeSpan maxAge, Action<string>? line = null, CancellationToken ct = default,
+        Func<string, TimeSpan>? ageOf = null)
     {
-        var crawl = await Poe2DbSite.CrawlAsync(maxAge, line: line, ct: ct);
+        var crawl = await Poe2DbSite.CrawlAsync(maxAge, line: line, ct: ct, ageOf: ageOf);
         (bool Written, string Line) built = crawl.Requests > 0 || Current is null ? Rebuild() : (false, "weights not rebuilt (no page asked)");
         if (crawl.Skipped != null || crawl.Stopped != null)
             return new SourceRefresh.Outcome(Source, false, $"{Source}: not refreshed ({crawl.Skipped ?? crawl.Stopped}) - {crawl.Summary}; {built.Line}; {Kept()}");

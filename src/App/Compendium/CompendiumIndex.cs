@@ -94,6 +94,12 @@ public sealed class TierRow
     /// <summary>poe2db's weight of the tier on the class as ModWeights holds it: above 1 an estimate, 1 "not estimated", null no weight (or no weights
     /// shown: "Every modifier", none read yet - FamilyRow.HasWeight says which).</summary>
     public int? Weight { get; init; }
+    /// <summary>Round 116: the pages Weight came from when it is not the class's one own estimate (ModWeights.Shown.From), and whether it is borrowed
+    /// from another class (weight-borrow-kin); its short words and tooltip.</summary>
+    public string WeightFrom { get; init; } = "";
+    public bool WeightBorrowed { get; init; }
+    public string WeightShort => FamilyRow.WeightShortOf(Weight, WeightBorrowed);
+    public string WeightTip { get; init; } = "";
 }
 
 /// <summary>One dot of a modifier row's tier ladder (round 79, T152 design 1): lit when the tier is inside the item level range (and on the base picked),
@@ -243,12 +249,14 @@ public sealed class FamilyRow : Pickable
         }
     }
     /// <summary>The shown tier's poe2db weight, short ("1,000", "n/e" not estimated, "–" no weight); "" where no weights show.</summary>
-    public string ShownWeight => !HasWeight || ShownTier is not { } t ? "" : WeightShortOf(t.Weight);
-    public string ShownWeightTip => !HasWeight || ShownTier is not { } t ? "" : WeightTipOf(t.Weight);
+    public string ShownWeight => !HasWeight || ShownTier is not { } t ? "" : t.WeightShort;
+    public string ShownWeightTip => !HasWeight || ShownTier is not { } t ? "" : t.WeightTip.Length > 0 ? t.WeightTip : WeightTipOf(t.Weight);
     /// <summary>The opened table's rows (T1 first), made when first shown for the range now.</summary>
     public IReadOnlyList<TierView> TableRows { get { Ensure(); return _table ??= MakeTable(); } }
 
-    public static string WeightShortOf(int? w) => w switch { > 1 => w.Value.ToString("N0", CultureInfo.InvariantCulture), 1 => "n/e", _ => "–" };
+    /// <summary>CLAUDE-CHOICE(weight-borrowed-mark): a number borrowed from another class (ModWeights weight-borrow-kin) reads "≈750" | IMPLIES: the
+    /// row says at a glance it is not this class's own poe2db number; its tooltip says where it came from.</summary>
+    public static string WeightShortOf(int? w, bool borrowed = false) => w switch { > 1 => (borrowed ? "≈" : "") + w.Value.ToString("N0", CultureInfo.InvariantCulture), 1 => "n/e", _ => "–" };
     public static string WeightTipOf(int? w) => w switch { > 1 => "poe2db estimate", 1 => "poe2db: not estimated", _ => "poe2db: no weight" };
 
     /// <summary>
@@ -287,8 +295,8 @@ public sealed class FamilyRow : Pickable
         var top = Tiers.Where(t => t.Weight > 1).Select(t => t.Weight!.Value).DefaultIfEmpty(0).Max();
         return Tiers.Select(t => new TierView(t, InRange(t), ReferenceEquals(t, _shown),
             HasWeight && t.Weight > 1 && top > 0 ? (double)t.Weight.Value / top : 0,
-            !HasWeight ? "" : t.Weight > 1 ? t.Weight.Value.ToString("N0", CultureInfo.InvariantCulture) : WeightTipOf(t.Weight),
-            HasWeight ? WeightTipOf(t.Weight) : "")).ToList();
+            !HasWeight ? "" : t.Weight > 1 ? t.WeightShort : WeightTipOf(t.Weight),
+            !HasWeight ? "" : t.WeightTip.Length > 0 ? t.WeightTip : WeightTipOf(t.Weight))).ToList();
     }
 }
 
@@ -880,14 +888,26 @@ public sealed class CompendiumIndex
     /// </summary>
     public static string WeightWords(ModInfo mod, ModClass cls)
     {
-        if (cls.IsEvery || ModWeights.Current is null) return "";
-        return ModWeights.Weight(mod.Id, cls.Id) switch
+        if (ShownOf(mod, cls) is not { } s) return "";
+        return s.Weight switch
         {
             null => "poe2db: no weight",
-            { } w when ModWeights.IsEstimate(w) => $"weight {w.ToString("N0", CultureInfo.InvariantCulture)} · poe2db estimate",
+            { } w when ModWeights.IsEstimate(w) => $"weight {FamilyRow.WeightShortOf(w, s.Borrowed)} · " + (s.Borrowed ? $"poe2db estimate on {s.From} (not estimated on {cls.Name} yet)" : s.From.Length > 0 ? $"poe2db estimate (its pages: {s.From})" : "poe2db estimate"),
             _ => "poe2db: not estimated",
         };
     }
+
+    /// <summary>The tier's weight on the class as ModWeights.WeightShown gives it (round 116); null where no weight is shown (every modifier, none read).</summary>
+    public static ModWeights.Shown? ShownOf(ModInfo mod, ModClass cls) =>
+        cls.IsEvery || ModWeights.Current is null ? null : ModWeights.WeightShown(mod.Id, cls.Id);
+
+    /// <summary>A tier's weight tooltip: where a borrowed or split number came from; "" for the class's own single estimate (FamilyRow.WeightTipOf).</summary>
+    public static string ShownTip(ModWeights.Shown? s, ModClass cls) => s switch
+    {
+        { Borrowed: true, IsEstimate: true } b => $"poe2db has not estimated this on {cls.Name} yet: the same modifier's poe2db estimate on the nearest kind of item - {b.From}",
+        { IsEstimate: true, From.Length: > 0 } o => $"poe2db estimate; its pages for {cls.Name} differ ({o.From}) - the number most give",
+        _ => "",
+    };
 
     /// <summary>
     /// A card's weight line: poe2db's weight PER TIER on the class, never added up (F1 of the round's check: a sum of 1s read as "weight 8").
@@ -898,15 +918,15 @@ public sealed class CompendiumIndex
     public static string TierWeightsLine(IReadOnlyList<ModInfo> tiers, ModClass cls)
     {
         if (cls.IsEvery || ModWeights.Current is null) return "";
-        var weights = tiers.Select(m => ModWeights.Weight(m.Id, cls.Id)).ToList();
-        if (!weights.Any(w => w is { } v && ModWeights.IsEstimate(v)))
-            return weights.Any(w => w == 1) ? "poe2db: not estimated" : "poe2db: no weight";
-        return "poe2db estimate per tier: " + string.Join(" · ", weights.Select((w, i) => $"T{i + 1} " + w switch
+        var shown = tiers.Select(m => ModWeights.WeightShown(m.Id, cls.Id)).ToList();
+        if (!shown.Any(s => s.IsEstimate))
+            return shown.Any(s => s.Weight == 1) ? "poe2db: not estimated" : "poe2db: no weight";
+        return "poe2db estimate per tier: " + string.Join(" · ", shown.Select((s, i) => $"T{i + 1} " + s.Weight switch
         {
             null => "no weight",
-            { } v when ModWeights.IsEstimate(v) => v.ToString("N0", CultureInfo.InvariantCulture),
+            { } v when ModWeights.IsEstimate(v) => FamilyRow.WeightShortOf(v, s.Borrowed),
             _ => "not estimated",
-        }));
+        })) + (shown.Any(s => s.Borrowed && s.IsEstimate) ? $" (≈ borrowed: poe2db has not estimated {cls.Name} yet)" : "");
     }
 
     /// <summary>The credit shown wherever poe2db's weights show, with when its pages were read ("" where none show).</summary>
@@ -994,7 +1014,10 @@ public sealed class CompendiumIndex
                 WeightText = WeightWords(x.Mod, cls),
                 Id = x.Mod.Id,
                 Level = x.Mod.Level,
-                Weight = cls.IsEvery || ModWeights.Current is null ? null : ModWeights.Weight(x.Mod.Id, cls.Id),
+                Weight = ShownOf(x.Mod, cls)?.Weight,
+                WeightFrom = ShownOf(x.Mod, cls)?.From ?? "",
+                WeightBorrowed = ShownOf(x.Mod, cls)?.Borrowed == true,
+                WeightTip = ShownTip(ShownOf(x.Mod, cls), cls),
             }).ToList();
             var rollsOn = RollsOnWords(tiers.Select(x => x.Mod));
             var stats = top.Stats.Select(s => s.Id).ToList();

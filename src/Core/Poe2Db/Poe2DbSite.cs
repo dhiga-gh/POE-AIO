@@ -167,9 +167,11 @@ public static class Poe2DbSite
     /// <summary>
     /// One run: the index, then each class page the index links, one request at a time (robots.txt first, before the run's first page request); a page
     /// checked within maxAge is skipped. Not run while a remembered stop is in force or another process crawls (Skipped says which). Lines go to line
-    /// (the command line) and log.txt. Never throws but for the caller's cancel.
+    /// (the command line) and log.txt. Never throws but for the caller's cancel. ageOf (round 116): a class page's own age instead of maxAge (ModWeights'
+    /// pages with no estimate yet, weights-unestimated-daily); the index keeps maxAge.
     /// </summary>
-    public static async Task<CrawlResult> CrawlAsync(TimeSpan maxAge, int cap = CapPerRun, Action<string>? line = null, CancellationToken ct = default)
+    public static async Task<CrawlResult> CrawlAsync(TimeSpan maxAge, int cap = CapPerRun, Action<string>? line = null, CancellationToken ct = default,
+        Func<string, TimeSpan>? ageOf = null)
     {
         var r = new CrawlResult();
         var sw = Stopwatch.StartNew();
@@ -196,7 +198,7 @@ public static class Poe2DbSite
             r.ClassPages = ClassPages();
             if (r.ClassPages.Count == 0) { Stop(r, Say, "the saved index links no class page", null, RefusedWait); return r; }
             foreach (var page in r.ClassPages)
-                if (!await PageAsync(page, maxAge, gate, Poe2DbPages.HasModsView, cap, r, Say, ct)) return r;
+                if (!await PageAsync(page, ageOf?.Invoke(page) ?? maxAge, gate, Poe2DbPages.HasModsView, cap, r, Say, ct)) return r;
             return r;
         }
         finally

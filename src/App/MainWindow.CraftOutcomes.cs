@@ -143,6 +143,7 @@ public partial class MainWindow
             CraftDoes.ToMagic => "makes it Magic, with a random modifier",
             CraftDoes.MagicToRare => "makes it Rare, with a random modifier",
             CraftDoes.AddToMagic or CraftDoes.AddToRare => step.Times > 1 ? $"adds {step.Times} random modifiers" : "adds a random modifier",
+            CraftDoes.Desecrate => "desecrates it: a modifier picked from three at the Well of Souls",
             _ => "puts its own modifier on it",
         } + (step.Kind == StepKind.Added ? " (added by the app)" : "");
 

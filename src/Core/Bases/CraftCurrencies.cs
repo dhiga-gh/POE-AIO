@@ -5,7 +5,7 @@ namespace PoE2PriceTool.Bases;
 /// <summary>What a crafting currency does to an item, as the game's own CurrencyItems table words it (1.0, read 12-15).</summary>
 public enum CraftDoes
 {
-    /// <summary>Its odds are not in the game's files or on poe2db (bones, forgemarks, Vaal Orb ...): never guessed.</summary>
+    /// <summary>Its odds are not in the game's files or on poe2db (forgemarks, Vaal Orb, the Altered Collarbone ...): never guessed.</summary>
     Unknown,
     /// <summary>"Upgrades a Normal item to a Magic item with 1 modifier" - Orb of Transmutation.</summary>
     ToMagic,
@@ -31,20 +31,25 @@ public enum CraftDoes
     Omen,
     /// <summary>Changes no modifier's presence (Divine Orb, quality, sockets): a cost only.</summary>
     NoModifier,
+    /// <summary>"Desecrates a Rare Weapon or Quiver" - a bone (round 116): an Unrevealed modifier, revealed at the Well of Souls as a pick of three.</summary>
+    Desecrate,
 }
 
-/// <summary>What an omen changes about the currency it is for.</summary>
-public enum OmenDoes { None, Two, Prefixes, Suffixes, Lowest, MostPrefixes, MostSuffixes, NotKnown }
+/// <summary>What an omen changes about the currency it is for. Reroll: the three a bone offers, once more (Omen of Abyssal Echoes); Ulaman, Amanamu,
+/// Kurgal: a bone's pick holds that lord's modifier (Omen of the Sovereign, of the Liege, of the Blackblooded).</summary>
+public enum OmenDoes { None, Two, Prefixes, Suffixes, Lowest, MostPrefixes, MostSuffixes, NotKnown, Reroll, Ulaman, Amanamu, Kurgal }
 
 /// <summary>
 /// One crafting currency: what it does, its Minimum Modifier Level (0 = none), and for an omen which currencies it changes and how. Why: for a currency
-/// whose odds are not known, the reason in words.
+/// whose odds are not known, the reason in words. MaxLevel: the highest item level it is used on (0 = any; the Gnawed bones' 64). Classes: the item
+/// classes it is used on (GameClass.Id; null = any).
 /// </summary>
-public sealed record CraftCurrency(string Name, CraftDoes Does, int Floor = 0, OmenDoes Omen = OmenDoes.None, CraftDoes[]? For = null, string Why = "")
+public sealed record CraftCurrency(string Name, CraftDoes Does, int Floor = 0, OmenDoes Omen = OmenDoes.None, CraftDoes[]? For = null, string Why = "",
+    int MaxLevel = 0, IReadOnlyList<string>? Classes = null)
 {
     /// <summary>It can put a modifier on the item, so a line can name it as what makes it.</summary>
     public bool Adds => Does is CraftDoes.ToMagic or CraftDoes.AddToMagic or CraftDoes.MagicToRare or CraftDoes.Alchemy or CraftDoes.AddToRare or CraftDoes.Swap
-        or CraftDoes.Essence or CraftDoes.SwapForEssence;
+        or CraftDoes.Essence or CraftDoes.SwapForEssence or CraftDoes.Desecrate;
 }
 
 /// <summary>
@@ -56,6 +61,19 @@ public sealed record CraftCurrency(string Name, CraftDoes Does, int Floor = 0, O
 /// </summary>
 public static class CraftCurrencies
 {
+    /// <summary>The item classes (GameClass.Id) the Jawbones are used on - Weapon or Quiver (AbyssBenchTicketTypes, 12-25). Above Known: static fields start in order.</summary>
+    public static readonly IReadOnlyList<string> Weapons =
+    [
+        "Claw", "Dagger", "Wand", "One Hand Sword", "One Hand Axe", "One Hand Mace", "Bow", "Staff", "Two Hand Sword", "Two Hand Axe", "Two Hand Mace",
+        "Quiver", "Sceptre", "FishingRod", "Warstaff", "Spear", "Crossbow", "Flail", "TrapTool", "Talisman",
+    ];
+
+    /// <summary>The item classes the Ribs are used on - Armour.</summary>
+    public static readonly IReadOnlyList<string> Armour = ["Body Armour", "Helmet", "Gloves", "Boots", "TowerShield", "Focus", "Buckler", "Targe", "CrestShield"];
+
+    /// <summary>The item classes the Collarbones are used on - Amulet, Ring or Belt.</summary>
+    public static readonly IReadOnlyList<string> Jewellery = ["Amulet", "Ring", "Belt"];
+
     static readonly Dictionary<string, CraftCurrency> Known = Make();
 
     static Dictionary<string, CraftCurrency> Make()
@@ -102,8 +120,41 @@ public static class CraftCurrencies
         NotKnown("Omen of Homogenising Coronation", "how it picks the \"same type\" is not in the game's files", CraftDoes.MagicToRare);
         NotKnown("Omen of Catalysing Exaltation", "how much the quality raises the chance is not in the game's files", CraftDoes.AddToRare);
         NotKnown("Omen of Light", "it needs a desecrated modifier on the item", CraftDoes.Remove);
+
+        // Round 116 - Dillon 12-25 19:47 UTC: "why on earth does crafting bases say not known for jawbones what half baked system did we build there for
+        // crafting odds search onlione for informationabout this". This CHANGES Claude's 12-15 choice that a bone's odds are never guessed ("poe2db has no
+        // odds for desecrated modifiers"): how a bone works is known, only the exclusive modifiers' weights are not (CraftOdds bone-exclusive-even).
+        // VERIFIED 12-25 in the game's own AbyssBenchTicketTypes table (read by the Cli): the classes each bone is used on (UsableOnItemClasses), the
+        // Gnawed bones' MaximumItemLevel 64 and the Ancient bones' MinimumModLevel 40 - as poe2wiki's Gnawed and Ancient Jawbone pages say.
+        void Bones(string part, IReadOnlyList<string> on)
+        {
+            Put(new("Gnawed " + part, CraftDoes.Desecrate, MaxLevel: 64, Classes: on));
+            Put(new("Preserved " + part, CraftDoes.Desecrate, Classes: on));
+            Put(new("Ancient " + part, CraftDoes.Desecrate, 40, Classes: on));
+        }
+        Bones("Jawbone", Weapons);
+        Bones("Rib", Armour);
+        Bones("Collarbone", Jewellery);
+        Put(new("Preserved Cranium", CraftDoes.Desecrate, Classes: ["Jewel"]));
+        Put(new("Preserved Vertebrae", CraftDoes.Desecrate, Classes: ["Map"]));
+        Put(new("Altered Collarbone", CraftDoes.Unknown, Why: "how often it gives an otherworldly modifier is not in the game's files or on any site", Classes: Jewellery));
+        // The omens' effects in the game's words (CurrencyItems.Description, read 12-25).
+        Omen("Omen of Sinistral Necromancy", OmenDoes.Prefixes, CraftDoes.Desecrate); // "will add only prefix modifiers"
+        Omen("Omen of Dextral Necromancy", OmenDoes.Suffixes, CraftDoes.Desecrate); // "will add only suffix modifiers"
+        Omen("Omen of Abyssal Echoes", OmenDoes.Reroll, CraftDoes.Desecrate); // "you can reroll the options once"
+        Omen("Omen of the Sovereign", OmenDoes.Ulaman, CraftDoes.Desecrate); // "Weapon or Jewellery ... will guarantee a random Ulaman modifier"
+        Omen("Omen of the Liege", OmenDoes.Amanamu, CraftDoes.Desecrate); // "... a random Amanamu modifier"
+        Omen("Omen of the Blackblooded", OmenDoes.Kurgal, CraftDoes.Desecrate); // "... a random Kurgal modifier"
+        NotKnown("Omen of Putrefaction", "it replaces every modifier with up to 6 Unrevealed ones and corrupts the item: how many is not in the game's files", CraftDoes.Desecrate);
         return d;
     }
+
+    /// <summary>The bones used on this item class (GameClass.Id), Gnawed first.</summary>
+    public static IEnumerable<string> BonesFor(string classId) =>
+        Known.Values.Where(c => c.Does == CraftDoes.Desecrate && c.Classes is { } on && on.Contains(classId, StringComparer.OrdinalIgnoreCase)).Select(c => c.Name);
+
+    /// <summary>The lord an omen gives a modifier of (Omen of the Sovereign: "Ulaman"), or null.</summary>
+    public static string? LordOf(OmenDoes omen) => omen switch { OmenDoes.Ulaman => "Ulaman", OmenDoes.Amanamu => "Amanamu", OmenDoes.Kurgal => "Kurgal", _ => null };
 
     /// <summary>What a currency does; an essence or an Alloy by the class's own list (GameClass.Essences). Anything else the table above does not name is
     /// Unknown, with the reason in words.</summary>
@@ -118,8 +169,9 @@ public static class CraftCurrencies
             return new(name, mine[0].Perfect ? CraftDoes.SwapForEssence : CraftDoes.Essence);
         }
         if (name.StartsWith("Omen of", StringComparison.OrdinalIgnoreCase)) return new(name, CraftDoes.Omen, 0, OmenDoes.NotKnown, [], "what it changes is not a modifier's chance the app can work out");
-        if (name.EndsWith("bone", StringComparison.OrdinalIgnoreCase) || name.EndsWith(" Rib", StringComparison.OrdinalIgnoreCase) || name.EndsWith(" Cranium", StringComparison.OrdinalIgnoreCase))
-            return new(name, CraftDoes.Unknown, Why: "poe2db has no odds for desecrated modifiers");
+        if (name.EndsWith("bone", StringComparison.OrdinalIgnoreCase) || name.EndsWith(" Rib", StringComparison.OrdinalIgnoreCase) || name.EndsWith(" Cranium", StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith(" Vertebrae", StringComparison.OrdinalIgnoreCase))
+            return new(name, CraftDoes.Unknown, Why: "a bone the game's table did not have on 12-25");
         if (name.EndsWith(" Catalyst", StringComparison.OrdinalIgnoreCase)) return new(name, CraftDoes.NoModifier);
         return new(name, CraftDoes.Unknown, Why: "its odds are not in the game's files or on poe2db");
     }
@@ -148,6 +200,8 @@ public static class CraftCurrencies
         (OmenDoes.Lowest, _) => "removes the lowest level one",
         (OmenDoes.MostPrefixes, _) => "3 prefixes",
         (OmenDoes.MostSuffixes, _) => "3 suffixes",
+        (OmenDoes.Reroll, _) => "offers three more once",
+        (OmenDoes.Ulaman or OmenDoes.Amanamu or OmenDoes.Kurgal, _) => $"one of the three is {LordOf(o.Omen)}'s",
         _ => "",
     } : "";
 }
