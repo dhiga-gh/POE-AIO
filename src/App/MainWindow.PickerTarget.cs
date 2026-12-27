@@ -1111,10 +1111,12 @@ public partial class MainWindow
     IReadOnlyList<ModTiers.Tier>? SearchLadder(string text, string? generation, IReadOnlyList<string> bases, string? itemClass)
     {
         if (_e.ModTiers is not { } table || _e.Names is not { } names || _e.Stats is not { } stats) return null;
-        var id = stats.ExplicitId(text) ?? stats.IdsFor(StatIndex.Normalize(text))?.FirstOrDefault(x => x.StartsWith("desecrated.", StringComparison.Ordinal));
+        var cls = itemClass is { Length: > 0 } c ? c : bases.Count > 0 ? names.ItemClass(bases[0]) ?? "" : "";
+        // Round 117: a weapon's line searches its "(Local)" twin, as BaseTracker does (StatIndex local-same-words).
+        var id = (PoE2PriceTool.Clipboard.CopiedItemReader.IsWeaponClass(cls) ? stats.LocalExplicitId(text) : null)
+                 ?? stats.ExplicitId(text) ?? stats.IdsFor(StatIndex.Normalize(text))?.FirstOrDefault(x => x.StartsWith("desecrated.", StringComparison.Ordinal));
         if (id is null) return null;
         var statKey = id[(id.IndexOf('.') + 1)..];
-        var cls = itemClass is { Length: > 0 } c ? c : bases.Count > 0 ? names.ItemClass(bases[0]) ?? "" : "";
         IEnumerable<string> over = bases.Count == 1 && itemClass is null && names.Tags(bases[0]) != null ? bases
             : cls.Length > 0 ? (_builderBases ?? []).Where(b => b.ItemClass.Equals(cls, StringComparison.OrdinalIgnoreCase)).Select(b => b.Name) : [];
         var ladders = new Dictionary<string, IReadOnlyList<ModTiers.Tier>>();

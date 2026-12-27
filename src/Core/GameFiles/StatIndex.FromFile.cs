@@ -21,7 +21,7 @@ public sealed partial class StatIndex
                 foreach (var entry in group.GetProperty("entries").EnumerateArray())
                 {
                     var id = J.Str(entry, "id");
-                    var text = J.Str(entry, "text");
+                    var text = SiteText(id, J.Str(entry, "text"));
                     if (id.Length == 0 || text.Length == 0) continue;
                     var norm = Normalize(text);
                     if (!index._idsByText.TryGetValue(norm, out var list)) index._idsByText[norm] = list = [];

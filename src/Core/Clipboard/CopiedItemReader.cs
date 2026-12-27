@@ -45,6 +45,9 @@ public static partial class CopiedItemReader
         "Warstaff", "Spear", "Flail", "Sceptre", "Wand", "Staff", "Talisman", "TrapTool",
     };
 
+    /// <summary>True for a weapon class (WeaponClasses): its lines with a "(Local)" twin on the site are searched as that twin (round 117).</summary>
+    public static bool IsWeaponClass(string itemClass) => WeaponClasses.Contains(itemClass);
+
     /// <summary>Armour classes; their armour, evasion and energy shield lines are local, anything else on them is not (gloves' attack speed is global).</summary>
     static readonly HashSet<string> ArmourClasses = new(StringComparer.OrdinalIgnoreCase)
     {

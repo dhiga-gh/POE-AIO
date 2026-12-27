@@ -267,7 +267,7 @@ public sealed partial class StatIndex
             foreach (var entry in group.GetProperty("entries").EnumerateArray())
             {
                 var id = J.Str(entry, "id");
-                var text = J.Str(entry, "text");
+                var text = SiteText(id, J.Str(entry, "text"));
                 if (id.Length == 0 || text.Length == 0) continue;
                 var norm = Normalize(text);
                 if (!index._idsByText.TryGetValue(norm, out var list)) index._idsByText[norm] = list = [];
@@ -278,6 +278,27 @@ public sealed partial class StatIndex
             }
         return index;
     }
+
+    /// <summary>
+    /// Stats the site writes in the same words as another stat, where this one is a weapon's own (local) line: kept here as "<words> (Local)", as the site
+    /// itself writes shield armour ("#% increased Armour (Local)"), so every place that already looks for a weapon line's "(local)" twin finds it.
+    /// Dillon 12-27, the price check's search of a weapon: "You are using the wrong crit chance mod ... the non-local one to weapons ... So can we change
+    /// it for weapons so we're searching the other crit chance mod?" VERIFIED 12-27 from his picture: the site lists "#% increased Critical Hit Chance" as
+    /// stat_587431675 first (row 1), then "for Spells", "for Attacks", "Monsters have", then stat_2375316951 (row 5, the one he marked) - the same order as
+    /// its stat list. The app took the first.
+    /// CLAUDE-CHOICE(local-same-words): only this pair - the other explicit stats sharing words (Spirit, all Attributes, Experience gain, Charm Slot,
+    /// keystones, map lines) are not weapon damage lines | IMPLIES: a weapon's crit chance line (copied, picked or saved on a crafting base) searches
+    /// stat_2375316951; gloves, helmets, amulets, foci and quivers keep stat_587431675; the words show "(Local)" only where the site's own text would.
+    /// </summary>
+    static readonly HashSet<string> LocalSameWords = new(StringComparer.Ordinal) { "stat_2375316951" };
+
+    /// <summary>The words a stat is kept under: the site's, with " (Local)" added for a stat in LocalSameWords.</summary>
+    static string SiteText(string id, string text) =>
+        text.Length > 0 && LocalSameWords.Contains(id[(id.IndexOf('.') + 1)..]) && !text.EndsWith(" (Local)", StringComparison.OrdinalIgnoreCase) ? text + " (Local)" : text;
+
+    /// <summary>The explicit id of a line's "(Local)" twin, when the site has one ("#% increased Critical Hit Chance" -> stat_2375316951); else null.</summary>
+    public string? LocalExplicitId(string text) =>
+        Normalize(text).EndsWith("(local)", StringComparison.Ordinal) ? null : ExplicitId(text + " (Local)");
 
     [GeneratedRegex(@"\s+")] private static partial Regex Spaces();
 

@@ -131,7 +131,10 @@ public sealed class BaseTracker(Engine e)
             }
             // CLAUDE-CHOICE(desecrated-only-stat): a stat the site has only as desecrated (a bone's line the picker offers) is searched by its desecrated id
             // | IMPLIES: its "tier or better" floor comes from the tier table under that id.
-            var id = e.Stats.ExplicitId(a.Text)
+            // Round 117: a weapon's line with a "(Local)" twin on the site searches the twin, as a copied weapon's does (CopiedItemReader.StatFor) - a base
+            // saved before it with "#% increased Critical Hit Chance" searches the weapon's own crit stat (Dillon 12-27, StatIndex local-same-words).
+            var id = (PoE2PriceTool.Clipboard.CopiedItemReader.IsWeaponClass(itemClass) ? e.Stats.LocalExplicitId(a.Text) : null)
+                     ?? e.Stats.ExplicitId(a.Text)
                      ?? e.Stats.IdsFor(Data.StatIndex.Normalize(a.Text))?.FirstOrDefault(x => x.StartsWith("desecrated.", StringComparison.Ordinal))
                      ?? throw new InvalidOperationException($"{b.Name}: the trade site has no stat \"{a.Text}\".");
             // A line that carries its own least roll (a hybrid's or a desecrated modifier's line, CLAUDE-CHOICE(hybrid-tier-floor) in the picker) is
