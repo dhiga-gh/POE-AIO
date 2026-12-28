@@ -84,8 +84,18 @@ public sealed class ItemNames
         // CLAUDE-CHOICE(game-row-pick): a released row (no not_for_sale, demigods or unreleased tag) beats one that is not; between rows alike in that, one
         // whose class is RePoE's class for the name beats one whose class is not; else the first stands (bases.json before game-mods.json) | IMPLIES: where
         // the game's own rows disagree with each other, RePoE breaks the tie; where every row agrees, the game's files still win over RePoE (lookup-order).
+        // Round 127, Dillon 12-28, of a Faded Crisis Fragment copied 19:48 UTC and priced "Nothing notable": "Searching fragments is broken. This is not something that
+        // you need to, this is something that's available in the exchange." VERIFIED: the game's files name it three times - Pinnacle/PinnacleKey2 (class
+        // PinnacleKey_OLD, which has no name), Pinnacle/BurningMonolithKey2 (Pinnacle Keys) and a quest item - and the old row won, so its id found no
+        // exchange price (the exchange trades BurningMonolithKey2). 35 names had a row in such a class beside a live one (the Crisis and Calamity
+        // fragments, Origin and Sevira's keys, Head of the King, Breachstone, the invitations ...).
+        // CLAUDE-CHOICE(game-row-live-class): a row whose class has a name, is not an "_OLD" class and is not a quest item beats every other row first |
+        // IMPLIES: those 35 names take their live row's class and id (the exchange's, the trade site's); the rest is picked as before.
+        bool Live(string cls) => classNames.TryGetValue(cls, out var named) && named.Length > 0 && !cls.EndsWith("_OLD", StringComparison.OrdinalIgnoreCase)
+            && !cls.Equals("QuestItem", StringComparison.OrdinalIgnoreCase);
         int Rank(string name, string cls, IReadOnlyCollection<string> tags) =>
-            (tags.Any(t => t is "not_for_sale" or "demigods" or "unreleased") ? 0 : 2)
+            (Live(cls) ? 4 : 0)
+            + (tags.Any(t => t is "not_for_sale" or "demigods" or "unreleased") ? 0 : 2)
             + (_nameToClass.GetValueOrDefault(name) is { } repoe && repoe.Equals(cls, StringComparison.OrdinalIgnoreCase) ? 1 : 0);
         var ranks = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         bool Take(string name, string cls, IReadOnlyCollection<string> tags)
