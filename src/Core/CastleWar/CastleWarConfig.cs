@@ -177,5 +177,29 @@ public static class CastleNames
         [87] = "Tawhoa Redoubt",
         [88] = "Tukohama Palace",
         [96] = "Tasalio Palace",
+        // His pictures of the Karui list, 12-28 20:20 UTC (round 128, "new castles"; GGG's list read 20:22 UTC, last_update 20:22:55). Castle-number order
+        // again (VERIFIED: his 28 rows are GGG's 28 Karui castles one for one, the 9 named before - 0, 14, 40, 48, 55, 72, 75, 80, 90 - stand where their
+        // numbers put them, every Protected count within 2 of GGG's commanders, the two blank ones have 0, and the six castles under full Power within
+        // 1,400 of 160,000 + 1,440,000 x relative strength: the game's top Power is 1,600,000 now). The app's saved list of 16:03 UTC was already out of
+        // date (17 and 61 were taken by Karui after it; 29, 34 and 57 were lost), so the names went by the fresh list.
+        [3] = "Skothe Stronghold",
+        [15] = "Shakari Bastion",
+        [17] = "Tukohama Acropolis",
+        [23] = "Ngamahu Palace",
+        [28] = "Rigwald Palace",
+        [30] = "Asenath Bastion",
+        [47] = "Varashta Hold",
+        [58] = "Halani Palace",
+        [59] = "Varashta Keep",
+        [61] = "Kitava Hold",
+        [62] = "Asenath Keep",
+        [63] = "Craiceann Hold",
+        [64] = "Garukhan Garrison",
+        [66] = "Greatwolf Acropolis",
+        [68] = "Greatwolf Fortress",
+        [70] = "Kitava Redoubt",
+        [92] = "Craiceann Stronghold",
+        [95] = "Varashta Bastion",
+        [98] = "Skothe Fortress",
     };
 }
