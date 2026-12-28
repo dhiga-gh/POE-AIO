@@ -55,6 +55,21 @@ static class FilterWhyCommand
         var (simShown, simMade, simStart) = (new FilterSim(shown), new FilterSim(made), new FilterSim(start));
         foreach (var a in asked)
         {
+            if (a[1] == "-")
+            {
+                // Round 122 ("Why does my loop filter hide multiple simulacrum splinters that drop at once", Dillon 12-28): an item without a rarity, "Simulacrum
+                // Splinter/-", in maps at area level 79 in stacks.
+                var stacked = items.All.First(i => i.Name == a[0]);
+                var own = wishes.FirstOrDefault(w => w.Item == a[0] && w.Rarity == null && w.Place == FilterPlace.Maps);
+                Console.WriteLine($"== {a[0]} (no rarity); his setting in maps: {(own == null ? "none" : own.Shelf.ToString())}");
+                foreach (var n in new[] { 1, 2, 3, 4, 5, 7, 8, 10, 19, 20, 40 })
+                {
+                    var d = FilterDrops.Typical(stacked, null, FilterPlace.Maps) with { Stack = n };
+                    var (s0, m) = (simStart.Show(d), simMade.Show(d));
+                    Console.WriteLine($"   stack {n}: made {(m.Shown ? FilterShelves.Of(m).ToString() : "HIDDEN")} by line {m.By?.FirstLine + 1} {m.By?.Tag}; the filter it was made from {(s0.Shown ? FilterShelves.Of(s0).ToString() : "hidden")} ({s0.By?.Tag})");
+                }
+                continue;
+            }
             var item = items.All.First(i => i.Name == a[0]);
             var wish = wishes.FirstOrDefault(w => w.Key == (a[0], a[1], FilterPlace.Maps));
             Console.WriteLine($"== {a[0]} {a[1]} (drop level {item.DropLevel}); his setting: {(wish == null ? "none" : $"{wish.Shelf} from level {wish.FromLevel} tier {wish.FromTier} hide below {wish.HideBelow}")}");

@@ -121,7 +121,27 @@ public static class FilterBuilder
         }
 
         // Where Add puts a setting's groups: before the first rule deciding a drop it takes; null when it takes none.
-        int? WholeAt(FilterItem item, FilterWish w, FilterPlace? place) => AddDrops(item, w, place) is { Count: > 0 } d ? d.Min(x => sim.Show(x).By?.Index ?? start.Rules.Count) : null;
+        int? WholeAt(FilterItem item, FilterWish w, FilterPlace? place) => AddDrops(item, w, place) is { Count: > 0 } d ? SetAt(item, w.Shelf, d) : null;
+
+        // Before the first rule deciding one of the drops - and, for an item the filter splits by stack, before the first rule that puts a stack of it in a quieter
+        // bracket than his. Round 122, Dillon 12-28 03:17 UTC: "Why does my loop filter hide multiple simulacrum splinters that drop at once when it's not being
+        // hidden?" The drops are single ones, so his Good for the splinters stood after NeverSink's rules for 2, 4, 8 and 20 of them: a stack of 2 to 7 kept
+        // NeverSink's Fine look, and his Fine bracket of currency being hidden hid it while a single splinter showed.
+        // CLAUDE-CHOICE(stack-not-quieter): a stack takes his bracket where NeverSink would put it in a quieter one; a stack NeverSink puts in a louder bracket, or
+        // the same one, keeps NeverSink's own look | IMPLIES: 2 to 7 splinters show as his Good, 8 and more as NeverSink's purple labels as today; an item put on
+        // Hidden is left as it was (its big stacks still show, as bracket-off-louder says).
+        int SetAt(FilterItem item, FilterShelf shelf, List<FilterDrop> drops)
+        {
+            var at = drops.Min(x => sim.Show(x).By?.Index ?? start.Rules.Count);
+            if (shelf >= FilterShelf.Hidden) return at;
+            var sizes = drops.Select(x => x.Rarity).Distinct().SelectMany(r => sim.RulesOf(item, r)).SelectMany(r => r.Conditions)
+                .Where(c => c.Key == "StackSize" && !double.IsNaN(c.Number)).SelectMany(c => new[] { (int)c.Number - 1, (int)c.Number, (int)c.Number + 1 })
+                .Where(n => n >= 2).ToHashSet();
+            foreach (var x in drops)
+                foreach (var n in sizes)
+                    if (sim.Show(x with { Stack = n }) is { By: { } r } look && r.Index < at && FilterShelves.Of(look) > shelf) at = r.Index;
+            return at;
+        }
 
         // The drops a setting in a bracket takes (Add): in its limits, in the lower half of a split put in a bracket, or every drop when it hides what is below.
         List<FilterDrop> AddDrops(FilterItem item, FilterWish w, FilterPlace? place)
@@ -143,7 +163,7 @@ public static class FilterBuilder
             // A tablet or relic also falls as a unique, which is set on the Uniques page: the rule names the rarities it is for.
             var ruled = w.Rarity ?? (item.Rarities.Contains('U') ? string.Join(' ', rarities) : null);
             if (drops.Count == 0) return;   // it cannot fall there
-            var at = drops.Min(d => sim.Show(d).By?.Index ?? start.Rules.Count);
+            var at = SetAt(item, w.Shelf, drops);
             var gear = item.ByRarity && w.Rarity is "Normal" or "Magic";
             var named = Named(item);
             if (w.Shelf != FilterShelf.Hidden || limited || !w.HideBelow)

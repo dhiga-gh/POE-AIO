@@ -42,6 +42,29 @@ static class FilterCheckMore
         say(items.Of(FilterKind.Currency).Where(i => i.Drops).All(i => none.Show(FilterDrops.Typical(i, null, FilterPlace.Maps)) is var l && (!l.Shown || FilterShelves.Of(l) == FilterShelf.New)), "then no orb shows in maps but the ones no rule names");
         build("the uniques' Great alone", [], null, new LevelBorders(), [new(FilterKind.Uniques, null, "Unique", FilterShelf.Great, FilterPlace.Maps)]);
 
+        // ---- stacks (round 122, Dillon 12-28: "Why does my loop filter hide multiple simulacrum splinters that drop at once when it's not being hidden?") ----
+        // Every item without a rarity that the filter splits by stack, put in Good in maps with Fine, Small and Quiet of its kind hidden there: no stack of it
+        // shows quieter than Good or is hidden, and a stack NeverSink puts in a louder bracket keeps its own look.
+        int[] Stacks(FilterItem i) => was.RulesOf(i, null).SelectMany(r => r.Conditions).Where(c => c.Key == "StackSize" && !double.IsNaN(c.Number))
+            .SelectMany(c => new[] { (int)c.Number - 1, (int)c.Number, (int)c.Number + 1 }).Where(x => x >= 1).Append(1).Distinct().Order().ToArray();
+        var stackable = items.All.Where(i => i.Drops && i.Name != "Gold" && FilterDrops.Rarities(i).All(r => r == null) && Stacks(i).Length > 1).ToList();
+        var quiet = stackable.Select(i => i.Kind).Distinct().SelectMany(k => new[] { FilterShelf.Fine, FilterShelf.Small, FilterShelf.Quiet }.Select(s => new BracketOff(k, null, null, s, FilterPlace.Maps))).ToList();
+        var stacks = new FilterSim(build($"{stackable.Count} stacked items in Good, their quieter brackets hidden in maps",
+            stackable.Select(i => new FilterWish(i.Name, null, FilterPlace.Maps, FilterShelf.Good)).ToList(), null, null, quiet));
+        var (stackLow, stackLouder, stackKept) = (new List<string>(), 0, 0);
+        foreach (var i in stackable)
+            foreach (var s in Stacks(i))
+            {
+                var d = FilterDrops.Typical(i, null, FilterPlace.Maps) with { Stack = s };
+                var (before, after) = (was.Show(d), stacks.Show(d));
+                if (!after.Shown || FilterShelves.Of(after) > FilterShelf.Good) stackLow.Add($"{i.Name} x{s}");
+                if (before.Shown && FilterShelves.Of(before) < FilterShelf.Good) { stackLouder++; if (after.SameAs(before)) stackKept++; }
+            }
+        Console.WriteLine($"     stacks quieter than Good or hidden: {(stackLow.Count == 0 ? "none" : string.Join(", ", stackLow.Take(12)) + (stackLow.Count > 12 ? $" and {stackLow.Count - 12} more" : ""))}");
+        say(stackable.Any(i => i.Name == "Simulacrum Splinter") && stackLow.Count == 0,
+            $"no stack of the {stackable.Count} stacked items in Good shows quieter than Good or is hidden (Simulacrum Splinter among them)");
+        say(stackLouder > 0 && stackKept == stackLouder, $"the {stackLouder} stacks NeverSink puts in a louder bracket keep their own look ({stackKept} do)");
+
         // ---- casters between brackets ----
         var caster = new List<FilterWish>();
         var n = 0;
