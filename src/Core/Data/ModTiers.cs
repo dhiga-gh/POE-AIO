@@ -83,6 +83,8 @@ public sealed partial class ModTiers
             // The line's trade stat, by its text with each "(a-b)" range and number as # - the way copied lines are matched (156 of 156, 12-05).
             var pattern = StatIndex.Pattern(Range().Replace(ItemMod.StripMarkup(text), "#"));
             var ids = (local ? stats.IdsFor(pattern + " (local)") : null) ?? stats.IdsFor(pattern);
+            // Round 120: a wand's, staff's or focus's "more Spell Damage" is its own stat (StatIndex class-same-words).
+            ids = StatIndex.ForItem(ids, null, st.EnumerateArray().Select(s => J.Str(s, "id")).ToList(), only: true);
             var id = ids?.FirstOrDefault(i => i.StartsWith("explicit.", StringComparison.Ordinal));
             if (id is null) continue;
             var weights = m.TryGetProperty("spawn_weights", out var sw) && sw.ValueKind == JsonValueKind.Array

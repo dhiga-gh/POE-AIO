@@ -129,12 +129,16 @@ public sealed partial class ModTiers
         if (lineTexts.Length == 0) return;
         var local = m.TryGetProperty("stats", out var st) && st.ValueKind == JsonValueKind.Array
                     && st.EnumerateArray().Any(s => J.Str(s, "id").StartsWith("local_", StringComparison.Ordinal));
+        var gameStatIds = m.TryGetProperty("stats", out var st2) && st2.ValueKind == JsonValueKind.Array
+            ? st2.EnumerateArray().Select(s => J.Str(s, "id")).ToList() : new List<string>();
         var lines = new ModLine[lineTexts.Length];
         for (var i = 0; i < lineTexts.Length; i++)
         {
             // Each line's trade stat by its text, each "(a-b)" and number as # - as the one-line table above finds them.
             var pattern = StatIndex.Pattern(Range().Replace(lineTexts[i], "#"));
             var ids = (local ? stats.IdsFor(pattern + " (local)") : null) ?? stats.IdsFor(pattern);
+            // Round 120: a wand's, staff's or focus's "more Spell Damage" is its own stat (StatIndex class-same-words).
+            ids = StatIndex.ForItem(ids, null, gameStatIds, only: true);
             // A desecrated line keeps its desecrated id when the site has one (as a copied desecrated line does); the pricer searches it through the
             // explicit filter when there is one (ItemPricer.SearchId).
             var id = kind == ModKinds.Desecrated

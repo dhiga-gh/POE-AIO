@@ -2569,7 +2569,8 @@ public sealed class ItemPricer(Engine e)
         var unknown = new List<string>();
         void Candidate(string text, int upTo, double? least, bool star)
         {
-            if (e.Stats.ExplicitId(text) is not { } id)
+            // Round 120: a wand's, staff's or focus's "more Spell Damage" is its own class's stat (StatIndex class-same-words), as its searched line is.
+            if (e.Stats.ExplicitId(text, itemClass) is not { } id)
             {
                 var label = text + " (not on the trade site's stat list)";
                 if (!unknown.Contains(label)) unknown.Add(label);
@@ -2611,7 +2612,7 @@ public sealed class ItemPricer(Engine e)
                 capped.Add(text);
                 continue;
             }
-            var id = e.Stats.ExplicitId(text)!;
+            var id = e.Stats.ExplicitId(text, itemClass)!;
             // A tier below 0 in the site's numbers ("reduced") is barred at most its roll nearest 0 (as negative-floor-at-most); else at least its lowest roll.
             if (range.Hi < 0) lines.Add(new NotLine(id, text, t.Number, null, range.Hi));
             else lines.Add(new NotLine(id, text, t.Number, Math.Max(range.Lo, least ?? range.Lo), null));

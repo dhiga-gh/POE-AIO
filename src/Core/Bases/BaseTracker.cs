@@ -133,9 +133,10 @@ public sealed class BaseTracker(Engine e)
             // | IMPLIES: its "tier or better" floor comes from the tier table under that id.
             // Round 117: a weapon's line with a "(Local)" twin on the site searches the twin, as a copied weapon's does (CopiedItemReader.StatFor) - a base
             // saved before it with "#% increased Critical Hit Chance" searches the weapon's own crit stat (Dillon 12-27, StatIndex local-same-words).
+            // Round 120: a wand's, staff's or focus's "more Spell Damage" searches its own class's stat (StatIndex class-same-words).
             var id = (PoE2PriceTool.Clipboard.CopiedItemReader.IsWeaponClass(itemClass) ? e.Stats.LocalExplicitId(a.Text) : null)
-                     ?? e.Stats.ExplicitId(a.Text)
-                     ?? e.Stats.IdsFor(Data.StatIndex.Normalize(a.Text))?.FirstOrDefault(x => x.StartsWith("desecrated.", StringComparison.Ordinal))
+                     ?? e.Stats.ExplicitId(a.Text, itemClass)
+                     ?? Data.StatIndex.ForItem(e.Stats.IdsFor(Data.StatIndex.Normalize(a.Text)), itemClass)?.FirstOrDefault(x => x.StartsWith("desecrated.", StringComparison.Ordinal))
                      ?? throw new InvalidOperationException($"{b.Name}: the trade site has no stat \"{a.Text}\".");
             // A line that carries its own least roll (a hybrid's or a desecrated modifier's line, CLAUDE-CHOICE(hybrid-tier-floor) in the picker) is
             // searched at it; any other "tier N or better" at Engine.TierFloorAsync's floor (RePoE's one-line ladder, the learned table only without one).

@@ -95,7 +95,7 @@ public static partial class CopiedItemReader
         if (!c.IsAdvanced && c.PlainSections.Count > 1 && c.PlainModsStart >= 0)
         {
             int Known(IReadOnlyList<string> section) =>
-                CopiedItemParser.ModsFromLines(section).SelectMany(m => m.Lines.Select(l => (m, l))).Count(x => StatFor(x.l.Text, x.m.Kind, isWeapon, isArmour, isTablet, e.Stats).StatId != null);
+                CopiedItemParser.ModsFromLines(section).SelectMany(m => m.Lines.Select(l => (m, l))).Count(x => StatFor(x.l.Text, x.m.Kind, isWeapon, isArmour, isTablet, e.Stats, itemClass).StatId != null);
             var scores = c.PlainSections.Select(Known).ToList();
             var best = scores.IndexOf(scores.Max());
             if (best > 0)
@@ -114,7 +114,7 @@ public static partial class CopiedItemReader
         foreach (var mod in copiedMods)
             foreach (var line in mod.Lines)
             {
-                var (statId, text) = StatFor(line.Text, mod.Kind, isWeapon, isArmour, isTablet, e.Stats);
+                var (statId, text) = StatFor(line.Text, mod.Kind, isWeapon, isArmour, isTablet, e.Stats, itemClass);
                 if (statId is null) unmatched.Add(line.Text);
                 var part = new LinePart(mod, line, text);
                 var same = mergeLines && c.IsAdvanced && statId != null ? lines.FindIndex(x => x.Mod.StatId == statId && x.Mod.Kind == mod.Kind) : -1;
@@ -311,7 +311,7 @@ public static partial class CopiedItemReader
     /// number negated. Where the site has a "(Local)" twin, a weapon's own lines and an armour piece's defence lines are the local stat (the game's
     /// text never says "Local": a shield's "30% increased Armour" is the site's "#% increased Armour (Local)", 12-05).
     /// </summary>
-    static (string? StatId, string Text) StatFor(string text, string kind, bool isWeapon, bool isArmour, bool isTablet, StatIndex stats)
+    static (string? StatId, string Text) StatFor(string text, string kind, bool isWeapon, bool isArmour, bool isTablet, StatIndex stats, string itemClass)
     {
         var shown = text;
         var pattern = StatIndex.Pattern(text);
@@ -338,6 +338,8 @@ public static partial class CopiedItemReader
                 (ids, shown) = (faster, Number().Replace(text[..^7] + " faster", m => (-double.Parse(m.Value, CultureInfo.InvariantCulture)).ToString(CultureInfo.InvariantCulture), 1));
         }
         if ((isWeapon || (isArmour && DefenceWords().IsMatch(text))) && stats.IdsFor(pattern + " (local)") is { } local) ids = local;
+        // Round 120: a wand's, staff's or focus's "more Spell Damage" is its own class's stat (StatIndex class-same-words).
+        ids = StatIndex.ForItem(ids, itemClass);
         if (ids is null) return (null, shown);
 
         // The line's own kind when the site has it; an affix (fractured, desecrated, crafted) else its explicit id - the explicit filter finds them all.

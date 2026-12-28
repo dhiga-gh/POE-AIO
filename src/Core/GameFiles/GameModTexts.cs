@@ -347,6 +347,8 @@ public sealed partial class GameModTexts
         var pattern = StatIndex.Pattern(sitePrefix + Range().Replace(text, "#"));
         var local = gameStats.Any(s => s.StartsWith("local_", StringComparison.Ordinal));
         var ids = (local ? stats.IdsFor(pattern + " (local)") : null) ?? stats.IdsFor(pattern);
+        // Round 120: a wand's, staff's or focus's "more Spell Damage" line takes only its own stat's ids (StatIndex class-same-words).
+        ids = StatIndex.ForItem(ids, null, gameStats, only: true);
         return ids is null ? [] : [.. ids];
     }
 }

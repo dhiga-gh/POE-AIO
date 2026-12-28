@@ -1113,8 +1113,10 @@ public partial class MainWindow
         if (_e.ModTiers is not { } table || _e.Names is not { } names || _e.Stats is not { } stats) return null;
         var cls = itemClass is { Length: > 0 } c ? c : bases.Count > 0 ? names.ItemClass(bases[0]) ?? "" : "";
         // Round 117: a weapon's line searches its "(Local)" twin, as BaseTracker does (StatIndex local-same-words).
+        // Round 120: a wand's, staff's or focus's "more Spell Damage" its own class's stat (StatIndex class-same-words).
         var id = (PoE2PriceTool.Clipboard.CopiedItemReader.IsWeaponClass(cls) ? stats.LocalExplicitId(text) : null)
-                 ?? stats.ExplicitId(text) ?? stats.IdsFor(StatIndex.Normalize(text))?.FirstOrDefault(x => x.StartsWith("desecrated.", StringComparison.Ordinal));
+                 ?? stats.ExplicitId(text, cls)
+                 ?? StatIndex.ForItem(stats.IdsFor(StatIndex.Normalize(text)), cls)?.FirstOrDefault(x => x.StartsWith("desecrated.", StringComparison.Ordinal));
         if (id is null) return null;
         var statKey = id[(id.IndexOf('.') + 1)..];
         IEnumerable<string> over = bases.Count == 1 && itemClass is null && names.Tags(bases[0]) != null ? bases
@@ -1185,7 +1187,7 @@ public partial class MainWindow
                 if (own || f.Lines.Count != 1) continue;
                 families++;
                 var text = f.Lines[0].TradeText;
-                var id = _e.Stats!.ExplicitId(text) ?? _e.Stats.IdsFor(StatIndex.Normalize(text))?.FirstOrDefault(x => x.StartsWith("desecrated.", StringComparison.Ordinal));
+                var id = _e.Stats!.ExplicitId(text, cls) ?? _e.Stats.IdsFor(StatIndex.Normalize(text))?.FirstOrDefault(x => x.StartsWith("desecrated.", StringComparison.Ordinal));
                 if (id is null)
                 {
                     noId++;

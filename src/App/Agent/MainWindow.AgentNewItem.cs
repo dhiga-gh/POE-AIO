@@ -131,7 +131,8 @@ public partial class MainWindow
                 lineWords.Add($"{given} (a total, at least)");
                 continue;
             }
-            var statId = _e.Stats.ExplicitId(hashText)!;
+            // Round 120: a wand's, staff's or focus's "more Spell Damage" is its own class's stat (StatIndex class-same-words).
+            var statId = _e.Stats.ExplicitId(hashText, _e.Names.ItemClass(baseType))!;
             var statKey = statId[(statId.IndexOf('.') + 1)..];
             ModTiers.Tier? tier = null;
             string text;

@@ -300,6 +300,53 @@ public sealed partial class StatIndex
     public string? LocalExplicitId(string text) =>
         Normalize(text).EndsWith("(local)", StringComparison.Ordinal) ? null : ExplicitId(text + " (Local)");
 
+    /// <summary>
+    /// Stats the site writes in the same words as others where each one rolls on one kind of item only: (its key, the item class as RePoE names it,
+    /// the game's stat behind it). Dillon 12-28, a copied wand's "56% more Spell Damage" line: "You're also searching the wrong more spell damage
+    /// mod." VERIFIED 12-28 from Path of Building's PoE2 data (Data/ModItem.lua's tradeHashes per modifier, Data/QueryMods.lua's item types per stat):
+    /// the wand's MoreSpellDamageOnWeapon and its mana hybrid are stat_586295982 (Wand), the staff's MoreSpellDamageOnTwoHandWeapon stat_2886964002
+    /// (Staff), the focus's MoreSpellDamageOnFocus stat_3217704906 (Focus); the unique wand's and staff's "more Spell Fire Damage" stat_1727490735 and
+    /// stat_2819922232. The site lists stat_2886964002 first, and the app took the first for every item. The same check gives crit chance's pair
+    /// (round 117, kept as "(Local)" above) and nothing else on a rolled line.
+    /// CLAUDE-CHOICE(class-same-words): these five, from every explicit text the site lists more than once (36) checked against PoB2's data - Spirit's,
+    /// Daze's and Runic Ward's pairs are an implicit or rune id against an explicit one, or the right one already first; keystones, maps and the rest
+    /// have no class | IMPLIES: a wand's, staff's or focus's line (copied, picked, saved on a crafting base, or a game modifier's) searches its own
+    /// class's stat; a new same-words stat needs adding here.
+    /// </summary>
+    static readonly (string Key, string ItemClass, string GameStat)[] ClassBound =
+    [
+        ("stat_586295982", "Wand", "wand_mod_all_spell_damage_+%_final"),
+        ("stat_2886964002", "Staff", "staff_mod_all_spell_damage_+%_final"),
+        ("stat_3217704906", "Focus", "foci_mod_all_spell_damage_+%_final"),
+        ("stat_1727490735", "Wand", "wand_mod_fire_spell_damage_+%_final"),
+        ("stat_2819922232", "Staff", "staff_mod_fire_spell_damage_+%_final"),
+    ];
+
+    static string KeyOf(string id) => id[(id.IndexOf('.') + 1)..];
+
+    /// <summary>
+    /// One text's ids (every kind) with the stat an item's line rolls put first, when the text is one of ClassBound's: the stat behind the line's game
+    /// stat (gameStats: a game modifier's own), else the item class's. only: drop the class-bound stats of other items (a game modifier's line, whose
+    /// stat is known). The ids as they were when neither picks one.
+    /// </summary>
+    public static IReadOnlyList<string>? ForItem(IReadOnlyList<string>? ids, string? itemClass, IEnumerable<string>? gameStats = null, bool only = false)
+    {
+        if (ids is not { Count: > 1 } || !ids.Any(id => Array.Exists(ClassBound, c => c.Key == KeyOf(id)))) return ids;
+        string? want = null;
+        foreach (var s in gameStats ?? Array.Empty<string>())
+            if (Array.Find(ClassBound, c => c.GameStat == s) is { Key: { } k } && ids.Any(id => KeyOf(id) == k)) { want = k; break; }
+        if (want is null && itemClass is { Length: > 0 })
+            want = Array.Find(ClassBound, c => c.ItemClass.Equals(itemClass, StringComparison.OrdinalIgnoreCase) && ids.Any(id => KeyOf(id) == c.Key)).Key;
+        if (want is null) return ids;
+        var bound = ids.Where(id => KeyOf(id) == want).ToList();
+        var rest = ids.Where(id => KeyOf(id) != want && !(only && Array.Exists(ClassBound, c => c.Key == KeyOf(id))));
+        return [.. bound, .. rest];
+    }
+
+    /// <summary>ExplicitId for an item's line: a class-bound stat (ClassBound) of the item's class first.</summary>
+    public string? ExplicitId(string text, string? itemClass) =>
+        ForItem(_idsByText.GetValueOrDefault(Normalize(text)), itemClass)?.FirstOrDefault(id => id.StartsWith("explicit."));
+
     [GeneratedRegex(@"\s+")] private static partial Regex Spaces();
 
     /// <summary>Lower case, markup and "+" signs removed (the PoE2 trade site writes "# to maximum Life", a person may write "+# to ..."), single spaces.</summary>
