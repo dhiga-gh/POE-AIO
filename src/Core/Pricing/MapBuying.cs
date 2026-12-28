@@ -436,10 +436,14 @@ public sealed class MapBuyer(Engine e)
             var sitePools = site.ToList();
             var herePools = here.ToList();
             // Room: a corrupted Waystone is never shown, whatever came back (the site's own filter asks it already; this holds it on the page as well)
-            bool Keep(Listing l) => HasHits(l.Item, a.Hits, herePools, counts ? 0 : a.TotalHits) && !(a.Room && l.Item.Corrupted);
+            // Round 125, Dillon 12-28 (a picture of Tier 15+, Rarity 3+, Effectiveness 2+, Total hits 7+: "10,000 listed - 0 shown"): "Is this configuration
+            // broken? Like I'm trying to use the 7 hits, but it's not working." VERIFIED in his log 10:26:11: the site was given Rarity and "# Modifiers at
+            // least 7" (complexity 27) and listed 10,000; the total hits were then never checked on the listings - only Effectiveness was. The total hits are
+            // now checked on every listing fetched as well, whatever the site was given: the site's modifier count is the site's, the pools' hits are ours.
+            bool Keep(Listing l) => HasHits(l.Item, a.Hits, herePools, a.TotalHits) && !(a.Room && l.Item.Corrupted);
             try
             {
-                return await SearchAsync(WaystoneQuery(a, sitePools, counts), herePools.Count > 0 || (!counts && a.TotalHits > 0) || a.Room ? Keep : null, ct, SellersOr(a.Sellers),
+                return await SearchAsync(WaystoneQuery(a, sitePools, counts), herePools.Count > 0 || a.TotalHits > 0 || a.Room ? Keep : null, ct, SellersOr(a.Sellers),
                     sitePools, herePools, retried);
             }
             // Room cannot be counted here (how many modifiers a Waystone can take is the site's), so a search asking it keeps its modifier counts.

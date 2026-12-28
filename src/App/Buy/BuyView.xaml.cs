@@ -345,8 +345,11 @@ public partial class BuyView : UserControl
             if (tick.IsChecked != true) continue;
             parts.Add(min is not null && Number(min.Text) is { } n ? key + ":" + (line.Reduced ? -n : n).ToString(CultureInfo.InvariantCulture) : key);
         }
-        return new TabletAsk(TabletPool.BaseOf(_kind), Picked(TabRarity), "", FullUses.IsChecked == true ? TabletStats.Full : 0, string.Join(";", parts));
+        return new TabletAsk(TabletPool.BaseOf(_kind), Picked(TabRarity), "", FullUses.IsChecked == true ? TabletStats.Full : 0, string.Join(";", parts), AnyLine);
     }
+
+    /// <summary>Round 125: the TICKED LINES switch is on Any (or): a tablet with one of the ticked lines is listed.</summary>
+    bool AnyLine => Picked(TabMatch) == "any";
 
     static string Picked(Panel pills) => pills.Children.OfType<RadioButton>().FirstOrDefault(r => r.IsChecked == true)?.Tag as string ?? "";
 
@@ -364,12 +367,13 @@ public partial class BuyView : UserControl
             if (Room) asks.Add("room for another modifier");
             var (site, here, _) = MapBuyer.SplitPools(a);
             var split = here.Count == 0 ? "" : $" The site counts {Names(site)}; {Names(here)} {(here.Count == 1 ? "is" : "are")} counted here on the listings fetched (the site refuses more at once).";
+            if (_totalHits > 0) split += $" The {_totalHits}+ hits in all are checked here on each listing fetched."; // round 125: the site's modifier count is not the pools' hits
             AskSummary.Text = $"Tier {_tier}+ {(a.Rarity.Length > 0 ? a.Rarity + " " : "")}Waystones, {SellersWords}" + (asks.Count == 0 ? ", any pools." : ": " + string.Join(", ", asks) + ".") + split;
         }
         else
         {
             var n = _lines.Values.Count(x => x.Tick.IsChecked == true);
-            AskSummary.Text = $"{_kind} Tablets{(FullUses.IsChecked == true ? ", full uses" : "")}, {SellersWords}: {(n == 0 ? "any lines." : n == 1 ? "the ticked line." : $"all {n} ticked lines.")}";
+            AskSummary.Text = $"{_kind} Tablets{(FullUses.IsChecked == true ? ", full uses" : "")}, {SellersWords}: {(n == 0 ? "any lines." : n == 1 ? "the ticked line." : AnyLine ? $"any of the {n} ticked lines." : $"all {n} ticked lines.")}";
         }
     }
 
@@ -427,7 +431,7 @@ public partial class BuyView : UserControl
                     : await _host.Buyer.TabletsAsync(ask, sellers, cts.Token);
                 _resultIsTablets = true;
                 _resultAsk = null;
-                _resultName = $"Buy maps - {_kind} Tablets{(FullUses.IsChecked == true ? ", full uses" : "")}";
+                _resultName = $"Buy maps - {_kind} Tablets{(FullUses.IsChecked == true ? ", full uses" : "")}{(ask.Any && ask.Count > 1 ? ", any line" : "")}";
             }
             else
             {
@@ -540,11 +544,13 @@ public partial class BuyView : UserControl
         ask.Lines.Split(';', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Split(':')[0])
             .SelectMany(k => _host!.Alike(k).Select(id => id[(id.IndexOf('.') + 1)..]).Append(k)).ToHashSet(StringComparer.Ordinal);
 
-    /// <summary>The fixture's own filter in a check run: every asked line there, at its least roll.</summary>
+    /// <summary>The fixture's own filter in a check run: every asked line there, at its least roll (round 125: one of them, for Any).</summary>
     bool HasLines(Listing l, TabletAsk ask)
     {
         if (l.Item.BaseType != ask.Type && l.Item.TypeLine != ask.Type) return false;
-        foreach (var part in ask.Lines.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        var parts = ask.Lines.Split(';', StringSplitOptions.RemoveEmptyEntries);
+        if (ask.Any && parts.Length > 0) return parts.Any(p => HasLines(l, ask with { Lines = p, Any = false }));
+        foreach (var part in parts)
         {
             var bits = part.Split(':');
             var ids = _host!.Alike(bits[0]).Select(id => id[(id.IndexOf('.') + 1)..]).Append(bits[0]).ToHashSet(StringComparer.Ordinal);

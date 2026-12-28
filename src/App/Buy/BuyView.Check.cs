@@ -15,7 +15,7 @@ namespace PoE2PriceTool.App.Buy;
 /// <summary>
 /// The Buy maps page's check (round 98; a check run only, never in his app): Search is pressed on made-up listings instead of the trade site - POE2PT_BUY_FIXTURE
 /// names a file of fetch answers ("result" entries) - and the page's own query is written to the log (and to POE2PT_BUY_QUERY_OUT when set), so a query can
-/// be tried on the site by hand with the Cli. POE2PT_BUY_CHECK sets the page: "view=tablets;kind=Breach;rarity=rare;full=1;lines=stat_1:40,stat_2;uncommon=1"
+/// be tried on the site by hand with the Cli. POE2PT_BUY_CHECK sets the page: "view=tablets;kind=Breach;rarity=rare;full=1;lines=stat_1:40,stat_2;uncommon=1;match=any"
 /// or "view=waystones;tier=15;hits=0,2,0,0;totals=0,0,20,0;rarity=rare;corrupted=false", and "sort=&lt;column header&gt;" sorts the listings by it (down).
 /// </summary>
 public partial class BuyView
@@ -56,6 +56,7 @@ public partial class BuyView
             if (KindPanel.Children.OfType<RadioButton>().FirstOrDefault(r => (string)r.Tag == Get("kind")) is { } kind) kind.IsChecked = true;
             if (set.ContainsKey("rarity")) Pick(TabRarity, Get("rarity"));
             if (set.ContainsKey("full")) FullUses.IsChecked = Get("full") == "1";
+            if (set.ContainsKey("match")) Pick(TabMatch, Get("match") == "any" ? "any" : ""); // round 125: "match=any" - the Or
             if (Get("uncommon") == "1") { _uncommonOpen = true; BuildLines(); }
             FrameworkElement? shown = null;
             foreach (var part in Get("lines").Split(',', StringSplitOptions.RemoveEmptyEntries))

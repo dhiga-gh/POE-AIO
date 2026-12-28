@@ -337,6 +337,19 @@
                                     </StackPanel>
                                 </CheckBox>
                             </Border>
+                            <!-- Round 125, Dillon 12-28 17:14 UTC: "Can we introduce a or button for the by maps? Because I'm really fine with monster rarity or rare
+                                 monsters." All asks for every ticked line, Or for any one of them (the trade site's Count, at least 1).
+                                 CLAUDE-CHOICE(buy-or-switch): a switch of its own above the lines, "All (and)" first and picked, like the page's other switches; it lasts
+                                 while the app runs, as the ticks do | IMPLIES: the page opens asking every ticked line, as before; Or is one click. -->
+                            <TextBlock Text="TICKED LINES" Style="{StaticResource SectionLabel}" Margin="0,0,0,6"/>
+                            <Border Style="{StaticResource SwitchPill}" Margin="0,0,0,12">
+                                <StackPanel x:Name="TabMatch" Orientation="Horizontal">
+                                    <RadioButton Style="{StaticResource SegmentPill}" Height="26" Content="All (and)" Tag="" GroupName="TabMatch" IsChecked="True" Checked="Ask_Changed"
+                                                 ToolTip="Tablets with every ticked line"/>
+                                    <RadioButton Style="{StaticResource SegmentPill}" Height="26" Content="Any (or)" Tag="any" GroupName="TabMatch" Checked="Ask_Changed"
+                                                 ToolTip="Tablets with at least one of the ticked lines (Monster Rarity or Rare Monsters ...)"/>
+                                </StackPanel>
+                            </Border>
                             <StackPanel x:Name="LinesPanel"/>
                         </StackPanel>
                     </Grid>

@@ -295,9 +295,12 @@ public static class FilterBuilder
                 ? $"{names.Count} weapon base{(names.Count == 1 ? "" : "s")} under your weapon line, hidden in maps at every tier"
                 : $"{g.Shelf}, {names.Count} item{(names.Count == 1 ? "" : "s")}", g.Shelf)).Append(nl);
             void Line(string s) => text.Append('\t').Append(s).Append(nl);
-            // CLAUDE-CHOICE(own-rule-corrupted): a normal or magic base he wants to see is one to craft on, so a corrupted or mirrored one is left to the rules after
-            // it, as in NeverSink's own crafting-base rules | IMPLIES: a corrupted normal sword of a base he set does not get the label.
-            if (g.Gear) { Line("Mirrored False"); Line("Corrupted False"); }
+            // Round 125, T173 answered A (Dillon 12-28 17:15 UTC: "Yeah, that's fine. T173."): a corrupted (or mirrored) normal or magic piece of a base he set
+            // takes his bracket's look, as an uncorrupted one does. This REMOVES round 9x's CLAUDE-CHOICE own-rule-corrupted, which wrote "Mirrored False" and
+            // "Corrupted False" into these rules and so left those pieces to the rules after them - his own hide for the rest of the base hid them (the 12-28
+            // audit: 3,672 corrupted magic drops in maps quieter than his setting, e.g. a magic Fanatic Bow set Fine from tier 2 hidden when corrupted).
+            // Below his tier nothing changes: his hide rule for the rest of the base already takes corrupted pieces.
+            // CLAUDE'S READING (not his words): "that's fine" is his yes to the recommended A.
             foreach (var s in g.Limits.Split('\n', StringSplitOptions.RemoveEmptyEntries)) Line(s);
             if (g.Place is { } p) Line(p == FilterPlace.Maps ? "AreaLevel >= 65" : "AreaLevel <= 64");
             if (g.Rarity != null) Line("Rarity " + g.Rarity);

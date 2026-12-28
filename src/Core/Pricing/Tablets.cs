@@ -69,8 +69,9 @@ public sealed record TabletItem(string Type, string Rarity, string Name, int Ful
         string.Join(";", lines.OrderBy(l => l.Key, StringComparer.Ordinal).Select(l => exact && l.Value is { } v ? l.Key + ":" + v.ToString("0.##", CultureInfo.InvariantCulture) : l.Key)));
 }
 
-/// <summary>One trade search of tablets: full ones of a base and rarity with every line named in Lines ("stat_1;stat_2:9": the second at 9 or more).</summary>
-public sealed record TabletAsk(string Type, string Rarity, string Name, int Uses, string Lines)
+/// <summary>One trade search of tablets: full ones of a base and rarity with every line named in Lines ("stat_1;stat_2:9": the second at 9 or more) - or,
+/// Any (round 125, the Buy maps page's Or), with at least one of them.</summary>
+public sealed record TabletAsk(string Type, string Rarity, string Name, int Uses, string Lines, bool Any = false)
 {
     public int Count => Lines.Length == 0 ? 0 : Lines.Split(';').Length;
 }
@@ -118,7 +119,7 @@ public sealed partial class TabletPricer(Engine e)
 
     static string FileName => Paths.Data("tablet-prices.json");
     string Sellers => e.Settings.Pricing.SellersForChecks;
-    static string Key(string league, string sellers, TabletAsk a) => $"{league}|{sellers}|{a.Type}|{a.Rarity}|{a.Name}|{a.Uses}|{a.Lines}";
+    static string Key(string league, string sellers, TabletAsk a) => $"{league}|{sellers}|{a.Type}|{a.Rarity}|{a.Name}|{a.Uses}|{a.Lines}{(a.Any ? "|any" : "")}"; // an Or search is never an and search's
 
     /// <summary>True when this item is priced here: a tablet (a normal one goes by the Currency Exchange when it trades there), with no line he ticked by hand on
     /// the Price check page. A tablet with some uses spent always is: its answer says that it is not priced.</summary>
@@ -276,20 +277,28 @@ public sealed partial class TabletPricer(Engine e)
     /// <summary>The trade search: full ones of the base and rarity (a unique by its name), with each line asked for, one listing a seller, the cheapest first.
     /// VERIFIED 12-16: the site has two entries of the same words for an additional Shrine, Strongbox, Essence or Azmeri Spirit (an Overseer tablet's and the
     /// others'): either counts.</summary>
+    /// <remarks>Round 125, Dillon 12-28 17:14 UTC on the Buy maps page's tablets: "Can we introduce a or button for the by maps? Because I'm really fine with
+    /// monster rarity or rare monsters." Any: every asked line goes into ONE count group of at least 1 (the site's "Count" with Min 1), so a tablet
+    /// with any of them is listed; each line keeps its least roll.
+    /// CLAUDE-CHOICE(buy-or-all-lines): the Or takes in every ticked line, not a group picked among them | IMPLIES: "Monster Rarity or Rare Monsters, and
+    /// Item Rarity" cannot be asked in one search; ticking three lines with Or asks for any one of the three.</remarks>
     public JsonObject QueryFor(TabletAsk a)
     {
         var stats = new JsonArray();
         if (a.Uses > 1) stats.Add(UsesGroup(a.Uses));
         var every = new JsonArray();
+        var anyOf = new JsonArray();
         foreach (var part in a.Lines.Split(';', StringSplitOptions.RemoveEmptyEntries))
         {
             var (key, value) = part.Split(':') is [var k, var v] ? (k, double.Parse(v, CultureInfo.InvariantCulture)) : (part, (double?)null);
             JsonObject Filter(string id) => value is not { } n ? new JsonObject { ["id"] = id }
                 : new JsonObject { ["id"] = id, ["value"] = new JsonObject { [n < 0 ? "max" : "min"] = n } }; // "20% reduced" is the site's -20: lower is better
             var ids = e.Stats.AlikeForMaps(key);
-            if (ids.Count == 1) every.Add(Filter(ids[0]));
+            if (a.Any) foreach (var id in ids) anyOf.Add(Filter(id));
+            else if (ids.Count == 1) every.Add(Filter(ids[0]));
             else stats.Add(new JsonObject { ["type"] = "count", ["value"] = new JsonObject { ["min"] = 1 }, ["filters"] = new JsonArray(ids.Select(i => (JsonNode)Filter(i)).ToArray()) });
         }
+        if (anyOf.Count > 0) stats.Add(new JsonObject { ["type"] = "count", ["value"] = new JsonObject { ["min"] = 1 }, ["filters"] = anyOf });
         if (every.Count > 0) stats.Add(new JsonObject { ["type"] = "and", ["filters"] = every });
         var q = new JsonObject
         {
