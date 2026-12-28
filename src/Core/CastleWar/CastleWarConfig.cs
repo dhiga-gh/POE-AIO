@@ -99,9 +99,10 @@ public sealed class CastleWarConfig
 /// his pictures, and every Protected count within 3 of GGG's commanders - VERIFIED 12-20 on all 33). Three pairs stood close
 /// (Craiceann Acropolis / Hrimnor Keep, Varashta Rampart / Lani Hua Palace, Skothe Garrison / Greatwolf Garrison); each went the way that keeps the
 /// pictures' order, which also fits the common drift of about 940 Power (HYPOTHESIS for the first and third pairs: the other way is off by the same
-/// total for the first, and by 3,915 against 3,199 for the third; the second is VERIFIED, 7,088 against 1,918).
-/// CLAUDE-CHOICE(castle-names-stay): a castle keeps its name when another faction takes it | IMPLIES: HYPOTHESIS - his Ezomyte list holds Karui and
-/// Maraketh words (Hinekora, Ngamahu, Varashta, Shakari), so the name is not the holder's; if names change with the holder, these go wrong and he renames them.
+/// total for the first, and by 3,915 against 3,199 for the third; the second is VERIFIED, 7,088 against 1,918). The third pair is VERIFIED since 12-28: his
+/// Maraketh list, in castle-number order, has Greatwolf Garrison at #93's place, so Skothe Garrison is #41.
+/// CLAUDE-CHOICE(castle-names-stay): a castle keeps its name when another faction takes it | IMPLIES: if names changed with the holder, these would go wrong.
+/// VERIFIED 12-28: nine castles of his 12-20 Ezomyte list (6, 7, 8, 10, 18, 35, 46, 65, 93) are Maraketh now and carry the same names in the game.
 /// </summary>
 public static class CastleNames
 {
@@ -145,5 +146,36 @@ public static class CastleNames
         [93] = "Greatwolf Garrison",
         [94] = "Lani Hua Palace",
         [97] = "Khatal Redoubt",
+        // His pictures of the Maraketh list, 12-28 (round 124, "can you update names"; GGG's list read 06:02 UTC). The game lists a faction's castles in
+        // castle-number order (VERIFIED: the 10 castles named before - 6, 7, 8, 10, 18, 26, 35, 46, 65, 93 - stand where their numbers put them, the 36 rows
+        // are GGG's 37 Maraketh castles without the destroyed #43, every Protected count within 14 of GGG's commanders, most within 3, and the four castles
+        // under full Power within 900 of 82,000 + 738,000 x relative strength: the game's top Power is 820,000 now).
+        [2] = "Solerai Manor",
+        [4] = "Shakari Refuge",
+        [5] = "Greatwolf Hold",
+        // The first letters were under a stream overlay in his picture ("T...whoa Keep"); Tawhoa is the one word of list 61 that fits.
+        [9] = "Tawhoa Keep",
+        [13] = "Valako Stronghold",
+        [22] = "Greatwolf Keep",
+        [24] = "Skothe Bastion",
+        [27] = "Rashi Bastion",
+        [31] = "Halani Refuge",
+        [36] = "Lundara Keep",
+        [38] = "Rashi Hold",
+        [40] = "Halani Stronghold",
+        [42] = "Solerai Keep",
+        [52] = "Fenumus Palace",
+        [53] = "Greatwolf Palace",
+        [67] = "Solerai Refuge",
+        [74] = "Lundara Redoubt",
+        [76] = "Ramako Fortress",
+        [79] = "Hrimnor Rampart",
+        [82] = "Asenath Hold",
+        [83] = "Hinekora Redoubt",
+        [84] = "Hrimnor Garrison",
+        [85] = "Lani Hua Acropolis",
+        [87] = "Tawhoa Redoubt",
+        [88] = "Tukohama Palace",
+        [96] = "Tasalio Palace",
     };
 }
