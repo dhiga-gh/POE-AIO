@@ -13,6 +13,10 @@ namespace PoE2PriceTool.App;
 /// pulls from the GitHub." It shows only in a git copy taken from GitHub (GitUpdates.FindRepo); its words say where the copy stands (GitUpdates.Check).
 /// When GitHub has updates, a press closes the app and starts tools/friend/pull-update.ps1, which pulls them, builds and opens the app again; the
 /// result is shown on the next start (data/update-result.json).
+/// Round 121 - an update Claude's updater (tools\update-app.ps1) waits to put in shows on the button too. Dillon 12-28 02:27 UTC: "I pressed the button
+/// to like check for the update, and it wasn't there. So why should I have to leave the app open? Like, why can't I just update through the GitHub?"
+/// VERIFIED 12-28 (GitUpdates.Check, pull-update.ps1): his copy is the folder Claude works and pushes from, so it always matches GitHub and the button
+/// said "Up to date" while the program he runs was older; his updates go in through update-app.ps1, which waited for 5 quiet minutes.
 /// </summary>
 public partial class MainWindow
 {
@@ -21,6 +25,8 @@ public partial class MainWindow
     string? _lastUpdateWords;
     DispatcherTimer? _updateTimer;
     bool _updateBusy;
+    DispatcherTimer? _waitingTimer;
+    string? _waitingRound;
 
     void StartUpdates()
     {
@@ -30,6 +36,13 @@ public partial class MainWindow
             ? (Environment.GetEnvironmentVariable("POE2PT_UPDATES_REPO") is { Length: > 0 } r ? r : null)
             : GitUpdates.FindRepo(AppContext.BaseDirectory);
         ShowLastUpdate();
+        // CLAUDE-CHOICE(update-waiting-look): the note of a waiting update (data\update-waiting.json) is looked for at the start and every 15 seconds - a
+        // file's presence, nothing sent anywhere | IMPLIES: the button lights within 15 s of Claude starting an update, and goes back within 15 s of it
+        // ending.
+        LookForWaitingUpdate();
+        _waitingTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
+        _waitingTimer.Tick += (_, _) => LookForWaitingUpdate();
+        _waitingTimer.Start();
         if (_updateRepo is null) return;
         _ = CheckUpdatesAsync(fetch: true, log: true);
         // CLAUDE-CHOICE(update-look-hourly): GitHub is asked at the start and then once an hour (a fetch, no download of the program until pressed) |
@@ -55,8 +68,61 @@ public partial class MainWindow
         finally { _updateBusy = false; }
     }
 
+    /// <summary>The round tools\update-app.ps1 waits to put in, from its note (data\update-waiting.json) while the script that wrote it still runs; else null.</summary>
+    string? WaitingUpdate()
+    {
+        var path = Paths.Data("update-waiting.json");
+        if (!File.Exists(path)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(path));
+            var round = doc.RootElement.GetProperty("round").GetString();
+            var pid = doc.RootElement.GetProperty("pid").GetInt32();
+            // A note left by a script that has ended (stopped, or the PC restarted) is not an update waiting. A check's made-up note names no script.
+            if (!TestMode)
+            {
+                using var p = Process.GetProcessById(pid);
+                if (p.HasExited || p.ProcessName is not ("powershell" or "pwsh")) return null;
+            }
+            return round is { Length: > 0 } ? round : "an update";
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or KeyNotFoundException or InvalidOperationException or ArgumentException or UnauthorizedAccessException
+                                       or System.ComponentModel.Win32Exception)
+        {
+            return null;
+        }
+    }
+
+    void LookForWaitingUpdate()
+    {
+        var round = WaitingUpdate();
+        if (round == _waitingRound) return;
+        _waitingRound = round;
+        if (round is not null) Log.Info($"Updates: {round} waits to go in (tools\\update-app.ps1): the Update button takes it.");
+        if (_updateState is { } s) ShowUpdateState(s);
+        else if (round is not null) ShowWaitingUpdate(round);
+        else UpdateButton.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>The button while an update waits: "Update", teal, its round in the tooltip.</summary>
+    void ShowWaitingUpdate(string round)
+    {
+        UpdateButton.Visibility = Visibility.Visible;
+        ShowUpdateCompact(false);
+        UpdateText.Text = "Update";
+        UpdateText.Foreground = (System.Windows.Media.Brush)FindResource("AccentTeal");
+        UpdateGlyph.Foreground = UpdateText.Foreground;
+        UpdateButton.ToolTip = $"An update is ready: {round}, the same as on GitHub.\nPress to put it in: POE AIO closes and opens again by itself in a few seconds."
+                               + (_lastUpdateWords is { } last ? "\nThe last update: " + last : "");
+    }
+
     void ShowUpdateState(GitUpdates.State s)
     {
+        if (_waitingRound is { } waitingRound)
+        {
+            ShowWaitingUpdate(waitingRound);
+            return;
+        }
         if (s.Kind is GitUpdates.Kind.NoGit or GitUpdates.Kind.NotAGitCopy)
         {
             UpdateButton.Visibility = Visibility.Collapsed;
@@ -114,6 +180,14 @@ public partial class MainWindow
 
     async void Update_Click(object sender, RoutedEventArgs e)
     {
+        // CLAUDE-CHOICE(update-takes-waiting-build): with an update waiting, the press takes it - the build Claude checked and pushed - rather than
+        // building this folder again (Claude's edits in progress live in it) | IMPLIES: in his copy a press puts the newest round in at once and the app
+        // opens again; a friend's git copy, with no update waiting, pulls from GitHub as before.
+        if (WaitingUpdate() is { } round)
+        {
+            TakeWaitingUpdate(round);
+            return;
+        }
         if (_updateRepo is not { } repo || _updateBusy) return;
         ShowUpdateCompact(false);
         UpdateText.Text = "Looking...";
@@ -161,6 +235,29 @@ public partial class MainWindow
         {
             Log.Error("updates", "the update did not start", ex);
             StatusText.Text = "Not updated: the update did not start (" + ex.Message + ").";
+        }
+    }
+
+    /// <summary>The press with an update waiting: data\update-now.json says it was his press, then the app closes; update-app.ps1 copies the update in
+    /// and opens the app again.</summary>
+    void TakeWaitingUpdate(string round)
+    {
+        if (TestMode)
+        {
+            StatusText.Text = $"(a check) Update pressed: {round} waits; the app would write update-now.json and close.";
+            return;
+        }
+        try
+        {
+            var press = new { pid = Environment.ProcessId, round, at = DateTime.Now.ToString("o") };
+            File.WriteAllText(Paths.Data("update-now.json"), JsonSerializer.Serialize(press));
+            Log.Info($"Updates: closing to take {round} (tools\\update-app.ps1 puts it in and opens the app again).");
+            Close();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Error("updates", "the waiting update was not taken", ex);
+            StatusText.Text = "Not updated: the press was not written (" + ex.Message + ").";
         }
     }
 
