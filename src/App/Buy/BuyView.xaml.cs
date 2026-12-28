@@ -586,7 +586,14 @@ public partial class BuyView : UserControl
             : "";
         var leftOut = r.Listings.Count < r.Fetched ? $", {r.Fetched - r.Listings.Count} left out ({(_resultIsTablets ? "yours, or some uses spent" : "yours, or short of the hits")})" : "";
         var regex = TravelRegex;
-        ResultNote.Text = counted + $"The {r.Fetched} cheapest fetched{leftOut}. "
+        // Round 129, Dillon 12-28 (a picture of Tier 15+, Rarity 3+, Effectiveness 2+, Item Rarity 1+, "8,734 listed - 2 shown"): "Why does this only show 2
+        // items? Is there actually, because there's only 2 items, there's only 2 waystones in existence at the moment on the market that meet this criteria?
+        // Seems hard to believe." VERIFIED in his log 13:40:08 to 13:42:05: the same search fetched 40 and showed 6 to 9 four times in a minute; from 13:41:04
+        // it fetched only its first 10 ("no more fetched now - the fetches left are kept for Travel presses and live finds"), and the page never said why.
+        var held = r.HeldBack
+            ? "The fetching stopped after this press's first 10: the searches of the last few minutes used up the share of the trade site's fetches the page may spend on its own (the rest is kept for Travel and live finds); Show more fetches 10 more. "
+            : "";
+        ResultNote.Text = counted + $"The {r.Fetched} cheapest fetched{leftOut}. " + held
                           + (!r.Instant ? "In person sellers: Whisper sends the trade site's whisper (copied for you when it cannot be sent)."
                               : regex is null ? "Instant buyout sellers: Travel to hideout takes you to the seller's hideout to buy."
                               : $"Instant buyout sellers: Travel to hideout takes you to the seller's hideout to buy, and puts this regex on your clipboard to paste in the seller's tab: {regex}"

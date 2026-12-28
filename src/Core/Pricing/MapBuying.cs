@@ -288,6 +288,9 @@ public sealed record BuyResult(string League, SearchResult Search, List<Listing>
     public int Retried { get; init; }
     /// <summary>Some asked hits are counted here, on the fetched listings: fewer may show than are listed.</summary>
     public bool Dropped => HereCounted.Count > 0;
+    /// <summary>Round 129: the last press's own fetching stopped after its first 10 because the monitors' share had no room (buy-extra-fetch-share), before
+    /// ShowAtLeast showed - the page says so, as the log did.</summary>
+    public bool HeldBack { get; set; }
     /// <summary>Instant buyout listings (Travel to hideout); else in person (Whisper).</summary>
     public bool Instant => Sellers == "securable";
 }
@@ -490,11 +493,12 @@ public sealed class MapBuyer(Engine e)
     {
         var shownBefore = r.Listings.Count;
         var fetchedBefore = r.Fetched;
+        r.HeldBack = false;
         do
         {
             var ids = r.Search.Ids.Skip(r.Fetched).Take(FetchEach).ToList();
             if (ids.Count == 0) return;
-            if (await fetch(ids, r.Fetched > fetchedBefore, ct) is not { } fetched) return;
+            if (await fetch(ids, r.Fetched > fetchedBefore, ct) is not { } fetched) { r.HeldBack = r.Fetched > fetchedBefore; return; }
             r.Fetched += ids.Count;
             r.Listings.AddRange(fetched.Where(l => (account.Length == 0 || !string.Equals(l.Account, account, StringComparison.OrdinalIgnoreCase)) && (r.Keep?.Invoke(l) ?? true)));
         }

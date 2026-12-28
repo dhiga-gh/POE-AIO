@@ -725,10 +725,14 @@ if (cmd == "buy-fetch-check")
     await Press(held);
     Check($"no room in the monitors' share: only the press's own fetch ({Calls()}); {held.Listings.Count} shown of {held.Fetched}, the rest kept for Travel and live finds",
         Calls() == "10" && held.Fetched == 10 && held.Listings.Count == 3);
+    // Round 129: the page says when the fetching stopped for the share (his 12-28 "Why does this only show 2 items?").
+    Check($"round 129: that press is marked held back ({held.HeldBack}), the earlier ones are not (Item Rarity {here.HeldBack}, the rarer ask {rare.HeldBack}, plain {plain.HeldBack})",
+        held.HeldBack && !here.HeldBack && !rare.HeldBack && !plain.HeldBack);
     room = true;
     await Press(held);
     Check($"Show more after that, room back: its first fetch is the press's own, then automatic ({Calls()}); {held.Listings.Count} shown of {held.Fetched}",
         Calls() == "10 10 auto 10 auto 10 auto" && held.Fetched == 50 && held.Listings.Count == 13);
+    Check($"round 129: with room back the mark is gone ({held.HeldBack})", !held.HeldBack);
     var shortList = Result(15, l => Num(l) % 20 == 0);
     await Press(shortList);
     Check($"a search with 15 listings: 10, then the last 5, then nothing more to fetch ({Calls()})", Calls() == "10 5 auto" && shortList.Fetched == 15);

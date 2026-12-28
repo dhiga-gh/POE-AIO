@@ -16,11 +16,12 @@ namespace PoE2PriceTool.App.Buy;
 /// The Buy maps page's check (round 98; a check run only, never in his app): Search is pressed on made-up listings instead of the trade site - POE2PT_BUY_FIXTURE
 /// names a file of fetch answers ("result" entries) - and the page's own query is written to the log (and to POE2PT_BUY_QUERY_OUT when set), so a query can
 /// be tried on the site by hand with the Cli. POE2PT_BUY_CHECK sets the page: "view=tablets;kind=Breach;rarity=rare;full=1;lines=stat_1:40,stat_2;uncommon=1;match=any"
-/// or "view=waystones;tier=15;hits=0,2,0,0;totals=0,0,20,0;rarity=rare;corrupted=false", and "sort=&lt;column header&gt;" sorts the listings by it (down).
+/// or "view=waystones;tier=15;hits=0,2,0,0;totals=0,0,20,0;rarity=rare;corrupted=false", and "sort=&lt;column header&gt;" sorts the listings by it (down); "held=1" (round 129) marks the result held back.
 /// </summary>
 public partial class BuyView
 {
     List<Listing>? _fixture;
+    bool _checkHeld; // round 129: "held=1" - the result as if the fetching stopped for the monitors' share (the note it gets)
 
     BuyResult CheckResult(JsonObject query, Func<Listing, bool> keep, string sellers, IReadOnlyList<int> site, IReadOnlyList<int> here)
     {
@@ -29,7 +30,7 @@ public partial class BuyView
         if (Environment.GetEnvironmentVariable("POE2PT_BUY_QUERY_OUT") is { Length: > 0 } outFile) File.WriteAllText(outFile, json);
         _fixture ??= LoadFixture();
         var shown = _fixture.Where(keep).ToList();
-        return new BuyResult("Standard", new SearchResult("", _fixture.Count, [.. _fixture.Select(l => l.Id)]), shown, sellers) { Fetched = _fixture.Count, SiteCounted = site, HereCounted = here };
+        return new BuyResult("Standard", new SearchResult("", _fixture.Count, [.. _fixture.Select(l => l.Id)]), shown, sellers) { Fetched = _fixture.Count, SiteCounted = site, HereCounted = here, HeldBack = _checkHeld };
     }
 
     static List<Listing> LoadFixture()
@@ -47,6 +48,7 @@ public partial class BuyView
         var set = script.Split(';', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Split('=', 2)).Where(p => p.Length == 2)
             .ToDictionary(p => p[0].Trim(), p => p[1].Trim(), StringComparer.OrdinalIgnoreCase);
         string Get(string k) => set.GetValueOrDefault(k, "");
+        _checkHeld = Get("held") == "1";
         void Pick(Panel pills, string tag) { if (pills.Children.OfType<RadioButton>().FirstOrDefault(r => (r.Tag as string ?? "") == tag) is { } r) r.IsChecked = true; }
         // round 99: "sellers=onlineleague" (in person), "total=5" (all pools' hits), "room=1" (room for another modifier)
         if (set.ContainsKey("sellers")) Pick(Sellers, Get("sellers"));
