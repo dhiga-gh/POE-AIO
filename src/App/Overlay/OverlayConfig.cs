@@ -22,6 +22,12 @@ public sealed class OverlayConfig
     /// CLAUDE-CHOICE(waystone-overlay-default-on): on when the file does not say - he asked for it | IMPLIES: it is there from the first start on.</summary>
     public bool Waystones { get; set; } = true;
 
+    /// <summary>On: on the Atlas the Logbook rumours panel reads the Uncharted Waters rumours and grades them (round 118, MainWindow.LogbookOverlay.cs). Off: the
+    /// screen is not read for it.
+    /// CLAUDE-CHOICE(logbook-overlay-default-on): on when the file does not say - he asked for it | IMPLIES: from the first start with round 118 the screen
+    /// is read when the pointer rests over the game (the row of tabs only, off the Atlas); Settings switches it off.</summary>
+    public bool Logbooks { get; set; } = true;
+
     static readonly JsonSerializerOptions Options = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -39,7 +45,10 @@ public sealed class OverlayConfig
         "//        against the best its item level allows, and a low / mid / high roll mark, until Alt is let go;\n" +
         "//        false: no key hook, nothing is sent to the game.\n" +
         "//   waystones   true: while the Waystones tab is open in the game, a button beside its page numbers highlights the Waystones worth picking out\n" +
-        "//        (Dillon 12-17 02:00 UTC: \"Put a button on the actual Waystone tab\"; Settings' \"Waystone button over the game\"); false: no button.\n";
+        "//        (Dillon 12-17 02:00 UTC: \"Put a button on the actual Waystone tab\"; Settings' \"Waystone button over the game\"); false: no button.\n" +
+        "//   logbooks   true: on the Atlas, the Uncharted Waters rumours (with a Logbook in the inventory) are read from the screen and graded in a panel\n" +
+        "//        (Dillon 12-27 22:41 UTC: \"Can we build an overlay that tells you what the bonuses are from said thing\"; Settings' \"Logbook rumours over the Atlas\");\n" +
+        "//        false: the screen is not read for it.\n";
 
     /// <summary>The saved switch; on when the file is not there, on with a warning when it has a mistake.</summary>
     public static OverlayConfig Load()

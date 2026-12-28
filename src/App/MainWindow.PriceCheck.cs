@@ -295,6 +295,7 @@ public partial class MainWindow
         ComeForwardCheck(); // check runs only, with POE2PT_FRONT_CHECK set (MainWindow.ComeForward.cs)
         StartWaystoneOverlay(); // the button on the game's Waystones tab (Overlay/MainWindow.WaystoneOverlay.cs): its Settings box, and the watch unless TestMode
         StartCastleOverlay(); // the castle arrows over the Atlas (Overlay/MainWindow.CastleOverlay.cs): on when the Castle war page left them on; never in TestMode
+        StartLogbookOverlay(); // round 118, the Logbook rumours over the Atlas (Overlay/MainWindow.LogbookOverlay.cs): its Settings box; in TestMode only its check
         StartAltOverlay(); // the Alt overlay (Overlay/MainWindow.AltOverlay.cs): its Settings box, and the overlay itself unless TestMode
         StartAgent(); // the agent (Agent/MainWindow.Agent.cs): its tool pipe, and the hot mic key unless TestMode
         if (TestMode) return; // a check run (--snapshot, --shot, --offscreen): no listening, so his own copy alone prices his Ctrl+C

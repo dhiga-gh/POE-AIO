@@ -3085,6 +3085,18 @@
                                                            Foreground="{StaticResource OnSurfaceMuted}" TextWrapping="Wrap"/>
                                             </StackPanel>
                                         </CheckBox>
+                                        <Rectangle Height="1" Fill="{StaticResource Outline}"/>
+                                        <!-- Round 118 - Dillon 12-27 22:41 UTC: "Can we build an overlay that tells you what the bonuses are from said thing and whether or not they're good
+                                             for optimal expeditioning inside of this game?" config/overlay.json's "logbooks" (on to start, CLAUDE-CHOICE(logbook-overlay-default-on));
+                                             its code is Overlay/MainWindow.LogbookOverlay.cs. A click saves it at once. -->
+                                        <CheckBox x:Name="LogbookOverlayBox" Click="LogbookOverlayBox_Click" Style="{StaticResource SetToggleRow}"
+                                                  ToolTip="On: with a Logbook in your inventory, rest the pointer on an Uncharted Waters icon on the Atlas and a panel at the game's left edge lists the Island Rumours the game shows there, with each one's zone, what is inside and its grade (ConquestCapped's 1.0 list), and whether the region is worth a Logbook. Every look at the same icon adds the rumours not seen yet, so taking the Logbook out and putting it back gathers them all. Windows' own text reader reads the screen when the pointer rests over the game (the Atlas's row of tabs first; the whole screen only on the Atlas); nothing is sent to the game and nothing read is kept but the rumours. Off: the screen is not read for it.">
+                                            <StackPanel>
+                                                <TextBlock Text="Logbook rumours over the Atlas" FontSize="{StaticResource LabelMd}" FontWeight="Medium"/>
+                                                <TextBlock Text="each rumour on an Uncharted Waters icon graded, gathered over every look (saved at once)" FontSize="{StaticResource LabelSm}" FontWeight="Medium"
+                                                           Foreground="{StaticResource OnSurfaceMuted}" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                        </CheckBox>
                                     </StackPanel>
                                 </Border>
                             </StackPanel>
