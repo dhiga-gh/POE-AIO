@@ -119,6 +119,9 @@ public partial class MainWindow
         Log.Info($"Price check, base switched: {entry.Title}: {from} -> {to.Name}; implicits: {(changes.Count == 0 ? "none" : string.Join("; ", changes))}; "
                  + (weapon is { } w ? $"damage worked out again: {w.Pdps?.ToString("0.#") ?? "-"} physical, {w.Edps?.ToString("0.#") ?? "-"} elemental, {w.Aps:0.##} attacks a second"
                      : switched.NoFigures ? "its defences or damage dropped (the new base's are not known)" : "no defences or damage"));
+        // Round 119: his later line changes are worked out from the item on its new base (FillCopiedFigures), not from the copy on the old one.
+        entry.LinesFrom = CopyItem(item);
+        entry.DamageWorkedOut = false;
         MarkChanged(entry);
     }
 

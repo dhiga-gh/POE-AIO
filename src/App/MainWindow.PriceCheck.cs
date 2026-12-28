@@ -34,6 +34,11 @@ public sealed class CheckEntry : INotifyPropertyChanged
     public bool CorruptedByYou { get; set; }
     /// <summary>Lines he changed the value of, each with its text before (Dillon 12-06 03:26: "players should be able to set them"), for the record.</summary>
     public Dictionary<ItemMod, string> ChangedFrom { get; } = [];
+    /// <summary>Round 119: the item as it was before his first change to it (its lines then, the numbers its copy showed), kept so a copied weapon's
+    /// damage is worked out again from them after each change (FillCopiedFigures); after Switch base, the item on its new base.</summary>
+    public TradeItem? LinesFrom { get; set; }
+    /// <summary>Round 119: a copied weapon's damage per second shown is worked out from his changed lines, not the copy's (FillCopiedFigures).</summary>
+    public bool DamageWorkedOut { get; set; }
     /// <summary>He added, removed or changed a line since the last price: the prices shown are of the item before, and the ticks show what "Search
     /// again" will search.</summary>
     public bool Dirty { get; set; }

@@ -1042,6 +1042,52 @@ public static partial class RuneAdjust
         return (dps, pdps, edps, aps);
     }
 
+    /// <summary>
+    /// A copied weapon's damage per second, physical and elemental, and its attacks a second, after he changes its lines on the price check (round 119).
+    /// Dillon 12-28 00:08 UTC: "I swapped the attack speed numbers on this item that I copied, and then when I did so, it didn't change the DPS, even
+    /// though the DPS would have changed because I lowered the attack speed. Can we fix this? So that it properly reflects it with the stats, instead of
+    /// just using the one that was copied."
+    /// `before` is the item as it was before his first change (the numbers its copy showed, the lines it had then), `now` the item with his lines.
+    /// When the game's files' base (`known`) gives the copy's own numbers from its copied lines (MadeWeapon), the new numbers are MadeWeapon's from his
+    /// lines - each end rounded as Path of Building does. Otherwise the base is worked back from the copy, as switch-base-figures does: its physical hit
+    /// over its own multiplier, less the physical damage its lines add; its elemental and chaos hits less theirs; its attacks a second over its own
+    /// speed increase. His lines are then put on that base.
+    /// CLAUDE-CHOICE(copied-weapon-lines): the lines counted are MadeWeapon's - added damage, local increased Physical Damage, local increased Attack
+    /// Speed, quality - and a weapon's local increased Fire / Cold / Lightning damage stays as copied | IMPLIES: changing such a line leaves elemental
+    /// damage as it was; lines as copied give the copy's own numbers back. Null: no attacks a second.
+    /// </summary>
+    public static (double? Dps, double? Pdps, double? Edps, double Aps)? WeaponAfterLines(TradeItem before, TradeItem now, PoE2PriceTool.GameFiles.WeaponInfo? known)
+    {
+        if (before.AttacksPerSecond <= 0) return null;
+        static bool Near(double? a, double? b) => a is null ? b is null : b is not null && Math.Abs(a.Value - b.Value) < 0.01;
+        if (known is not null && MadeWeapon(before, known) is { } fromFiles && Near(fromFiles.Pdps, before.Pdps) && Near(fromFiles.Edps, before.Edps)
+            && Math.Abs(fromFiles.Aps - before.AttacksPerSecond) < 0.005)
+            return MadeWeapon(now, known);
+        static List<ItemMod> Lines(TradeItem i) => i.Mods.Where(m => m.Kind != "pseudo").ToList();
+        static double Speed(List<ItemMod> lines) =>
+            lines.Select(m => LocalAttackSpeed().Match(m.Text)).Where(x => x.Success).Sum(x => double.Parse(x.Groups["v"].Value, CultureInfo.InvariantCulture));
+        static double Added(List<ItemMod> lines, Func<string, bool> kind) =>
+            lines.Select(m => AddedDamage().Match(m.Text)).Where(x => x.Success && kind(x.Groups["kind"].Value))
+                .Sum(x => (double.Parse(x.Groups["lo"].Value, CultureInfo.InvariantCulture) + double.Parse(x.Groups["hi"].Value, CultureInfo.InvariantCulture)) / 2);
+        static bool Physical(string k) => k.Equals("Physical", StringComparison.OrdinalIgnoreCase);
+        static bool Chaos(string k) => k.Equals("Chaos", StringComparison.OrdinalIgnoreCase);
+        static bool Elemental(string k) => !Physical(k) && !Chaos(k);
+        var was = Lines(before);
+        var next = Lines(now);
+        var aps = Math.Round(before.AttacksPerSecond / (1 + Speed(was) / 100) * (1 + Speed(next) / 100), 2, MidpointRounding.AwayFromZero);
+        var multiplierWas = (1 + Increased(was, "Physical Damage") / 100) * (1 + before.Quality / 100.0);
+        var multiplierNow = (1 + Increased(next, "Physical Damage") / 100) * (1 + now.Quality / 100.0);
+        var physicalBase = Math.Max(0, (before.Pdps ?? 0) / before.AttacksPerSecond / multiplierWas - Added(was, Physical));
+        var physicalHit = (physicalBase + Added(next, Physical)) * multiplierNow;
+        var elementalHit = Math.Max(0, (before.Edps ?? 0) / before.AttacksPerSecond - Added(was, Elemental)) + Added(next, Elemental);
+        var chaosWas = before.Dps is { } all ? Math.Max(0, all - (before.Pdps ?? 0) - (before.Edps ?? 0)) : 0;
+        var chaosHit = Math.Max(0, chaosWas / before.AttacksPerSecond - Added(was, Chaos)) + Added(next, Chaos);
+        double? pdps = physicalHit > 0 ? physicalHit * aps : null, edps = elementalHit > 0 ? elementalHit * aps : null;
+        var chaos = chaosHit * aps;
+        double? dps = pdps is null && edps is null && chaos <= 0 ? null : (pdps ?? 0) + (edps ?? 0) + chaos;
+        return (dps, pdps, edps, aps);
+    }
+
     /// <summary>A flat defence line of the item's own: "+194 to Armour", "+28 to maximum Energy Shield".</summary>
     [GeneratedRegex(@"^\+?[\d.]+ to (?:maximum )?(?<what>Armour|Evasion Rating|Energy Shield)$", RegexOptions.IgnoreCase)] private static partial Regex LocalFlat();
 

@@ -324,7 +324,7 @@ public partial class MainWindow
         // Hovering a figure lists its numbers (Dillon 12-15 02:2x UTC: "when you hover over armor, it says you all the numbers"), the same as the buttons
         // above the "At least" boxes (FigureNumbers).
         string FigureTip(string key) => string.Join("\n", FigureNumbers(item, key, planned.OwnFigures?.TryGetValue(key, out var o) == true ? o : null,
-            _e.Settings.Pricing.SimilarPercent, entry.SwitchedFrom is not null).Select(n => $"{n.Value:0}  {n.Caption}"));
+            _e.Settings.Pricing.SimilarPercent, WorkedOut(entry)).Select(n => $"{n.Value:0}  {n.Caption}"));
         if (attack)
             Figure("Damage per second", $"{item.Dps ?? 0:0}", TextColour(), 1.4, $"phys {item.Pdps ?? 0:0} · ele {item.Edps ?? 0:0}", tip: FigureTip("pdps"));
         // CLAUDE-CHOICE(figure-sub-as-copied): a defence's small word is "as copied" (or "in game" on a stash item), where it was the game's
@@ -895,7 +895,7 @@ public partial class MainWindow
                 // The price foot says at once that the price is of the item before (review P-F3); the box he types in is not redrawn.
                 if (CheckList.SelectedItem == entry) ShowCheckPrice(entry);
             };
-            var options = FigureNumbers(item, key, ownValue, pct, entry.SwitchedFrom is not null);
+            var options = FigureNumbers(item, key, ownValue, pct, WorkedOut(entry));
             if (options.Count > 0)
             {
                 // Round 46b - Dillon 12-15 07:20 UTC (00:20 his time): "the buttons aren't the same size. This is, like, meets none of our UI standards here. This is
@@ -995,8 +995,11 @@ public partial class MainWindow
     /// search's number, similarPercent of the item's own figure. A number the same as one before it (rounded) is left out.
     /// CLAUDE-CHOICE(figure-numbers-which): these five, in this order | IMPLIES: an item at 20% quality with no runes shows its own number once.
     /// </summary>
-    static List<(double Value, string Caption, string Tip)> FigureNumbers(TradeItem item, string key, double? ownValue, int pct, bool switched = false)
+    static List<(double Value, string Caption, string Tip)> FigureNumbers(TradeItem item, string key, double? ownValue, int pct, string? workedOut = null)
     {
+        // Round 119: workedOut is WorkedOut(entry) - "base" after Switch base, "lines" when a copied weapon's damage follows his changed lines.
+        var switched = workedOut == "base";
+        var byLines = workedOut == "lines" && key is "dps" or "pdps" or "edps";
         static double? Pick(RuneAdjust.Numbers n, string key) => key switch
         {
             "dps" => n.Dps > 0 ? n.Dps : null, "pdps" => n.Pdps, "edps" => n.Edps, "ar" => n.Armour, "ev" => n.Evasion, "es" => n.EnergyShield, _ => null,
@@ -1021,8 +1024,10 @@ public partial class MainWindow
             _ => item.SiteFigures && !elemental ? null : Pick(RuneAdjust.Of(item, false), key),
         };
         // Round 101: a weapon moved to another base (Switch base) has its damage worked out for that base, not copied from the game.
-        Add(shown, (switched ? "worked out" : item.SiteFigures ? "in game" : "as copied") + quality + (runesHere ? " · with its runes" : ""),
-            switched ? $"The item's damage worked out for its new base{(elemental ? "" : $", at its own {q}% quality")}{(runesHere ? ", its runes counted" : "")}."
+        // Round 119: a copied weapon whose lines he changed has its damage worked out from them (FillCopiedFigures).
+        Add(shown, (switched || byLines ? "worked out" : item.SiteFigures ? "in game" : "as copied") + quality + (runesHere ? " · with its runes" : ""),
+            byLines ? $"The item's damage worked out from its lines as you changed them, starting from the numbers it was copied with{(elemental ? "" : $", at its own {q}% quality")}{(runesHere ? ", its runes counted" : "")}."
+            : switched ? $"The item's damage worked out for its new base{(elemental ? "" : $", at its own {q}% quality")}{(runesHere ? ", its runes counted" : "")}."
                      : $"The item as {(item.SiteFigures ? "the game shows it" : "copied")}{(elemental ? "" : $", at its own {q}% quality")}{(runesHere ? ", its runes counted" : "")}.");
         var site = item.SiteFigures ? "as the trade site counts it" : raised ? "at 20% quality" : elemental ? "" : $"at {q}% quality";
         if (runesHere && (raised || item.SiteFigures))
@@ -1054,6 +1059,8 @@ public partial class MainWindow
     /// </summary>
     static void EnsureOwnItem(CheckEntry entry)
     {
+        // Round 119: every change to the item's lines comes through here first, so the item before his first change is kept for FillCopiedFigures.
+        entry.LinesFrom ??= CopyItem(entry.Item);
         if (entry.OwnItem) return;
         entry.Item = CopyItem(entry.Item);
         entry.OwnItem = true;
@@ -1157,6 +1164,7 @@ public partial class MainWindow
     void MarkChanged(CheckEntry entry)
     {
         FillMadeFigures(entry);
+        FillCopiedFigures(entry); // round 119: a copied weapon's damage follows his changed lines
         entry.Dirty = true;
         entry.Show(_e.Format);
         if (CheckList.SelectedItem == entry) ShowCheck(entry);
@@ -1177,14 +1185,48 @@ public partial class MainWindow
     {
         var item = entry.Item;
         if (!entry.Made || entry.MadeAny || item.Rarity == "Unique" || item.BaseType.Length == 0) return;
-        var weapon = (_newItemBases ?? []).FirstOrDefault(b => b.Weapon is not null && b.Name.Equals(item.BaseType, StringComparison.OrdinalIgnoreCase))?.Weapon
-                     ?? PoE2PriceTool.GameFiles.GameBasesSource.Get()?.Bases.FirstOrDefault(b => b.Weapon is not null && b.Name.Equals(item.BaseType, StringComparison.OrdinalIgnoreCase))?.Weapon;
-        if (RuneAdjust.MadeWeapon(item, weapon) is not { } made) return;
-        static bool Same(double? a, double? b) => a is null ? b is null : b is not null && Math.Abs(a.Value - b.Value) < 0.005;
-        if (Same(made.Dps, item.Dps) && Same(made.Pdps, item.Pdps) && Same(made.Edps, item.Edps) && Same(made.Aps, item.AttacksPerSecond)) return;
+        if (RuneAdjust.MadeWeapon(item, WeaponOf(item.BaseType)) is not { } made) return;
+        if (SameFigures(made, item)) return;
         entry.Item = CopyItem(item, made: made);
         Log.Info($"Price check, made weapon's damage: {entry.Title}: {made.Pdps?.ToString("0.#") ?? "-"} physical, {made.Edps?.ToString("0.#") ?? "-"} elemental, "
                  + $"{made.Dps?.ToString("0.#") ?? "-"} in all, {made.Aps:0.##} attacks a second");
+    }
+
+    /// <summary>A weapon base's numbers from the game's files (New item's list first), by its name; null for a base that is no weapon or not known.</summary>
+    PoE2PriceTool.GameFiles.WeaponInfo? WeaponOf(string baseType) =>
+        (_newItemBases ?? []).FirstOrDefault(b => b.Weapon is not null && b.Name.Equals(baseType, StringComparison.OrdinalIgnoreCase))?.Weapon
+        ?? PoE2PriceTool.GameFiles.GameBasesSource.Get()?.Bases.FirstOrDefault(b => b.Weapon is not null && b.Name.Equals(baseType, StringComparison.OrdinalIgnoreCase))?.Weapon;
+
+    /// <summary>True when worked-out weapon numbers are the item's own already (to the hundredth).</summary>
+    static bool SameFigures((double? Dps, double? Pdps, double? Edps, double Aps) f, TradeItem item)
+    {
+        static bool Same(double? a, double? b) => a is null ? b is null : b is not null && Math.Abs(a.Value - b.Value) < 0.005;
+        return Same(f.Dps, item.Dps) && Same(f.Pdps, item.Pdps) && Same(f.Edps, item.Edps) && Same(f.Aps, item.AttacksPerSecond);
+    }
+
+    /// <summary>"base" after Switch base, "lines" when a copied weapon's damage follows his changed lines, else null - FigureNumbers' caption.</summary>
+    static string? WorkedOut(CheckEntry entry) => entry.SwitchedFrom is not null ? "base" : entry.DamageWorkedOut ? "lines" : null;
+
+    /// <summary>
+    /// Round 119: a copied weapon's damage per second, physical and elemental, and its attacks a second, worked out again after every change to its
+    /// lines (MarkChanged), starting from the numbers its copy showed and the lines it had then (CheckEntry.LinesFrom; RuneAdjust.WeaponAfterLines).
+    /// Dillon 12-28 00:08 UTC: "So that it properly reflects it with the stats, instead of just using the one that was copied."
+    /// CLAUDE-CHOICE(copied-weapon-searched): the worked-out numbers become the item's own, as a made weapon's are (made-weapon-searched): the figures
+    /// row, the DPS boxes' starting numbers and "Search again" use them | IMPLIES: an attack speed or damage line he changes moves the DPS the next
+    /// search asks; a number he types in a box still wins; lines put back as copied give the copy's own numbers back.
+    /// </summary>
+    void FillCopiedFigures(CheckEntry entry)
+    {
+        var item = entry.Item;
+        if (entry.Made || entry.LinesFrom is not { } from || from.AttacksPerSecond <= 0) return;
+        if (RuneAdjust.WeaponAfterLines(from, item, WeaponOf(from.BaseType)) is not { } worked) return;
+        entry.DamageWorkedOut = !SameFigures(worked, from);
+        var now = entry.DamageWorkedOut ? worked : (from.Dps, from.Pdps, from.Edps, Aps: from.AttacksPerSecond);
+        if (SameFigures(now, item)) return;
+        entry.Item = CopyItem(item, made: now);
+        Log.Info($"Price check, copied weapon's damage worked out from its changed lines: {entry.Title}: {now.Pdps?.ToString("0.##") ?? "-"} physical, "
+                 + $"{now.Edps?.ToString("0.##") ?? "-"} elemental, {now.Dps?.ToString("0.##") ?? "-"} in all, {now.Aps:0.##} attacks a second "
+                 + $"(copied: {from.Pdps?.ToString("0.##") ?? "-"} physical, {from.AttacksPerSecond:0.##} a second)");
     }
 
     /// <summary>01l's quiet mark at a row's end (✎, ✕): no pill, the muted colour.</summary>
