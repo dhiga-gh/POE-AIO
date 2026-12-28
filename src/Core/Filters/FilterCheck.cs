@@ -30,8 +30,11 @@ public sealed record FilterCheckResult(int Items, int Drops, int Settings, int M
 /// </summary>
 public static partial class FilterChecker
 {
-    public static FilterCheckResult Run(FilterFile start, FilterFile made, FilterItems items, IReadOnlyCollection<FilterWish> wishes, FilterStyles? looks = null, CancellationToken ct = default, LevelBorders? borders = null)
+    public static FilterCheckResult Run(FilterFile start, FilterFile made, FilterItems items, IReadOnlyCollection<FilterWish> wishes, FilterStyles? looks = null, CancellationToken ct = default, LevelBorders? borders = null,
+        Func<FilterItem, string?, FilterPlace, IEnumerable<FilterDrop>>? dropsOf = null, int keep = 40)
     {
+        // dropsOf and keep: the audit (round 123, filter-audit) checks more drops than the ordinary ones and keeps every miss; the app leaves both as they are.
+        dropsOf ??= FilterDrops.Ordinary;
         var levels = borders ?? LevelBorders.Off;
         var styles = looks ?? FilterStyles.None;
         var before = new FilterSim(start);
@@ -67,7 +70,7 @@ public static partial class FilterChecker
                         var was = before.Show(d, styles.Count == 0 ? null : r => styles.Over(r, item, rarity));
                         return byLevel ? was.WithBorder(levels.Of(d.ItemLevel)) : was;
                     }
-                    foreach (var d in FilterDrops.Ordinary(item, rarity, place))
+                    foreach (var d in dropsOf(item, rarity, place))
                     {
                         drops++;
                         var now = after.Show(d);
@@ -116,7 +119,7 @@ public static partial class FilterChecker
                         if (wanted == null) continue;
                         missed++;
                         if (part != null || floored) failed.Add(raw!); else if (wish == null) others++; else failed.Add(wish);
-                        if (misses.Count < 40)
+                        if (misses.Count < keep)
                             misses.Add(new FilterMiss(item.Name, rarity, d.AreaLevel, d.ItemLevel, d.Tier, wanted, now.Shown ? $"{FilterShelves.Of(now)} ({now.By?.Tag ?? "no rule"})" : $"nothing ({now.By?.Tag})"));
                     }
                 }
@@ -131,7 +134,7 @@ public static partial class FilterChecker
             if (!before.Show(d).Shown || after.Show(d) is { Shown: true }) continue;
             missed++;
             others++;
-            if (misses.Count < 40) misses.Add(new FilterMiss(d.Item.Name, d.Rarity, d.AreaLevel, d.ItemLevel, d.Tier, d.Sockets > 0 ? $"shown: {d.Sockets} sockets is exceptional" : $"shown: quality {d.Quality} is exceptional", $"nothing ({after.Show(d).By?.Tag})"));
+            if (misses.Count < keep) misses.Add(new FilterMiss(d.Item.Name, d.Rarity, d.AreaLevel, d.ItemLevel, d.Tier, d.Sockets > 0 ? $"shown: {d.Sockets} sockets is exceptional" : $"shown: quality {d.Quality} is exceptional", $"nothing ({after.Show(d).By?.Tag})"));
         }
         var faults = Faults(made, items.Names);
         return new FilterCheckResult(items.All.Count, drops, wishes.Count + styles.Count, missed, misses, faults) { Failed = others == 0 && faults.Count == 0 ? [.. failed] : [] };
@@ -142,9 +145,10 @@ public static partial class FilterChecker
     /// that is off shows nothing; every other shows exactly as it did.
     /// </summary>
     public static FilterCheckResult Run(FilterFile start, FilterFile shown, FilterFile made, FilterItems items, IReadOnlyCollection<FilterWish> wishes, FilterStyles? looks, LevelBorders? borders,
-        IReadOnlyCollection<BracketOff> off, CancellationToken ct = default)
+        IReadOnlyCollection<BracketOff> off, CancellationToken ct = default, Func<FilterItem, string?, FilterPlace, IEnumerable<FilterDrop>>? dropsOf = null, int keep = 40)
     {
-        var first = Run(start, shown, items, wishes, looks, ct, borders);
+        var first = Run(start, shown, items, wishes, looks, ct, borders, dropsOf, keep);
+        dropsOf ??= FilterDrops.Ordinary;
         if (off.Count == 0 && ReferenceEquals(shown, made)) return first;
         var (before, after) = (new FilterSim(shown), new FilterSim(made));
         var misses = first.Misses.ToList();
@@ -157,14 +161,14 @@ public static partial class FilterChecker
                 // No rule of that pass can decide it, and none of its brackets is off: the rules it falls through are the same ones as before.
                 if (!off.Any(o => o.Holds(item, rarity)) && !after.RulesOf(item, rarity).Any(r => r.Type == BracketOff.OwnType)) continue;
                 foreach (var place in new[] { FilterPlace.Maps, FilterPlace.Campaign })
-                    foreach (var d in FilterDrops.Ordinary(item, rarity, place))
+                    foreach (var d in dropsOf(item, rarity, place))
                     {
                         drops++;
                         var (was, now) = (before.Show(d), after.Show(d));
                         var wanted = BracketOff.Hides(off, item, rarity, place, was) ? now.Shown ? "hidden with its bracket" : null : was.SameAs(now) ? null : "as before its bracket was hidden";
                         if (wanted == null) continue;
                         missed++;
-                        if (misses.Count < 40) misses.Add(new FilterMiss(item.Name, rarity, d.AreaLevel, d.ItemLevel, d.Tier, wanted, now.Shown ? $"{FilterShelves.Of(now)} ({now.By?.Tag ?? "no rule"})" : $"nothing ({now.By?.Tag})"));
+                        if (misses.Count < keep) misses.Add(new FilterMiss(item.Name, rarity, d.AreaLevel, d.ItemLevel, d.Tier, wanted, now.Shown ? $"{FilterShelves.Of(now)} ({now.By?.Tag ?? "no rule"})" : $"nothing ({now.By?.Tag})"));
                     }
             }
         }
@@ -175,14 +179,14 @@ public static partial class FilterChecker
             drops++;
             if (!started.Show(d).Shown || after.Show(d) is { Shown: true }) continue;
             missed++;
-            if (misses.Count < 40) misses.Add(new FilterMiss(d.Item.Name, d.Rarity, d.AreaLevel, d.ItemLevel, d.Tier, d.Sockets > 0 ? $"shown: {d.Sockets} sockets is exceptional" : $"shown: quality {d.Quality} is exceptional", $"nothing ({after.Show(d).By?.Tag})"));
+            if (misses.Count < keep) misses.Add(new FilterMiss(d.Item.Name, d.Rarity, d.AreaLevel, d.ItemLevel, d.Tier, d.Sockets > 0 ? $"shown: {d.Sockets} sockets is exceptional" : $"shown: quality {d.Quality} is exceptional", $"nothing ({after.Show(d).By?.Tag})"));
         }
         // Exceptional pieces in the look of their base's bracket (FilterExceptionalLooks: his T141 = A, and 12-18 04:38 UTC "make exceptioonal sockets red
         // backgrounds"), at every level and tier.
         var (lookDrops, lookMissed, lookMisses) = FilterExceptionalLooks.Check(made, items, ct);
         drops += lookDrops;
         missed += lookMissed;
-        foreach (var m in lookMisses) if (misses.Count < 40) misses.Add(m);
+        foreach (var m in lookMisses) if (misses.Count < keep) misses.Add(m);
         var faults = Faults(made, items.Names);
         return new FilterCheckResult(first.Items, drops, first.Settings + off.Count, missed, misses, faults) { Failed = missed == first.MissCount && faults.Count == 0 ? first.Failed : [] };
     }

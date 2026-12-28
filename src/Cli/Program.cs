@@ -1191,6 +1191,8 @@ switch (cmd)
         return FilterShownCommand.Run([.. args.Skip(1)]);
     case "filter-why":
         return FilterWhyCommand.Run([.. args.Skip(1)]);
+    case "filter-audit":
+        return FilterAuditCommand.Run([.. args.Skip(1)]);
     case "update-check":
     {
         // Round 92: where a git copy stands against GitHub, as the Update button sees it. update-check <copy folder> [--fetch]
