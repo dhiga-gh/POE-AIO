@@ -20,7 +20,13 @@ namespace PoE2PriceTool.Pricing;
 /// </summary>
 public sealed class TrackedUniques(Engine e)
 {
-    public static readonly IReadOnlyList<string> Names = ["Headhunter", "Mageblood"];
+    /// <summary>Every unique the app can track, in the title bar's order. Round 130 (Dillon 12-28: "I also wanted to add one for an uncorrupted temporalis.
+    /// But then let's make it so you can toggle them in the settings."): Temporalis added; each is switched on or off in Settings (Settings.TrackedUniquesOff).
+    /// Temporalis is on two bases (Silk Robe, Runemastered Silk Robe), so its search names the unique alone, as a price check of it does (QueryFor).</summary>
+    public static readonly IReadOnlyList<string> All = ["Headhunter", "Mageblood", "Temporalis"];
+
+    /// <summary>The tracked uniques switched on in Settings, in All's order: the hourly searches and the title bar take only these.</summary>
+    public IReadOnlyList<string> On => [.. All.Where(n => !e.Settings.TrackedUniquesOff.Contains(n, StringComparer.OrdinalIgnoreCase))];
 
     /// <summary>A name's key in the history file, and the key of how many were listed then.</summary>
     public static string IdOf(string name) => "unique:" + name;
@@ -86,7 +92,7 @@ public sealed class TrackedUniques(Engine e)
         if (e.Rates.All.Count <= 1 || Interlocked.Exchange(ref _busy, 1) == 1) return;
         try
         {
-            foreach (var name in Names.Where(Needed).ToList())
+            foreach (var name in On.Where(Needed).ToList())
             {
                 var league = e.Settings.League;
                 Look look;

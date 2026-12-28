@@ -475,7 +475,7 @@ public partial class MainWindow
     void OpenHistoryForCheck(IEnumerable<HeaderTile> tiles)
     {
         if (_historyCheckOpened || Environment.GetEnvironmentVariable("POE2PT_HISTORY_OPEN") is not { Length: > 0 } want) return;
-        if (TrackedUniques.Names.Contains(want))
+        if (TrackedUniques.All.Contains(want))
         {
             _historyCheckOpened = true;
             Dispatcher.BeginInvoke(() => OpenPriceHistory(want, TrackedUniques.IdOf(want), "divine", unique: true), DispatcherPriority.ApplicationIdle);

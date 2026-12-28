@@ -2707,6 +2707,7 @@ public partial class MainWindow : Window
         // TM13 and TM18 (Dillon 12-06 16:48): "load all this data immediately" / "like performance mode would be great".
         LoadAllAtStartBox.IsChecked = _e.Settings.LoadAllAtStart;
         PerformanceModeBox.IsChecked = _e.Settings.PerformanceMode;
+        FillTrackedUniqueRows(); // round 130: a switch a tracked unique (MainWindow.Header.cs)
         // T67 (his 12-07 16:1x UTC): put in use here too, so the start and Reload apply it (MainWindow.StayActive.cs)
         StayActiveBox.IsChecked = _e.Settings.StayActive;
         ApplyStayActive(_e.Settings.StayActive);
@@ -2795,6 +2796,8 @@ public partial class MainWindow : Window
         // TM13: read when the app opens (the T session's loading). TM18: the aurora holds still at once.
         _e.Settings.LoadAllAtStart = LoadAllAtStartBox.IsChecked == true;
         _e.Settings.PerformanceMode = PerformanceModeBox.IsChecked == true;
+        // Round 130: the uniques switched off; the title bar and the hourly searches follow below (RefreshTrackedUniques).
+        _e.Settings.TrackedUniquesOff = [.. TrackedUniquesList.Children.OfType<CheckBox>().Where(c => c.IsChecked != true).Select(c => (string)c.Tag)];
         _e.Settings.StayActive = StayActiveBox.IsChecked == true; // T67: in use at once (ApplyStayActive below)
         // D-93: read at the next ping; the tabs' Auto travel notes say it at once. D-96: read each time an offer box opens.
         _e.Settings.AutoWhisper = AutoWhisperBox.IsChecked == true;
@@ -2823,6 +2826,7 @@ public partial class MainWindow : Window
         if (notSaved is null) CloseSettings(); // saved: the pop-up closes (mock-up 08); what follows is told in the status line as well as the note
         _agent?.ApplySettings(); // the agent's hot mic key read again (Agent/MainWindow.Agent.cs)
         ApplyBackgroundTables(); // round 99: a table build switched off stops now, one switched on starts (MainWindow.WaystonePage.cs)
+        ShowTrackedUniques(); RefreshTrackedUniques(); // round 130: a unique switched off leaves the title bar now; one switched on is searched now if this hour has no price of it
         _e.FindGame();
         ShowGameFolder();
         ShowThreshold();

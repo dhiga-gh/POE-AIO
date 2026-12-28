@@ -86,6 +86,15 @@ public sealed class Settings
     public bool StayActive { get; set; } = true;
 
     /// <summary>
+    /// Round 130: the tracked uniques (TrackedUniques.All) switched off in Settings - their hourly search stops and the title bar leaves them out. Dillon
+    /// 12-28: "I want you to add settings for which uniques we're tracking. So like Headhunter, Mageblood, and then I also wanted to add one for an
+    /// uncorrupted temporalis. But then let's make it so you can toggle them in the settings."
+    /// CLAUDE-CHOICE(tracked-uniques-off-list): settings.json keeps the names turned off, not those on | IMPLIES: a settings.json without it tracks all
+    /// three (Temporalis starts on), and a unique added to the list later starts on.
+    /// </summary>
+    public List<string> TrackedUniquesOff { get; set; } = [];
+
+    /// <summary>
     /// Read the Compendium, the campaign guide and every picture the pages show once, at the app's start, instead of when a page first asks (Dillon
     /// 12-06 16:48: "maybe like a setting as well to get it to like load all this data immediately. And if it causes a bunch of lag, then like, and a
     /// bunch of RAM usage out of this app, then we can do what we've done here, which is like the dynamic loading").

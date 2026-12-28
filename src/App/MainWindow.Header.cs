@@ -490,7 +490,7 @@ public partial class MainWindow
         var ways = new[] { (Row: UniquesRow, Art: 28.0, Change: true), (Row: UniquesRowNarrow, Art: 18.0, Change: true), (Row: UniquesRowSmall, Art: 18.0, Change: false) };
         foreach (var way in ways) way.Row.Children.Clear();
         var said = new List<string>();
-        foreach (var name in TrackedUniques.Names)
+        foreach (var name in _e.TrackedUniques.On) // round 130: the ones switched on in Settings (Headhunter, Mageblood, Temporalis)
         {
             var id = TrackedUniques.IdOf(name);
             var saved = _e.TrackedUniques.History.Hourly(id);
@@ -547,7 +547,7 @@ public partial class MainWindow
             {
                 var content = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
                 var art = QuickRateArt(name, new Thickness(0, 0, 4, 0));
-                art.Width = artWide;
+                art.Width = WideArt(name) ? artWide : 18; // round 130: a belt is twice as wide as high; Temporalis (a robe) is taller than wide
                 content.Children.Add(art);
                 content.Children.Add(new TextBlock
                 {
@@ -577,10 +577,42 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>The belts (Headhunter, Mageblood) are drawn wide; every other tracked unique in an 18 px square.</summary>
+    static bool WideArt(string name) => name is "Headhunter" or "Mageblood";
+
+    /// <summary>
+    /// Round 130: the Settings pop-up's switches, one a tracked unique (TrackedUniques.All), on unless Settings.TrackedUniquesOff names it. Dillon 12-28:
+    /// "I want you to add settings for which uniques we're tracking. So like Headhunter, Mageblood, and then I also wanted to add one for an uncorrupted
+    /// temporalis. But then let's make it so you can toggle them in the settings." Save reads them back (SaveSettings_Click).
+    /// </summary>
+    void FillTrackedUniqueRows()
+    {
+        TrackedUniquesList.Children.Clear();
+        foreach (var name in TrackedUniques.All)
+        {
+            if (TrackedUniquesList.Children.Count > 0) TrackedUniquesList.Children.Add(new Border { Height = 1, Background = (Brush)FindResource("Outline") });
+            var bases = _e.TradeItems?.UniqueBasesOf(name) is { Count: > 0 } b ? string.Join(" or ", b) + ", " : "";
+            var words = new StackPanel();
+            var title = new TextBlock { Text = name, FontWeight = FontWeights.Medium };
+            title.SetResourceReference(TextBlock.FontSizeProperty, "LabelMd");
+            var sub = new TextBlock { Text = bases + "not corrupted", FontWeight = FontWeights.Medium, TextWrapping = TextWrapping.Wrap };
+            sub.SetResourceReference(TextBlock.FontSizeProperty, "LabelSm");
+            sub.SetResourceReference(TextBlock.ForegroundProperty, "OnSurfaceMuted");
+            words.Children.Add(title);
+            words.Children.Add(sub);
+            TrackedUniquesList.Children.Add(new CheckBox
+            {
+                Style = (Style)FindResource("SetToggleRow"), Tag = name, Content = words,
+                IsChecked = !_e.Settings.TrackedUniquesOff.Contains(name, StringComparer.OrdinalIgnoreCase),
+                ToolTip = $"On: the cheapest {name} that is not corrupted is searched once an hour and shown in the title bar, with its price history. Off: no search, and it leaves the title bar (the prices saved so far are kept).",
+            });
+        }
+    }
+
     string _uniquesLogged = "";
     bool _uniquesListening;
 
-    /// <summary>The two uniques' searches of this hour, beside a look for new exchange prices (at start, every 10 minutes, Refresh); none in a check run.</summary>
+    /// <summary>The tracked uniques' searches of this hour (those switched on in Settings), beside a look for new exchange prices (at start, every 10 minutes, Refresh); none in a check run.</summary>
     void RefreshTrackedUniques()
     {
         if (!_uniquesListening)
@@ -615,7 +647,7 @@ public partial class MainWindow
         try
         {
             // a unique's picture is found by its own map (round 52: Headhunter and Mageblood), every other name's by the items'
-            var found = TrackedUniques.Names.Contains(name) ? PoE2PriceTool.App.Art.GameArtImages.ForUniqueAsync(name) : PoE2PriceTool.App.Art.GameArtImages.ForNameAsync(name);
+            var found = TrackedUniques.All.Contains(name) ? PoE2PriceTool.App.Art.GameArtImages.ForUniqueAsync(name) : PoE2PriceTool.App.Art.GameArtImages.ForNameAsync(name);
             if (await found is not { } picture) return;
             if (Equals(image.Tag, name)) image.Source = picture;
         }

@@ -2904,6 +2904,16 @@
                                     <Ellipse x:Name="GameFolderDot" DockPanel.Dock="Left" Width="8" Height="8" Margin="0,4,8,0" VerticalAlignment="Top" Fill="{StaticResource Live}"/>
                                     <TextBlock x:Name="GameFolderNote" FontSize="{StaticResource LabelSm}" FontWeight="Medium" Foreground="{StaticResource Live}" TextWrapping="Wrap"/>
                                 </DockPanel>
+                                <!-- Round 130, Dillon 12-28: "I want you to add settings for which uniques we're tracking. So like Headhunter, Mageblood, and then I also
+                                     wanted to add one for an uncorrupted temporalis. But then let's make it so you can toggle them in the settings."
+                                     Settings.TrackedUniquesOff (settings.json trackedUniquesOff); one switch a unique, made from TrackedUniques.All
+                                     (FillTrackedUniqueRows, MainWindow.Header.cs), saved with Save.
+                                     CLAUDE-CHOICE(tracked-uniques-in-account-card): the list sits in the Account and game card, under the game folder | IMPLIES: the top
+                                     row of cards is three switches taller; the pop-up scrolls as before. -->
+                                <TextBlock Text="Uniques tracked - each one's uncorrupted price in the title bar, searched every hour" Style="{StaticResource SetLabel}" Margin="0,16,0,6"/>
+                                <Border CornerRadius="{StaticResource RadiusMd}" BorderBrush="{StaticResource Outline}" BorderThickness="1">
+                                    <StackPanel x:Name="TrackedUniquesList"/>
+                                </Border>
                             </StackPanel>
                         </Border>
 

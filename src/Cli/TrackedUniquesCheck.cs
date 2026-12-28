@@ -16,11 +16,25 @@ static class TrackedUniquesCheck
         void Say(string what, bool ok, string got) { Console.WriteLine($"{(ok ? "ok  " : "FAIL")} {what}: {got}"); if (!ok) bad++; }
         static string N(double? v) => v?.ToString("0.####", CultureInfo.InvariantCulture) ?? "none";
 
-        foreach (var name in TrackedUniques.Names)
+        foreach (var name in TrackedUniques.All)
         {
             var q = e.TrackedUniques.QueryFor(name).ToJsonString();
             Say($"{name}'s search", q.Contains($"\"name\":\"{name}\"") && q.Contains("\"corrupted\":{\"option\":\"false\"}") && q.Contains("\"price\":\"asc\""), q);
         }
+        // Round 130 (his 12-28 "let's make it so you can toggle them in the settings"): Temporalis is on two bases, so its search names the unique alone;
+        // the uniques switched off in Settings are left out of the searches and the title bar (On). Settings are changed in memory only and put back.
+        var temporalis = e.TrackedUniques.QueryFor("Temporalis").ToJsonString();
+        Say("Temporalis on its two bases, searched by name", (e.TradeItems?.UniqueBasesOf("Temporalis").Count ?? 0) != 1 ? !temporalis.Contains("\"type\"") : temporalis.Contains("\"type\""),
+            $"bases {string.Join(" / ", e.TradeItems?.UniqueBasesOf("Temporalis") ?? [])}");
+        var wasOff = e.Settings.TrackedUniquesOff;
+        e.Settings.TrackedUniquesOff = [];
+        var allOn = string.Join(", ", e.TrackedUniques.On);
+        e.Settings.TrackedUniquesOff = ["mageblood"];
+        var oneOff = string.Join(", ", e.TrackedUniques.On);
+        e.Settings.TrackedUniquesOff = [.. TrackedUniques.All];
+        var noneOn = e.TrackedUniques.On.Count;
+        e.Settings.TrackedUniquesOff = wasOff;
+        Say("the switches", allOn == "Headhunter, Mageblood, Temporalis" && oneOff == "Headhunter, Temporalis" && noneOn == 0, $"all on: {allOn}; Mageblood off: {oneOff}; all off: {noneOn} on");
 
         const string League = "uniques-check";
         var hour = new DateTime(DateTime.UtcNow.Year, DateTime.UtcNow.Month, DateTime.UtcNow.Day, DateTime.UtcNow.Hour, 0, 0, DateTimeKind.Utc);
