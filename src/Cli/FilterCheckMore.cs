@@ -178,6 +178,27 @@ static class FilterCheckMore
             say(await Refused(() => again.OpenAsync("No such filter")), "a name that is nothing is refused");
             say(File.ReadAllText(Path.Combine(folder, file.Name)) == file.Text, "the filter he started from is untouched");
             await again.WaitAsync();
+
+            // Round 126 (T174, Dillon 12-28 17:15 UTC: "just place them into those tiers"): what NeverSink's newest kept filter places and this one does not
+            // know yet is placed by itself, as one step, and only once.
+            await again.OpenAsync($"POE AIO - {stem}");
+            await again.WaitAsync();
+            await again.LookUpstreamAsync(mayFetch: false);
+            if (again.Upstream == null) Console.WriteLine("     no kept NeverSink filter of this type: placing by itself is not checked");
+            else
+            {
+                var want = again.FromUpstream().Select(c => c.Item).Distinct().ToList();
+                var steps = again.Plan.Steps.Count;
+                var placed = await again.PlaceNewAsync();
+                await again.WaitAsync();
+                var second = await again.PlaceNewAsync();
+                say(want.Count > 0 && placed.SequenceEqual(want) && again.FromUpstream().Count == 0 && second.Count == 0 && again.Plan.Steps.Count == steps + 1
+                    && again.Plan.PlacedNew.SequenceEqual(want) && again.Check is { Right: true }, $"new items placed by themselves as NeverSink's newest has them, once: {FilterEditor.Listed(placed)}");
+                var undone = await again.UndoAsync();
+                await again.WaitAsync();
+                var third = await again.PlaceNewAsync();
+                say(undone != null && again.FromUpstream().Count > 0 && third.Count == 0, $"undone (\"{undone}\"): back on New, and not placed again by themselves");
+            }
         }
         finally
         {

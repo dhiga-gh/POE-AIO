@@ -78,6 +78,13 @@ public partial class FilterView : UserControl
                 Refresh();
                 // NeverSink's newest once a day, to place what his filter does not know yet; a check run reads only the kept copy.
                 await Editor.LookUpstreamAsync(mayFetch: !_host.Test);
+                // Round 126 (T174): what NeverSink's newest places and his filter does not know yet is placed by itself, once (FilterEditor.PlaceNewAsync).
+                try
+                {
+                    if (await Editor.PlaceNewAsync() is { Count: > 0 } placed)
+                        Say($"New item{(placed.Count == 1 ? "" : "s")} placed as NeverSink's newest filter has {(placed.Count == 1 ? "it" : "them")}: {FilterEditor.Listed(placed)}. Undo takes {(placed.Count == 1 ? "it" : "them")} back; Save writes {(placed.Count == 1 ? "it" : "them")} to the game.");
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Error("Loot filter", "the new items were not placed", ex); }
             }
         }
         catch (FilterException ex) { Say(ex.Message); }

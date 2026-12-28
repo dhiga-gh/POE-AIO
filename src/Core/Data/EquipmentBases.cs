@@ -70,8 +70,25 @@ public static class EquipmentBases
                 art = _art ??= LoadArt();
             }
         if (art != null && art.TryGetValue(baseName, out var e)) return e;
-        return GameArt.TryGetValue(baseName, out var g) ? g : null;
+        return GameArt.TryGetValue(baseName, out var g) ? g : FileArt(baseName);
     }
+
+    /// <summary>
+    /// Round 126 (T174): an item neither RePoE's list nor New item knows (12-28: the new essences, Bat Idol, the new omens and Vision Runes on the Loot filter
+    /// page) takes its art from the game's own files (data/game/bases.json), and no class (ClassFor stays RePoE's). VERIFIED 12-28: the page drew them blank.
+    /// </summary>
+    static (string Art, string Class)? FileArt(string name)
+    {
+        if (PoE2PriceTool.GameFiles.GameData.Current?.Bases is not { } bases) return null;
+        var map = _fileArt;
+        if (map == null || !ReferenceEquals(map.Of, bases))
+            _fileArt = map = new FileArtMap(bases, bases.Bases.Where(b => b.Art.Length > 0 && b.Name.Length > 0).GroupBy(b => b.Name, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(x => x.Key, x => x.First().Art, StringComparer.OrdinalIgnoreCase));
+        return map.Art.TryGetValue(name, out var art) ? (art, "") : null;
+    }
+
+    sealed record FileArtMap(BasesFile Of, Dictionary<string, string> Art);
+    static FileArtMap? _fileArt;
 
     /// <summary>The art and class of the game files' bases RePoE does not list (1.0's new bases: Skinning Knife ...), kept as LoadGame reads them, so
     /// ArtFor and ClassFor know a base New item offers.</summary>

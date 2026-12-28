@@ -45,6 +45,52 @@ public static class FilterUpstream
         }
     }
 
+    // ---- NeverSink's newest item list (round 126, T174) ----
+
+    /// <summary>
+    /// Round 126, Dillon 12-28 17:15 UTC (T174): "It should add itself T174. I mean, I'd love to build a method for us to check against like the never sync GitHub
+    /// to see when he adds new items and then just place them into those tiers. There's like a sync function for that. I don't want to, again, copy his loop
+    /// filter, but I do want to merge in the things." NeverSink's own list of what a filter can name (FilterBlade's BaseTypes.csv, MIT, the one built into the
+    /// app came from 12-16) is kept up on GitHub by his "sync from FB to GitHub" commits (12-23 and 12-25 since: Bat Idol, Bloodbound Essence, Essence of
+    /// the Sanguar, Studded Boots, Enriched Crimson and Enriched Bloodstone Amulet). Fetched as his filter is, at most once a day, kept in data/filters;
+    /// FilterItems merges in the names the built-in list lacks.
+    /// CLAUDE-CHOICE(upstream-list-once-a-day): the list is fetched with his filter, once a day, when the Loot filter page opens | IMPLIES: an item NeverSink
+    /// adds today is on the page by tomorrow at the latest.
+    /// </summary>
+    public static string ListFile => Paths.Data("filters", "neversink BaseTypes.csv");
+
+    /// <summary>The kept list's text, whatever its age; null when there is none or it is no item list.</summary>
+    public static string? KeptList()
+    {
+        try { return File.Exists(ListFile) && File.ReadAllText(ListFile) is var t && t.StartsWith("Class,BaseType,", StringComparison.Ordinal) ? t : null; }
+        catch (IOException) { return null; }
+    }
+
+    /// <summary>Fetches NeverSink's newest list when the kept one is a day old or missing: true when the kept file changed (the items are to be made
+    /// again). A failed fetch keeps the kept one (logged), never an error.</summary>
+    public static async Task<bool> LatestListAsync(CancellationToken ct = default)
+    {
+        var file = ListFile;
+        if (File.Exists(file) && DateTime.UtcNow - File.GetLastWriteTimeUtc(file) < Fresh) return false;
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("PoE2PriceTool/0.1");
+            var text = await http.GetStringAsync("https://raw.githubusercontent.com/NeverSinkDev/FilterBlade-Public-Assets/main/FbPoe2Configs/BaseTypes.csv", ct).ConfigureAwait(false);
+            var rows = text.Split('\n').Length;
+            if (!text.StartsWith("Class,BaseType,", StringComparison.Ordinal) || rows < 1000) throw new InvalidDataException($"what GitHub gave is no item list ({rows} lines)");
+            var before = File.Exists(file) ? await File.ReadAllTextAsync(file, ct).ConfigureAwait(false) : null;
+            await File.WriteAllTextAsync(Paths.EnsureParent(file), text, ct).ConfigureAwait(false);
+            Log.Info($"Loot filter: NeverSink's item list fetched from GitHub ({rows} lines{(before == text ? ", as kept" : "")})");
+            return before != text;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException || ex is OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            Log.Warn($"Loot filter: NeverSink's newest item list was not fetched ({ex.Message})");
+            return false;
+        }
+    }
+
     /// <summary>
     /// The items no rule of his filter names yet (the "New" shelf) that NeverSink's newest places: where he puts each, in each place.
     /// Only those: a tier Dillon moved himself in FilterBlade is never argued with.

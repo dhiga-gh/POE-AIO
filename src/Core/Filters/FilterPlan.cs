@@ -141,6 +141,9 @@ public sealed class FilterPlan
     /// <summary>The file the finished filter was last saved to, its name only.</summary>
     public string? SavedAs { get; set; }
     public DateTime? SavedAt { get; set; }
+    /// <summary>Round 126 (T174): the items the app placed by themselves where NeverSink's newest filter puts them, each once - one he moves or puts back
+    /// afterwards stays as he left it. Older plans have none (an empty list).</summary>
+    public List<string> PlacedNew { get; set; } = [];
 
     /// <summary>How many things he set.</summary>
     [JsonIgnore] public int Count => Wishes.Count + Styles.Count + Off.Count;

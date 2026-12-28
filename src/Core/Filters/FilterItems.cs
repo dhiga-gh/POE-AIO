@@ -19,6 +19,8 @@ public sealed partial record FilterItem(string Name, string Class, int DropLevel
     public string Grants { get; init; } = "";
     /// <summary>Monsters drop it; false for a base only made (a Kinetic Ring, a Stalking Belt) that the trade site lists all the same.</summary>
     public bool FromMonsters { get; init; } = true;
+    /// <summary>On neither of NeverSink's lists: added from the game's files (round 126, T174 A).</summary>
+    public bool FromGameFiles { get; init; }
     public FilterKind Kind { get; } = KindOf(Name, Class);
     /// <summary>"Uncut Skill Gem (Level 19)" -&gt; 19.</summary>
     public int? GemLevel { get; } = Name.StartsWith("Uncut", StringComparison.Ordinal) && InName().Match(Name) is { Success: true } m ? int.Parse(m.Groups[1].Value) : null;
@@ -84,6 +86,8 @@ public sealed partial record FilterItem(string Name, string Class, int DropLevel
 /// Every base a filter can name. The list is FilterBlade's own (BaseTypes.csv from NeverSink's public files, MIT, kept in neversink/): it holds the filter's
 /// class names, the sizes and defences filters ask for, and only what drops - the game's table has 5,497 bases, most of them the first game's. The game's
 /// files add what is newer than that list by an item's own id: a renamed item takes its new name here too.
+/// Since round 126 (T174) two more add what the built-in list lacks: NeverSink's newest copy of the same list from his GitHub (FilterUpstream.ListFile, fetched
+/// once a day), and the game's own items that the trade site lists, gear and gems left out.
 /// </summary>
 public sealed class FilterItems
 {
@@ -100,8 +104,9 @@ public sealed class FilterItems
 
     /// <param name="onTrade">The trade site lists a base of this name; null when its list was not read.</param>
     /// <param name="tradeBases">The bases the trade site lists a unique on (TradeItemList.UniqueBasesOf); null when its list was not read.</param>
+    /// <param name="newerList">Adds what NeverSink's newest kept list has (round 126); false only for a check that compares with the built-in list.</param>
     public FilterItems(BasesFile? bases, UniquesFile? uniques, IReadOnlyDictionary<string, string>? renames = null, Func<string, bool>? onTrade = null,
-        Func<string, IReadOnlyList<string>>? tradeBases = null)
+        Func<string, IReadOnlyList<string>>? tradeBases = null, bool newerList = true)
     {
         var list = new List<FilterItem>();
         var names = new HashSet<string>(StringComparer.Ordinal);
@@ -115,7 +120,13 @@ public sealed class FilterItems
         var game = names.ToHashSet(StringComparer.Ordinal);
         var byLetters = game.GroupBy(FilterNames.Letters).Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         var spelled = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var f in ReadCsv(Embedded("BaseTypes.csv")).Skip(1))
+        // Round 126, Dillon 12-28 17:15 UTC: "I'd love to build a method for us to check against like the never sync GitHub to see when he adds new items and then
+        // just place them into those tiers. There's like a sync function for that. I don't want to, again, copy his loop filter, but I do want to merge in the things."
+        // CLAUDE-CHOICE(upstream-list-adds-only): the rows of NeverSink's newest list are read after the built-in ones, so only a name the built-in list does not
+        // have is added from it | IMPLIES: a size, level or defence he changes on an old row is not taken; an item he adds is on the page the day his list has it.
+        var rows = ReadCsv(Embedded("BaseTypes.csv")).Skip(1);
+        if (newerList && FilterUpstream.KeptList() is { } newer) rows = rows.Concat(ReadCsv(newer).Skip(1));
+        foreach (var f in rows)
         {
             if (f.Count < 12) continue;
             var name = f[1];
@@ -145,6 +156,25 @@ public sealed class FilterItems
             // it is on the Uniques page only, and only when a unique that drops falls on it (below).
             if (f[9] == "nonDrop" && item.ByRarity && item.Rarities != "U" && onTrade != null && onTrade(name)) item = item with { Drops = true, FromMonsters = false };
             list.Add(item);
+        }
+        // Round 126, Dillon 12-28 17:15 UTC, T174 answered: "It should add itself T174." (T174 A: the new items that are not gear are added by themselves.)
+        // CLAUDE-CHOICE(game-items-not-gear): an item of the game's files that the trade site lists and neither list has is added by itself, with the game's class
+        // and drop level, when it is no gear, no gem and of a kind the page has (omens, runes, currency) | IMPLIES: on 12-28 the 12 new omens, the 4 Vision Runes,
+        // Rogue's Marker and Preserved Vertebrae; the ~940 gear bases neither list has stay off (T174 B was not picked); a [DNT] or "Not Shown" item never.
+        if (bases != null && onTrade != null)
+        {
+            var classNames = bases.Classes.GroupBy(c => c.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Name, StringComparer.Ordinal);
+            var onList = list.Select(i => i.Name).ToHashSet(StringComparer.Ordinal);
+            foreach (var b in bases.Bases)
+            {
+                if (b.Name.Length == 0 || b.Name == "Gold" || onList.Contains(b.Name) || b.Name.StartsWith("[DNT]", StringComparison.Ordinal)
+                    || b.Name.Contains("Not Shown", StringComparison.Ordinal) || !onTrade(b.Name)) continue;
+                if (classNames.GetValueOrDefault(b.Class) is not { Length: > 0 } cls) continue;
+                var item = new FilterItem(b.Name, cls, b.DropLevel, "", 1, 1, 0, 0, 0, true) { FromGameFiles = true };
+                if (item.ByRarity || item.Kind is FilterKind.Other or FilterKind.LineageGems or FilterKind.UncutGems) continue;
+                onList.Add(b.Name);
+                list.Add(item);
+            }
         }
         // Dillon 12-18 (round 70): "I feel like the new uniques aren't in here when I'm looking at them." A unique's base comes from Path of Building 2's files
         // (GameDataBuilder.Pob2), and his copy has none of the uniques new in 1.0: 89 that drop had no base, the 72 new ones among them, so none was on the page.

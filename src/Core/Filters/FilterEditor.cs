@@ -633,12 +633,44 @@ public sealed class FilterEditor(string folder, Func<GameDataSet?> game)
     /// <summary>Reads NeverSink's newest filter as strict as his, so the items his does not know yet can be placed; nothing for a filter that is not NeverSink's.</summary>
     public async Task LookUpstreamAsync(bool mayFetch = true)
     {
+        if (Start == null) return;
+        // Round 126 (T174): NeverSink's newest item list first, so what he added is on the page before his filter places it; a list that changed makes the
+        // items again (OpenAsync reads the kept list).
+        if (mayFetch && await FilterUpstream.LatestListAsync())
+        {
+            _stamp = default;
+            await OpenAsync();
+        }
         if (Start is not { } start || FilterUpstream.TypeOf(start) is not { } type) return;
         var latest = mayFetch ? await FilterUpstream.LatestAsync(type) : await Task.Run(() => FilterUpstream.Kept(type));
         if (latest == null || !ReferenceEquals(start, Start)) return;
         Upstream = latest;
         Changed?.Invoke();
     }
+
+    /// <summary>
+    /// Round 126, Dillon 12-28 17:15 UTC (T174): "I'd love to build a method for us to check against like the never sync GitHub to see when he adds new items and
+    /// then just place them into those tiers." Places the items no rule of his filter names yet where NeverSink's newest filter has them, each item once (the
+    /// plan's PlacedNew): one he moves or puts back afterwards is never placed again by itself. One step, so Undo takes it back. The names placed.
+    /// CLAUDE-CHOICE(upstream-places-itself): this CHANGES the Place new button's press into something the page does by itself when it first opens | IMPLIES:
+    /// the button stays for an item he put back; Save to the game is still his press.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> PlaceNewAsync()
+    {
+        await Settled;
+        if (Start == null) return [];
+        var plan = Plan;
+        var done = plan.PlacedNew.ToHashSet(StringComparer.Ordinal);
+        var changes = FromUpstream().Where(c => !done.Contains(c.Item)).ToList();
+        if (changes.Count == 0) return [];
+        var names = changes.Select(c => c.Item).Distinct().ToList();
+        plan.PlacedNew.AddRange(names);
+        await ApplyAsync($"{names.Count} new item{(names.Count == 1 ? "" : "s")} placed as NeverSink's newest filter has {(names.Count == 1 ? "it" : "them")}: {Listed(names)}", changes);
+        return names;
+    }
+
+    /// <summary>Names joined with a comma, the first ten and how many more.</summary>
+    public static string Listed(IReadOnlyList<string> names) => names.Count <= 10 ? string.Join(", ", names) : string.Join(", ", names.Take(10)) + $" and {names.Count - 10} more";
 
     /// <summary>Where NeverSink's newest puts the items no rule of his filter names yet.</summary>
     public IReadOnlyList<FilterChange> FromUpstream() => Upstream is { } u && Placed is { } sim && Items is { } items

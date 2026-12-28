@@ -11,6 +11,8 @@ using PoE2PriceTool.GameFiles;
 ///   B. each ordinary drop again as a stack, with quality, with fewer sockets and corrupted: where the made filter shows it quieter than the plain drop, and
 ///      the filter it was made from did not.
 ///   C. the trade site's items (data/cache/trade-items.json) that the filter page does not have.
+///   D. (round 126, T174) what the page places by itself where NeverSink's newest kept filter has it (FilterUpstream.Placements), and the new items on the
+///      page: from NeverSink's newer list, and from the game's files.
 /// Reads only; writes its tables into the out folder.
 /// </summary>
 static class FilterAuditCommand
@@ -19,8 +21,8 @@ static class FilterAuditCommand
     {
         if (Environment.GetEnvironmentVariable("POE2PT_DATA") is not { Length: > 0 } || Environment.GetEnvironmentVariable("POE2PT_CONFIG") is not { Length: > 0 })
         { Console.WriteLine("POE2PT_DATA and POE2PT_CONFIG must name copies."); return 1; }
-        if (args.Length < 2) { Console.WriteLine("filter-audit <filter> <out folder> [A] [B] [C]"); return 1; }
-        var parts = args.Length > 2 ? args.Skip(2).Select(a => a.ToUpperInvariant()).ToHashSet() : ["A", "B", "C"];
+        if (args.Length < 2) { Console.WriteLine("filter-audit <filter> <out folder> [A] [B] [C] [D]"); return 1; }
+        var parts = args.Length > 2 ? args.Skip(2).Select(a => a.ToUpperInvariant()).ToHashSet() : ["A", "B", "C", "D"];
         var outDir = args[1];
         Directory.CreateDirectory(outDir);
         var data = GameData.Read();
@@ -41,6 +43,7 @@ static class FilterAuditCommand
         if (parts.Contains("A")) PartA(start, shown, made, items, wishes, styles, plans.Borders, plan.Off, outDir);
         if (parts.Contains("B")) PartB(start, shown, made, items, wishes, plan.Off, outDir);
         if (parts.Contains("C")) PartC(items, data, made, outDir);
+        if (parts.Contains("D")) PartD(start, made, items, plan, new FilterItems(data.Bases, data.Uniques, renames, trade != null ? trade.HasType : null, trade != null ? trade.UniqueBasesOf : null, newerList: false));
         return 0;
     }
 
@@ -141,6 +144,19 @@ static class FilterAuditCommand
         foreach (var c in counts.OrderBy(c => c.Key.Cause).ThenBy(c => c.Key.Kind)) Console.WriteLine($"   B\t{c.Key.Cause}\t{c.Key.Kind}\t{c.Value:N0}");
         foreach (var g in bad.OrderBy(b => b.Key.Cause).ThenByDescending(b => b.Value.Count).Take(120))
             Console.WriteLine($"   B!\t{g.Key.Cause}\t{g.Key.Kind}\t{g.Key.Item}\t{g.Key.Rarity ?? "-"}\t{g.Key.Place}\t{g.Value.Count} drops\tvalues {string.Join(",", g.Value.Values.Take(12))}\teg: {g.Value.Example.Split('\t').Skip(7).Aggregate((a, b) => a + " | " + b)}");
+    }
+
+    static void PartD(FilterFile start, FilterFile made, FilterItems items, FilterPlan plan, FilterItems builtInOnly)
+    {
+        var builtIn = builtInOnly.All.Where(i => !i.FromGameFiles).Select(i => i.Name).ToHashSet(StringComparer.Ordinal);
+        var fromList = items.All.Where(i => !i.FromGameFiles && !builtIn.Contains(i.Name)).Select(i => i.Name).ToList();
+        var fromGame = items.All.Where(i => i.FromGameFiles).Select(i => $"{i.Name} ({i.Class})").ToList();
+        Console.WriteLine($"== D. new on the page: {fromList.Count} from NeverSink's newer list ({(FilterUpstream.KeptList() == null ? "none kept" : "kept")}): {string.Join(", ", fromList)}");
+        Console.WriteLine($"   D	from the game's files {fromGame.Count}: {string.Join(", ", fromGame)}");
+        if (FilterUpstream.TypeOf(start) is not { } type || FilterUpstream.Kept(type) is not { } upstream) { Console.WriteLine("   D	no kept NeverSink filter of this type"); return; }
+        var placed = FilterUpstream.Placements(new FilterSim(made), upstream, items, plan.Wishes).Where(w => !plan.PlacedNew.Contains(w.Item)).ToList();
+        Console.WriteLine($"   D	placed by themselves as NeverSink's {upstream.Header("VERSION")} has them: {placed.Count} settings, {placed.Select(w => w.Item).Distinct().Count()} items");
+        foreach (var w in placed) Console.WriteLine($"   D!	{w.Item}	{w.Place}	{w.Shelf}");
     }
 
     static void PartC(FilterItems items, GameDataSet data, FilterFile made, string outDir)
