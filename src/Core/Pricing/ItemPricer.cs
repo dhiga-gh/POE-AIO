@@ -1621,7 +1621,8 @@ public sealed class ItemPricer(Engine e)
                         : o.Add?.Contains(key) == true ? "its corruption, ticked by you (searched by its enchant id)" : "its corruption (searched by its enchant id)")
                     : !unique && inTotal.TryGetValue(key, out var total) ? total
                     : o.ResOwn?.Contains(key) == true ? "ticked by you: searched on its own, beside any total"
-                    : o.Add?.Contains(key) == true ? "ticked by you" : unique ? "a key line of this unique (unique-lines.json)"
+                    : o.Add?.Contains(key) == true ? "ticked by you" : unique && TimelessWhy(mod) is { } seedWhy ? seedWhy
+                    : unique ? "a key line of this unique (unique-lines.json)"
                     : StarOf(key) is Stars.Gold or Stars.Silver ? $"a {StarOf(key)} star (stars.json)" : "in the catalogue";
                 // A line only some of the searches used says which ("tier-floor search only", "tier-floor and normalized searches only").
                 var users = ran.Where(r => r.Used.Contains(key)).Select(r => r.Name).ToList();
@@ -2332,6 +2333,38 @@ public sealed class ItemPricer(Engine e)
         return new Part(group, what, [mod.StatKey], new Measure(measure, keys), Group: true);
     }
 
+    /// <summary>
+    /// A timeless jewel's seed as its own stat group (StatIndex.TimelessChoices): { "type": "count", "value": { "min": 1 }, "filters": [ every conqueror's
+    /// line of the jewel, each the seed exactly (min and max) ] } - the search of his picture, Dillon 12-29 16:03 UTC: "it searches Olroth, Metamed, and
+    /// Varana, and just doesn't count one of them. And then what we care about is searching the seed. That's all we care about." Null when the line is no
+    /// conquering line, has no seed, or he unticked it.
+    /// CLAUDE-CHOICE(timeless-seed-exact): the seed is asked exactly, its own number as min and max, in every price (as is, normalized, tier floor) - his
+    /// picture's 862 to 862; similarPercent and Exact do not touch it | IMPLIES: a jewel of another seed is never compared, however close its number.
+    /// CLAUDE-CHOICE(timeless-seed-measure): the listings are measured on the seed (each one's conquering line, whichever conqueror, and the stat's plain key
+    /// for a listing whose line the site gives without its choice) | IMPLIES: every listing the search finds is "as good" on it.
+    /// </summary>
+    Part? TimelessPart(ItemMod mod, PriceOptions o)
+    {
+        if (mod.StatId is null || mod.Value is not { } value || o.Remove?.Contains(mod.StatKey) == true) return null;
+        var choices = e.Stats.TimelessChoices(mod.StatKey);
+        if (choices.Count == 0) return null;
+        var seed = (int)Math.Round(value);
+        var group = new JsonObject
+        {
+            ["type"] = "count",
+            ["value"] = new JsonObject { ["min"] = 1 },
+            ["filters"] = new JsonArray(choices.Select(c => (JsonNode)new JsonObject { ["id"] = c.Id, ["value"] = new JsonObject { ["min"] = seed, ["max"] = seed } }).ToArray()),
+        };
+        var keys = new Dictionary<string, double>(StringComparer.Ordinal);
+        foreach (var (id, _) in choices) { keys[StatKeyOf(id)] = 1; keys[StatKeyOf(id).Split('|')[0]] = 1; }
+        var names = OrWords(choices.Select(c => c.Name).ToList());
+        return new Part(group, $"seed {seed} by any of {names} (a timeless jewel: its seed only)", [mod.StatKey], new Measure($"seed (any of {names})", keys, AnyKind: true), Group: true);
+    }
+
+    /// <summary>The page's words for a timeless jewel's seed line he searches (TimelessPart), or null when the line is no conquering line.</summary>
+    string? TimelessWhy(ItemMod mod) => e.Stats.TimelessChoices(mod.StatKey) is { Count: > 0 } choices
+        ? $"its seed, by any of {OrWords(choices.Select(c => c.Name).ToList())} (a timeless jewel is searched by its seed only)" : null;
+
     Plan MakePlan(TradeItem item, PriceOptions o)
     {
         var s = e.Settings;
@@ -2406,8 +2439,13 @@ public sealed class ItemPricer(Engine e)
         }
         if (item.Rarity == "Unique" && item.Name.Length > 0)
         {
+            // A timeless jewel is searched by its seed alone, by any conqueror (TimelessPart), in place of the unique's key lines; his ticks still add
+            // lines, and with the seed unticked it is searched by its name alone, as before.
+            var seed = item.Mods.Select(m => TimelessPart(m, o)).OfType<Part>().FirstOrDefault();
+            var timeless = item.Mods.Any(m => m.StatId != null && e.Stats.IsTimeless(m.StatKey));
             // His ticks change a unique's search too (12-06 01:18): a key line he unticks is left out, a line he ticks is added to the same-unique search.
-            var uniqueParts = UniqueLineFilters(item, o).Where(p => o.Remove is null || !p.Keys.Any(o.Remove.Contains)).ToList();
+            List<Part> keyParts = timeless ? (seed is null ? [] : [seed]) : UniqueLineFilters(item, o);
+            var uniqueParts = keyParts.Where(p => o.Remove is null || !p.Keys.Any(o.Remove.Contains)).ToList();
             if (o.Add is { } add)
                 foreach (var key in add)
                     if (uniqueParts.All(p => !p.Keys.Contains(key))
@@ -2418,6 +2456,8 @@ public sealed class ItemPricer(Engine e)
             foreach (var hand in NotableMatcher.HandAdded(item, s, e.Stats, o))
                 if (uniqueParts.All(p => p.Filter["id"]?.GetValue<string>() != hand.StatId)) uniqueParts.Add(LinePart(hand));
             uniqueParts = HisLinesFirst(item, uniqueParts);
+            // The seed is kept longest when a search finds nothing (drop-on-empty drops the last part).
+            if (seed is not null && uniqueParts.Remove(seed)) uniqueParts.Insert(0, seed);
             var uniqueCorrupted = AsksCorrupted(item, o);
             // His "at least" boxes (UniqueBoxes): the site's equipment filters beside the name, as a similar item's figures are searched.
             var (uniqueEquipment, uniqueBoxWhat) = UniqueBoxes(o);

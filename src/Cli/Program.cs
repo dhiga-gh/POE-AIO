@@ -57,6 +57,11 @@ using PoE2PriceTool.Stash;
 //                          tier's lowest roll, the "and" group unchanged, none when unticked - on made-up gloves, a ring and a sword; no trade request
 //   well-check [picture.png | picture.gray width height]  round 133: the Well of Souls' options matched to their tiers (WellOfSoulsCheck); with a
 //                          picture, only its matched option lines are printed; no trade request
+//   chaos-roll-check      round 136: the chaos roller (Core ChaosRoll, ChaosRollCheck) - its judging of made-up rings copied with Ctrl+Alt+C (life T2
+//                          wanted: T3 no, T2 and T1 yes; any one / all of two) and its loop on a made-up game (the hit, "did not change", the limit,
+//                          the stack, his stop); no mouse, no key, no clipboard, no trade request
+//   timeless-check        round 137: a timeless jewel searched by its seed, any conqueror (TimelessCheck) - made-up Heroic Tragedy (advanced and
+//                          plain copy) and Undying Hate: the line read as one stat, the count group of every conqueror at the seed, none when unticked; no trade request
 //   filter-check <filter> [out.filter]   the loot filter engine on a copy of a filter (FilterCheckCommand)
 //   filter-every <filter> ...            every item on every shelf and every base from every tier, on each filter (FilterEveryCommand)
 //   filter-shown <filter> [kind] [area] [ilvl]  every base of a kind, magic and rare, tiers 1 to 5 in maps through a filter: where it shows (FilterShownCommand)
@@ -1179,6 +1184,12 @@ switch (cmd)
     case "well-check":
         // Round 133: the desecration tiers over the Well of Souls (WellOfSoulsCheck): his three options matched offline; with a picture, the options read from it.
         return WellOfSoulsCheck.Run([.. args.Skip(1)], e);
+    case "chaos-roll-check":
+        // Round 136: the chaos roller's judging and loop on made-up copies and a made-up game (ChaosRollCheck) - nothing is clicked, pressed or searched.
+        return ChaosRollCheck.Run(e);
+    case "timeless-check":
+        // Round 137: a timeless jewel searched by its seed, by any conqueror (TimelessCheck) - built, never sent.
+        return TimelessCheck.Run(e);
     case "filter-sounds":
         return FilterSoundsCommand.Run([.. args.Skip(1)]);
     case "filter-check":

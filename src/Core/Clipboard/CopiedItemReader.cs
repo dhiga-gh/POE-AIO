@@ -111,10 +111,17 @@ public static partial class CopiedItemReader
 
         var lines = new List<(ItemMod Mod, List<LinePart> Parts)>();
         var unmatched = new List<string>();
-        foreach (var mod in copiedMods)
-            foreach (var line in mod.Lines)
+        // Every copied line in order, so a line the site's stat list holds as two or three (a timeless jewel's, TimelessLine) can take the next ones.
+        var flat = copiedMods.SelectMany(m => m.Lines.Select(l => (Mod: m, Line: l))).ToList();
+        for (var at = 0; at < flat.Count; at++)
             {
+                var (mod, line) = flat[at];
                 var (statId, text) = StatFor(line.Text, mod.Kind, isWeapon, isArmour, isTablet, e.Stats, itemClass);
+                if (statId is null && TimelessLine(flat, at, e.Stats) is { } timeless)
+                {
+                    (statId, text) = (timeless.Id, timeless.Text);
+                    at += timeless.Extra;
+                }
                 if (statId is null) unmatched.Add(line.Text);
                 var part = new LinePart(mod, line, text);
                 var same = mergeLines && c.IsAdvanced && statId != null ? lines.FindIndex(x => x.Mod.StatId == statId && x.Mod.Kind == mod.Kind) : -1;
@@ -305,6 +312,30 @@ public static partial class CopiedItemReader
         var after = found[0].Index + found[0].Length;
         return after < p.Text.Length && p.Text[after] == '%' ? shown + "%" : shown;
     }));
+
+    /// <summary>
+    /// A timeless jewel's conquering line (StatIndex.TimelessChoices), which the copy writes as two lines or three and the site's stat list as one stat
+    /// of those lines. VERIFIED in his check log (data/checks.jsonl, 12-29 08:59 his time): his Heroic Tragedy's "Remembrancing 862(100-8000) songworthy
+    /// deeds by the line of Medved(Vorana-Olroth)" and "Passives in radius are Conquered by the Kalguur" each matched no stat ("new: not on the trade site's
+    /// stat list"), and its search went out by name and base alone (the cheapest of 9,692 listed, any seed). Here the conqueror's own range ("(Vorana-Olroth)")
+    /// is taken off its name, the next copied line (then the next two) is joined on with a line break, and the whole is matched; only a conquering stat
+    /// counts. Returns its id, its words as the site writes them (the seed kept) and how many more copied lines it took; null when it is no such line.
+    /// </summary>
+    static (string Id, string Text, int Extra)? TimelessLine(IReadOnlyList<(CopiedMod Mod, CopiedLine Line)> flat, int at, StatIndex stats)
+    {
+        var first = NameRange().Replace(flat[at].Line.Text.TrimEnd(), "$1");
+        for (var extra = 1; extra <= 2 && at + extra < flat.Count; extra++)
+        {
+            var joined = string.Join("\n", flat.Skip(at + 1).Take(extra).Select(x => x.Line.Text.TrimEnd()).Prepend(first));
+            if (stats.IdsFor(StatIndex.Pattern(joined))?.FirstOrDefault(i => i.StartsWith("explicit.", StringComparison.Ordinal)) is { } id
+                && stats.IsTimeless(id[(id.IndexOf('.') + 1)..]))
+                return (id, joined, extra);
+        }
+        return null;
+    }
+
+    /// <summary>A roll range written after a word, at the line's end: "Medved(Vorana-Olroth)" -> "Medved".</summary>
+    [GeneratedRegex(@"(\w)\([^()]*\)$")] private static partial Regex NameRange();
 
     /// <summary>
     /// The trade stat for one line: its text with numbers as #; "reduced" and "less" lines are the site's "increased" and "more" stats with the
