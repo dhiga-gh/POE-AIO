@@ -1304,8 +1304,9 @@ public sealed class ItemPricer(Engine e)
     readonly Dictionary<string, PriceResult> _thisRefresh = [];
 
     /// <summary>One part of a search: its stat filter, how it reads, the stat keys of the item's lines it covers, and what listings are measured on for it.
-    /// OwnLeast: what a listing's own lines must add up to without its runes, on a total the site counts runes in (the function of that name).</summary>
-    sealed record Part(JsonObject Filter, string What, IReadOnlyList<string> Keys, Measure Measure, double? OwnLeast = null);
+    /// OwnLeast: what a listing's own lines must add up to without its runes, on a total the site counts runes in (the function of that name).
+    /// Group: Filter is a whole stat group of its own (round 132's "count" group of FlatAnyPart), sent beside the "and" group, not inside it (StatGroups).</summary>
+    sealed record Part(JsonObject Filter, string What, IReadOnlyList<string> Keys, Measure Measure, double? OwnLeast = null, bool Group = false);
 
     /// <summary>How an item is priced: at once (Now), or by a search built from its parts, most important first; whether the search keeps to the
     /// item's base, and the figures (damage, defences) listings are measured on besides the parts.</summary>
@@ -2164,7 +2165,7 @@ public sealed class ItemPricer(Engine e)
     /// </summary>
     Part? TermPart(TradeItem item, ItemMod mod, PriceOptions o, double pct)
     {
-        if (mod.Kind != "pseudo" || mod.StatId is null || mod.Value is not { } v || o.Remove?.Contains(mod.StatKey) == true) return null;
+        if (mod.Kind != "pseudo" || mod.StatId is null || IsFlatAny(mod) || mod.Value is not { } v || o.Remove?.Contains(mod.StatKey) == true) return null;
         var exact = o.IsExact(mod.StatKey);
         var least = o.AsIs || exact ? v : v * pct;
         var name = e.Stats.TextForKey(mod.StatKey) ?? mod.Text;
@@ -2177,12 +2178,143 @@ public sealed class ItemPricer(Engine e)
             new Measure(name, keys, Pseudo: mod.StatId), ownLeast);
     }
 
+    // ---- Round 132: "any one flat damage" - his own pseudo line, searched as a count group ----
+    // Dillon 12-29 05:35 UTC (rare gloves with "Adds 16(16-20) to 25(25-31) Cold damage to Attacks", T2): "Can we also make it so that we can do like create
+    // our own pseudo mod that does like a count 1 on all flat damage? So like it would do like T2 flat fire, T2 flat cold, T2 flat lightning, T2 flat
+    // physical. That way we can compare it against the other ones, and what it's doing is it's doing another search bracket with count 1 on all of these."
+
+    /// <summary>The line's own id: no trade site stat, the app's. It is searched as a "count" group of the site's flat damage stats (FlatAnyPart), never
+    /// by this id.</summary>
+    public const string FlatAnyId = "pseudo.app_any_flat_damage";
+
+    /// <summary>
+    /// The tier asked when the item has no flat damage line of the family.
+    /// CLAUDE-CHOICE(flat-any-default-tier): T2, his example | IMPLIES: a ring with no flat damage line is offered "any one flat damage, T2 or better".
+    /// </summary>
+    public const int FlatAnyDefaultTier = 2;
+
+    /// <summary>True for his "any one flat damage" line (FlatAnyLine).</summary>
+    public static bool IsFlatAny(ItemMod mod) => mod.Kind == "pseudo" && mod.StatId == FlatAnyId;
+
+    /// <summary>The four elements in the order he named them, each with the trade site's words for its "to Attacks" line (gloves, rings, amulets, quivers)
+    /// and its weapon line (local: "Adds # to # Fire Damage"), as data/cache/trade-stats.json writes them; their ids are read from the site's stat list.</summary>
+    static readonly (string Element, string Attacks, string Local)[] FlatElements =
+    [
+        ("Fire", "Adds # to # Fire damage to Attacks", "Adds # to # Fire Damage"),
+        ("Cold", "Adds # to # Cold damage to Attacks", "Adds # to # Cold Damage"),
+        ("Lightning", "Adds # to # Lightning damage to Attacks", "Adds # to # Lightning Damage"),
+        ("Physical", "Adds # to # Physical Damage to Attacks", "Adds # to # Physical Damage"),
+    ];
+
+    /// <summary>One filter of the count group: its element, its explicit id, the tier's lowest roll as the site compares it (the average of the two
+    /// numbers, Engine.SiteRange), and the tier's line at that roll ("Adds 16 to 25 Cold damage to Attacks").</summary>
+    public sealed record FlatAnyFilter(string Element, string StatId, double Least, string AtLowest);
+
+    /// <summary>What the line asks on an item: the tier, whether it is the weapon (local) family, a filter per element that has the tier on the item's
+    /// base, and the elements left out (no such tier, or the element does not roll there).</summary>
+    public sealed record FlatAnyOffer(int Tier, bool Local, IReadOnlyList<FlatAnyFilter> Filters, IReadOnlyList<string> Missing)
+    {
+        /// <summary>"damage to Attacks" or "damage on the weapon".</summary>
+        public string DamageWords => Local ? "damage on the weapon" : "damage to Attacks";
+    }
+
+    /// <summary>"Fire, Cold, Lightning or Physical".</summary>
+    static string OrWords(IReadOnlyList<string> words) =>
+        words.Count <= 1 ? string.Join("", words) : string.Join(", ", words.Take(words.Count - 1)) + " or " + words[^1];
+
+    /// <summary>
+    /// The "any one flat damage" line on this item, or null when its base rolls no flat damage (RePoE's one-line ladders, Ladder) or no element has the
+    /// tier. tier: the line's own (FlatAnyLine keeps it on its tier chip); null works it out from the item.
+    /// CLAUDE-CHOICE(flat-any-family): the family is the one the item's base rolls more elements of - "to Attacks" (gloves, rings, amulets, quivers) or the
+    /// weapon's local lines; a tie goes to the local lines on a weapon, to "to Attacks" on anything else | IMPLIES: the family comes from the mod data
+    /// (RePoE's spawn weights for the base), never a list of classes; a base that rolls neither is offered nothing.
+    /// CLAUDE-CHOICE(flat-any-tier): the tier is the best (lowest-numbered) tier among the item's affix lines of the family (his own added lines too), else
+    /// FlatAnyDefaultTier | IMPLIES: his gloves' T2 cold makes the line "T2 or better"; the tier is kept on the line once added (FlatAnyLine), so changing
+    /// the cold line later does not move it.
+    /// CLAUDE-CHOICE(flat-any-own-base): each element's tier is read on the item's own base (as not-floor-own-base), also for a search of any base of its
+    /// class | IMPLIES: on another base of the class the same tier could start a little higher or lower (VERIFIED in RePoE's mods file: the four gloves
+    /// and ring families have the same 9 tiers on every base checked).
+    /// </summary>
+    public FlatAnyOffer? FlatAnyOn(TradeItem item, int? tier = null)
+    {
+        if (e.Stats is null) return null;
+        var itemClass = e.ClassOf(item);
+        List<(string Element, string? Id, IReadOnlyList<ModTiers.Tier>? Ladder)> Family(bool onWeapon) =>
+            FlatElements.Select(f => e.Stats.ExplicitId(onWeapon ? f.Local : f.Attacks, itemClass) is { } id
+                ? (f.Element, (string?)id, Ladder(item.BaseType, StatKeyOf(id))) : (f.Element, null, null)).ToList();
+        static int Rolled(List<(string Element, string? Id, IReadOnlyList<ModTiers.Tier>? Ladder)> f) => f.Count(x => x.Ladder is { Count: > 0 });
+        var attacks = Family(false);
+        var weapon = Family(true);
+        var local = Rolled(weapon) > Rolled(attacks) || (Rolled(weapon) == Rolled(attacks) && item.IsWeapon);
+        var family = local ? weapon : attacks;
+        if (Rolled(family) == 0) return null;
+        var keys = family.Where(x => x.Id is not null).Select(x => StatKeyOf(x.Id!)).ToHashSet(StringComparer.Ordinal);
+        var n = tier ?? item.Mods.Where(m => m.Kind is "explicit" or "fractured" or "desecrated" or "crafted" && m.StatId != null && keys.Contains(m.StatKey))
+            .Select(m => m.BestTier).Min() ?? FlatAnyDefaultTier;
+        var filters = new List<FlatAnyFilter>();
+        var missing = new List<string>();
+        foreach (var (element, id, ladder) in family)
+        {
+            // An element with no such tier on the base is left out of the group (the lead's brief: "simply leave that element out of the group, and say so").
+            if (id is null || ladder?.FirstOrDefault(x => x.Number == n) is not { } t || Engine.SiteRange(t) is not { } range) { missing.Add(element); continue; }
+            filters.Add(new FlatAnyFilter(element, id, range.Lo, ModTiers.AtRoll(t.Text, true)));
+        }
+        return filters.Count == 0 ? null : new FlatAnyOffer(n, local, filters, missing);
+    }
+
+    /// <summary>
+    /// The line as he adds it: a pseudo line "added by you" with the app's id (FlatAnyId) and its tier on its tier chip (its one ModTier, no side).
+    /// CLAUDE-CHOICE(flat-any-words): "Any one of flat Fire, Cold, Lightning or Physical damage to Attacks, this tier or better", the tier on the line's chip
+    /// ("T2"), the elements left out after it ("- no Lightning at this tier") | IMPLIES: the words hold no number, so the line has no pencil slider and no
+    /// "Exact" button (both are for a line with a number); the floors are in the search's "compared:" words (FlatAnyPart).
+    /// </summary>
+    public static ItemMod FlatAnyLine(FlatAnyOffer offer) => new()
+    {
+        Kind = "pseudo", StatId = FlatAnyId, ByYou = true,
+        Text = $"Any one of flat {OrWords(offer.Filters.Select(f => f.Element).ToList())} {offer.DamageWords}, this tier or better"
+               + (offer.Missing.Count > 0 ? $" - no {OrWords(offer.Missing)} at this tier" : ""),
+        Tiers = [new ModTier("", "", offer.Tier, false, null, null, null)],
+    };
+
+    /// <summary>
+    /// His "any one flat damage" line as its own stat group, unless he unticked it: { "type": "count", "value": { "min": 1 }, "filters": [ each element at
+    /// least its tier's lowest roll ] } - the shape the tablets' and Waystones' count groups have (Tablets.cs, MapBuying.cs) - beside the search's "and"
+    /// group (StatGroups). His own flat damage line stays a line of its own: he unticks it himself to compare.
+    /// CLAUDE-CHOICE(flat-any-floor-every-price): every price (as is, normalized, tier floor) asks each element's tier lowest roll, rounded down to 0.1 so
+    /// that roll itself is found (MinWhole) | IMPLIES: the line asks the same in all three prices; similarPercent does not scale it.
+    /// CLAUDE-CHOICE(flat-any-explicit-ids): each element by its explicit id only (the site's explicit filter finds fractured and crafted lines too,
+    /// AffixKinds) | IMPLIES: 4 filters at most in the group; whether the site takes the group beside the item's other lines unsigned is HYPOTHESIS (it
+    /// refused every search with a weight group, 15 of 15, the smallest 4 filters - OwnLeast's note).
+    /// CLAUDE-CHOICE(flat-any-measure): the listings are measured on the elements' flat damage added up (each line's average, as the site counts it), his
+    /// item's the same way | IMPLIES: a listing's card row reads "flat damage to attacks, fire, cold, lightning, physical added up"; a listing with T2 fire beside his T2 cold is "better" or
+    /// "worse" by the two averages, not "as good".
+    /// </summary>
+    Part? FlatAnyPart(TradeItem item, ItemMod mod, PriceOptions o)
+    {
+        if (!IsFlatAny(mod) || o.Remove?.Contains(mod.StatKey) == true) return null;
+        if (FlatAnyOn(item, mod.BestTier) is not { } offer) return null;
+        var group = new JsonObject
+        {
+            ["type"] = "count",
+            ["value"] = new JsonObject { ["min"] = 1 },
+            ["filters"] = new JsonArray(offer.Filters.Select(f => (JsonNode)new JsonObject { ["id"] = f.StatId, ["value"] = MinWhole(f.Least) }).ToArray()),
+        };
+        static string F(double v) => (Math.Floor(v * 10 + 1e-6) / 10).ToString("0.#", CultureInfo.InvariantCulture);
+        var elements = OrWords(offer.Filters.Select(f => f.Element.ToLowerInvariant()).ToList());
+        var floors = string.Join(", ", offer.Filters.Select(f => $"{f.Element.ToLowerInvariant()} {F(f.Least)}+"));
+        var left = offer.Missing.Count > 0 ? $"; no {OrWords(offer.Missing.Select(x => x.ToLowerInvariant()).ToList())} at T{offer.Tier} on this base" : "";
+        var what = $"any one of flat {elements} {offer.DamageWords.ToLowerInvariant()} at T{offer.Tier} or better ({floors}{left}; a pseudo modifier you added)";
+        var keys = offer.Filters.ToDictionary(f => StatKeyOf(f.StatId), _ => 1.0);
+        var measure = $"flat {offer.DamageWords.ToLowerInvariant()}, {string.Join(", ", offer.Filters.Select(f => f.Element.ToLowerInvariant()))} added up";
+        return new Part(group, what, [mod.StatKey], new Measure(measure, keys), Group: true);
+    }
+
     Plan MakePlan(TradeItem item, PriceOptions o)
     {
         var s = e.Settings;
         var pct = o.Share(s); // similarPercent, or the shop read's 100 (PriceOptions.Percent, round 115)
-        // His search terms (the pseudo lines he added) go in any search, a unique's too.
-        var termParts = item.Mods.Select(m => TermPart(item, m, o, pct)).OfType<Part>().ToList();
+        // His search terms (the pseudo lines he added) go in any search, a unique's too; his "any one flat damage" line (round 132) as its count group.
+        var termParts = item.Mods.Select(m => TermPart(item, m, o, pct) ?? FlatAnyPart(item, m, o)).OfType<Part>().ToList();
         if (ExchangeRate(item) is { } rate)
             return new Plan(new PriceResult("currency", rate.Ex * item.StackSize, 0, $"Currency Exchange: {e.Format(rate.Ex)} each, last {rate.Hours} h"), "currency", null, [], "");
         // A currency item the exchange has no rate for (release day: a new currency's exchange id has no name yet).
@@ -2671,8 +2803,15 @@ public sealed class ItemPricer(Engine e)
     /// <summary>An "Exact" line's least: its whole number, rounded down to 0.1 so the item itself is always found (Min rounds to the nearest).</summary>
     static JsonObject MinWhole(double value) => new() { ["min"] = Math.Floor(value * 10 + 1e-6) / 10 };
 
-    /// <summary>The search's stat groups: one "and" group of the parts' filters, each copied.</summary>
-    static JsonArray StatGroups(IReadOnlyCollection<Part> parts) => parts.Count > 0 ? And(parts.Select(p => p.Filter)) : [];
+    /// <summary>The search's stat groups: one "and" group of the parts' filters, each copied; then each part that is a whole group of its own (Part.Group,
+    /// round 132's "count" group), copied, after it. No "and" group when every part is a group of its own.</summary>
+    static JsonArray StatGroups(IReadOnlyCollection<Part> parts)
+    {
+        var plain = parts.Where(p => !p.Group).ToList();
+        var groups = plain.Count > 0 ? And(plain.Select(p => p.Filter)) : new JsonArray();
+        foreach (var p in parts.Where(p => p.Group)) groups.Add(p.Filter.DeepClone());
+        return groups;
+    }
 
     /// <summary>
     /// What a listing's own lines must add up to on a total, its runes left out, or null when the site's own total already counts no rune. The search

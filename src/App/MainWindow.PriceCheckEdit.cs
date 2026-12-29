@@ -598,10 +598,46 @@ public partial class MainWindow
                 Padding = new Thickness(14, 6, 14, 6), Child = Text("None of this item's lines adds up to a pseudo modifier the boxes offer.", 12, CheckBrush("OnSurfaceFaint")),
             });
         foreach (var i in terms) addLine(i, rows.Children, false);
-        rows.Children.Add(AddRowButton("+ Add pseudo lines",
+        var addRow = AddRowButton("+ Add pseudo lines",
             "Choose the trade site's pseudo modifiers (total Chaos Resistance ...) and their values; each is searched as that pseudo modifier, in no affix slot.",
-            !entry.Busy, () => OpenAffixPicker(entry, "pseudo")));
+            !entry.Busy, () => OpenAffixPicker(entry, "pseudo"));
+        // Round 132 (Dillon 12-29 05:35 UTC: "create our own pseudo mod that does like a count 1 on all flat damage? So like it would do like T2 flat fire, T2
+        // flat cold, T2 flat lightning, T2 flat physical"): his own pseudo line, searched as one count group (ItemPricer.FlatAnyPart).
+        // CLAUDE-CHOICE(flat-any-button): a second button on the "+ Add pseudo lines" row, "+ Any one flat damage, T2+", not a row in the affix picker - the
+        // picker lists the trade site's own pseudo stats and is shared with the crafting page and New monitor, which would send the app's id as a site stat
+        // | IMPLIES: no new row on the page; the picker does not offer it.
+        // CLAUDE-CHOICE(flat-any-where): offered on an item whose base rolls flat damage (ItemPricer.FlatAnyOn) - never on a currency item or a unique - while
+        // the item has no such line yet | IMPLIES: a unique (compared by its key lines) is never offered it; one line per item - ✕ takes it off, and the button
+        // comes back.
+        if (kind != "unique" && !item.Mods.Any(ItemPricer.IsFlatAny) && _e.Pricer.FlatAnyOn(item) is { } flat && addRow.Child is Button pseudoAdd)
+        {
+            var floors = string.Join(", ", flat.Filters.Select(f => $"{f.Element} {f.Least.ToString("0.#", CultureInfo.InvariantCulture)}+"));
+            var tip = $"Adds a pseudo line of your own: listings with at least one of flat {string.Join(", ", flat.Filters.Select(f => f.Element))} "
+                      + $"{flat.DamageWords} at T{flat.Tier} or better ({floors}, each counted as the trade site counts \"Adds # to #\": the average of the two numbers). "
+                      + "\"Search again\" asks it as one more group, any one of them (count 1), beside the ticked lines; untick your own flat damage line to compare."
+                      + (flat.Missing.Count > 0 ? $" Left out: {string.Join(", ", flat.Missing)} (no T{flat.Tier} of it on this base)." : "");
+            var flatRow = AddRowButton($"+ Any one flat damage, T{flat.Tier}+", tip, !entry.Busy, () => AddFlatAny(entry));
+            if (flatRow.Child is Button flatAdd)
+            {
+                flatRow.Child = null;
+                addRow.Child = null;
+                flatAdd.Margin = new Thickness(8, 0, 0, 0);
+                var both = new StackPanel { Orientation = Orientation.Horizontal };
+                both.Children.Add(pseudoAdd);
+                both.Children.Add(flatAdd);
+                addRow.Child = both;
+            }
+        }
+        rows.Children.Add(addRow);
         FinishRows(rows);
+    }
+
+    /// <summary>Round 132: his "any one flat damage" line added to the item, ticked, as a pseudo line he added (ItemPricer.FlatAnyLine); "Search again"
+    /// searches it. Its tier is the one the button showed.</summary>
+    void AddFlatAny(CheckEntry entry)
+    {
+        if (entry.Busy || entry.Item.Mods.Any(ItemPricer.IsFlatAny) || _e.Pricer.FlatAnyOn(entry.Item) is not { } flat) return;
+        AddPickedLines(entry, [ItemPricer.FlatAnyLine(flat)], $"added by you: any one flat damage, T{flat.Tier} or better");
     }
 
     // ---- A made item's rarity and item level (Dillon 12-06 05:09) ----
