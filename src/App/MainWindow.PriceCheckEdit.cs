@@ -1597,13 +1597,15 @@ public partial class MainWindow
     /// prefix. But really what I want to do is like remove one that's on there and add a different one instead ... I don't really want to introduce like
     /// more bloat to it visually. My thought is maybe just to introduce like an X button somewhere ... I guess if we have space beside the pencil works.
     /// I think that's probably best."
-    /// CLAUDE-CHOICE(own-line-x): the item's own explicit, desecrated and crafted lines get the ✕; on a unique only its cultivated lines do (its fixed lines
-    /// cannot be changed - unticking one leaves it out of the search, as before); a fractured line (no orb takes one off), implicits, its own runes,
-    /// corruptions and the pseudo lines get none | IMPLIES: a fractured prefix keeps its slot filled; a unique's cultivated line can be swapped for
-    /// another through "+ Add cultivated modifiers".
+    /// CLAUDE-CHOICE(own-line-x): the item's own explicit, fractured, desecrated and crafted lines get the ✕; on a unique only its cultivated lines do (its
+    /// fixed lines cannot be changed - unticking one leaves it out of the search, as before); implicits, its own runes, corruptions and the pseudo lines get
+    /// none | IMPLIES: a unique's cultivated line can be swapped for another through "+ Add cultivated modifiers".
+    /// Round 131, fractured lines too: Dillon 12-29 05:27 UTC, with a picture of a fractured "+2 to Level of all Melee Skills" with no ✕: "I can't remove
+    /// this +2 mealy mod. I don't understand why." (the 12-21 choice left fractured lines out because no orb takes one off in the game; the price check
+    /// is his "what if", so his line comes off as any other).
     /// </summary>
     static bool CanTakeOff(TradeItem item, ItemMod mod) =>
-        mod.ByYou || (item.Rarity == "Unique" ? mod.Cultivated : mod.Kind is "explicit" or "desecrated" or "crafted");
+        mod.ByYou || (item.Rarity == "Unique" ? mod.Cultivated : mod.Kind is "explicit" or "fractured" or "desecrated" or "crafted");
 
     /// <summary>A line's ✕: a line he added comes off as before (RemoveAddedLine), one of the item's own as RemoveOwnLine.</summary>
     void TakeOffLine(CheckEntry entry, ItemMod mod)
