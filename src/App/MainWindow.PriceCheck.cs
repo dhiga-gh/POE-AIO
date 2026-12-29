@@ -68,6 +68,9 @@ public sealed class CheckEntry : INotifyPropertyChanged
     /// <summary>Round 135: his "any one flat damage" lines that took the place of one of the item's flat damage lines (MainWindow.SwapFlatAny), each with
     /// the line it replaced, that line's Parts entry and its tick, untick and Exact marks - so ✕ on the swapped line puts that line back in its place.</summary>
     public Dictionary<ItemMod, FlatSwap> FlatSwaps { get; } = [];
+    /// <summary>Round 140: the tier of the last flat damage line of the base's family he took off with ✕ (RemoveOwnLine), or null - the "+ Any one flat
+    /// damage" buttons then offer the line at that tier, "in its place" (MainWindow.FlatButtonTier).</summary>
+    public int? FlatTakenOffTier { get; set; }
     /// <summary>The copied lines behind the item's line at index i when it is a merged line (two or more), else null.</summary>
     public List<CopiedItemReader.LinePart>? MergedAt(int i) => i < Parts.Count && Parts[i].Count > 1 ? Parts[i] : null;
     public DateTime At { get; } = DateTime.Now;

@@ -225,6 +225,8 @@ public partial class MainWindow
         if (waystone) { otherLines = [.. otherLines.Concat(prefixLines).Concat(suffixLines).Order()]; prefixLines = []; suffixLines = []; }
         var sided = !waystone && (maxPrefixes + maxSuffixes > 0 || prefixLines.Count + suffixLines.Count > 0);
         var (prefixes, suffixes, unknown) = FilledSlots(item);
+        var flatSide = sided ? FlatSlotSide(item) : ""; // round 140: the open slot of this side also offers "+ Any one flat damage" (WithFlatAnyButton)
+        var slotFlatShown = "";
         if (sided)
         {
             var tags = _e.Names.Tags(item.BaseType);
@@ -243,8 +245,17 @@ public partial class MainWindow
                 if (lines.Count == 0 && filled >= slots)
                     rows.Children.Add(new Border { Padding = new Thickness(14, 6, 14, 6), Child = Text("none", 13, CheckBrush("OnSurfaceFaint")) });
                 if (filled < slots)
-                    rows.Children.Add(AddRowButton($"+ Add {plural}", why ?? $"Choose {plural} this base can roll and their tiers; each is added to the item, ticked, for \"Search again\".",
-                        why is null && !entry.Busy, () => OpenAffixPicker(entry, generation)));
+                {
+                    var addSide = AddRowButton($"+ Add {plural}", why ?? $"Choose {plural} this base can roll and their tiers; each is added to the item, ticked, for \"Search again\".",
+                        why is null && !entry.Busy, () => OpenAffixPicker(entry, generation));
+                    var side = generation == "prefix" ? "P" : "S";
+                    if (why is null && flatSide == side)
+                    {
+                        addSide = WithFlatAnyButton(entry, addSide, side);
+                        if (addSide.Child is StackPanel) slotFlatShown = side;
+                    }
+                    rows.Children.Add(addSide);
+                }
                 if (filled > slots)
                     rows.Children.Add(new Border
                     {
@@ -255,6 +266,7 @@ public partial class MainWindow
                 FinishRows(rows);
             }
         }
+        FlatSlotCheckHook(entry, flatSide, slotFlatShown);
         var unique = item.Rarity == "Unique";
         if (otherLines.Count > 0 || unique)
         {
@@ -619,38 +631,79 @@ public partial class MainWindow
         // Round 135 (Dillon 12-29: "I was kind of imagining it would like take the place of one of the modifiers, so I'd like remove, for example, this guy,
         // like cold damage to attacks, and then in its place I would put the any1 flat"): on an item with a flat damage line of the family, the line is
         // swapped in for that line from the line's own ⇄ (LineButtons, SwapFlatAny), so this button is left for an item with none.
-        // CLAUDE-CHOICE(flat-any-button-no-line): the button stays only on an item with no flat damage line the ⇄ is offered on (a ring with none), and
-        // pressed it opens the same small pop-up as ⇄, with both versions at the button's tier | IMPLIES: on his gloves (T2 cold, T1 physical) the PSEUDO
-        // section no longer shows it; the line is added in no slot (drawn here, as in round 132).
-        if (kind != "unique" && !item.Mods.Any(ItemPricer.IsFlatAny) && _e.Pricer.FlatAnyOn(item) is { } flat && addRow.Child is Button pseudoAdd
-            && !item.Mods.Any(m => CanSwapFlat(item, m)))
-        {
-            var tip = $"Adds a pseudo line of your own: listings with at least one flat damage line {flat.DamageWords} at T{flat.Tier} or better - choose Fire, Cold "
-                      + "or Lightning, or those and Physical. \"Search again\" asks it as one more group, any one of them (count 1), beside the ticked lines.";
-            Button? flatAdd = null;
-            var flatRow = AddRowButton($"+ Any one flat damage, T{flat.Tier}+", tip, !entry.Busy, () => { if (flatAdd != null) FlatAnyPopup(entry, flatAdd, null, flat.Tier); });
-            flatAdd = flatRow.Child as Button;
-            if (flatAdd != null)
-            {
-                flatRow.Child = null;
-                addRow.Child = null;
-                flatAdd.Margin = new Thickness(8, 0, 0, 0);
-                var both = new StackPanel { Orientation = Orientation.Horizontal };
-                both.Children.Add(pseudoAdd);
-                both.Children.Add(flatAdd);
-                addRow.Child = both;
-            }
-        }
+        // CLAUDE-CHOICE(flat-any-button-no-line), SUPERSEDED in round 140 by flat-any-button-always below: the button stayed only on an item with no flat
+        // damage line the ⇄ is offered on (a ring with none), and pressed it opens the same small pop-up as ⇄, with both versions at the button's tier.
+        // Round 140 (Dillon 12-29 22:50 UTC: "It's not in pseudo. It's not on the item. It's not. Well, I removed a mod, then tried. It's not. It's
+        // nowhere."): on his gloves round 135 had hidden this button (flat-any-button-no-line), and taking the cold line off left it hidden, as the physical
+        // line still had its ⇄.
+        // CLAUDE-CHOICE(flat-any-button-always): the button is back on every item whose base rolls flat damage while it has no such line yet, beside ⇄ on its
+        // flat lines and the open slot's button (WithFlatAnyButton) | IMPLIES: the PSEUDO section always offers it there; pressed here, the line is added
+        // in no slot, as in round 132.
+        if (kind != "unique") addRow = WithFlatAnyButton(entry, addRow, "");
         rows.Children.Add(addRow);
         FinishRows(rows);
     }
 
+    /// <summary>
+    /// Round 140: the tier the "+ Any one flat damage" buttons offer - the tier of the flat damage line he took off this item (CheckEntry.FlatTakenOffTier,
+    /// his "remove ... this guy, like cold damage to attacks, and then in its place I would put the any1 flat"), else the item's own (ItemPricer.FlatAnyOn);
+    /// null when the base rolls no flat damage.
+    /// CLAUDE-CHOICE(flat-any-taken-tier): the line taken off last gives the tier, when one element at least has that tier on the base | IMPLIES: on his
+    /// gloves, ✕ on the T2 cold line makes the buttons "T2+", though the T1 physical line is still there.
+    /// </summary>
+    int? FlatButtonTier(CheckEntry entry) =>
+        entry.FlatTakenOffTier is { } taken && _e.Pricer.FlatAnyOn(entry.Item, taken) is not null ? taken : _e.Pricer.FlatAnyOn(entry.Item)?.Tier;
+
+    /// <summary>Round 140: the side the base's flat damage lines roll on ("P" or "S", RePoE's tables for the base), or "" when not known.</summary>
+    string FlatSlotSide(TradeItem item)
+    {
+        if (FlatFamilyKeys(item) is not { Count: > 0 } keys || _e.ModTiers is not { } table || _e.Names?.Tags(item.BaseType) is not { } tags) return "";
+        if (table.AffixesFor(tags, item.BaseType, "prefix").Any(a => keys.Contains(a.StatKey))) return "P";
+        return table.AffixesFor(tags, item.BaseType, "suffix").Any(a => keys.Contains(a.StatKey)) ? "S" : "";
+    }
+
+    /// <summary>
+    /// Round 140: "+ Any one flat damage, T2+" put beside a section's add button (addRow, AddRowButton's row) - the PSEUDO section's (side "") and, Dillon
+    /// 12-29 22:50 UTC ("Well, I removed a mod, then tried. It's not."), the open slot's "+ Add prefixes" (side "P"), so the line goes in the slot a flat
+    /// line he took off left. Pressed, it opens the pop-up of the two versions (FlatAnyPopup). addRow unchanged on a unique or currency item, on an item
+    /// that has the line already (one per item, flat-any-where), and on a base that rolls no flat damage.
+    /// CLAUDE-CHOICE(flat-any-slot-button): on the open slot's row of the side the base's flat lines roll on (FlatSlotSide: prefixes on gloves, rings and
+    /// weapons), never in the affix picker (flat-any-button) | IMPLIES: a rare with three prefixes shows it only in PSEUDO and as ⇄; ✕ on the added line
+    /// opens the slot again.
+    /// </summary>
+    Border WithFlatAnyButton(CheckEntry entry, Border addRow, string side)
+    {
+        var item = entry.Item;
+        if (item.Rarity is "Unique" or "Currency" || item.Mods.Any(ItemPricer.IsFlatAny) || addRow.Child is not Button first
+            || FlatButtonTier(entry) is not { } tier || _e.Pricer.FlatAnyOn(item, tier) is not { } flat) return addRow;
+        var where = side == "P" ? "Puts a pseudo line of your own in this open prefix slot" : side == "S" ? "Puts a pseudo line of your own in this open suffix slot"
+            : "Adds a pseudo line of your own";
+        var tip = $"{where}: listings with at least one flat damage line {flat.DamageWords} at T{tier} or better - choose Fire, Cold or Lightning, or those and "
+                  + "Physical. \"Search again\" asks it as one more group, any one of them (count 1), beside the ticked lines."
+                  + (entry.FlatTakenOffTier == tier ? $" T{tier}: the flat damage line you took off." : "")
+                  + (side.Length > 0 ? " ✕ on it opens the slot again." : "");
+        Button? flatAdd = null;
+        var flatRow = AddRowButton($"+ Any one flat damage, T{tier}+", tip, !entry.Busy, () => { if (flatAdd != null) FlatAnyPopup(entry, flatAdd, null, tier, side); });
+        flatAdd = flatRow.Child as Button;
+        if (flatAdd == null) return addRow;
+        flatRow.Child = null;
+        addRow.Child = null;
+        flatAdd.Margin = new Thickness(8, 0, 0, 0);
+        var both = new StackPanel { Orientation = Orientation.Horizontal };
+        both.Children.Add(first);
+        both.Children.Add(flatAdd);
+        addRow.Child = both;
+        return addRow;
+    }
+
     /// <summary>Round 132: his "any one flat damage" line added to the item, ticked, as a pseudo line he added (ItemPricer.FlatAnyLine); "Search again"
-    /// searches it. Its tier is the one the button showed. Round 135: elemental - the version without Physical.</summary>
-    void AddFlatAny(CheckEntry entry, int tier, bool elemental)
+    /// searches it. Its tier is the one the button showed. Round 135: elemental - the version without Physical. Round 140: side "P" / "S" - in the open
+    /// slot of that side (drawn in that section and filling that slot, as a swapped line); "" in no slot.</summary>
+    void AddFlatAny(CheckEntry entry, int tier, bool elemental, string side = "")
     {
         if (entry.Busy || entry.Item.Mods.Any(ItemPricer.IsFlatAny) || _e.Pricer.FlatAnyOn(entry.Item, tier, elemental) is not { } flat) return;
-        AddPickedLines(entry, [ItemPricer.FlatAnyLine(flat)], $"added by you: any one of flat {flat.ElementWords}, T{flat.Tier} or better");
+        var slot = side == "P" ? " in an open prefix slot" : side == "S" ? " in an open suffix slot" : "";
+        AddPickedLines(entry, [ItemPricer.FlatAnyLine(flat, side)], $"added by you{slot}: any one of flat {flat.ElementWords}, T{flat.Tier} or better");
     }
 
     // ---- Round 135: the "any one flat damage" line swapped in for one of the item's flat damage lines ----
@@ -688,7 +741,7 @@ public partial class MainWindow
     /// CLAUDE-CHOICE(flat-swap-popup-order): the elemental version first, the one with Physical second, as his words name them | IMPLIES: the pop-up's
     /// first button is the one his gloves' physical line cannot satisfy.
     /// </summary>
-    void FlatAnyPopup(CheckEntry entry, FrameworkElement anchor, ItemMod? replacing, int tier)
+    void FlatAnyPopup(CheckEntry entry, FrameworkElement anchor, ItemMod? replacing, int tier, string side = "")
     {
         if (entry.Busy) return;
         var list = new StackPanel { Margin = new Thickness(8), MinWidth = 220 };
@@ -712,7 +765,9 @@ public partial class MainWindow
                 FontSize = 12.5, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
                 Margin = new Thickness(0, 0, 0, elemental ? 6 : 0), IsEnabled = offer is not null,
                 ToolTip = offer is null ? $"No element of it has a T{tier} on this base."
-                    : (replacing is null ? "Adds a pseudo line of your own" : $"Puts a pseudo line of your own in this line's place (\"{replacing.Text}\")")
+                    : (replacing is not null ? $"Puts a pseudo line of your own in this line's place (\"{replacing.Text}\")"
+                       : side == "P" ? "Puts a pseudo line of your own in the open prefix slot" : side == "S" ? "Puts a pseudo line of your own in the open suffix slot"
+                       : "Adds a pseudo line of your own")
                       + $": listings with at least one of flat {offer.ElementWords} {offer.DamageWords} at T{tier} or better ({floors}, each counted as the trade site "
                       + "counts \"Adds # to #\": the average of the two numbers). \"Search again\" asks it as one more group, any one of them (count 1)."
                       + (offer.Missing.Count > 0 ? $" Left out: {string.Join(", ", offer.Missing)} (no T{tier} of it on this base)." : "")
@@ -722,7 +777,7 @@ public partial class MainWindow
             button.Click += (_, _) =>
             {
                 popup.IsOpen = false;
-                if (replacing is null) AddFlatAny(entry, tier, elemental);
+                if (replacing is null) AddFlatAny(entry, tier, elemental, side);
                 else SwapFlatAny(entry, replacing, elemental);
             };
             list.Children.Add(button);
@@ -831,6 +886,48 @@ public partial class MainWindow
         Log.Info($"Check run: POE2PT_FLAT_SWAP swaps line {at} \"{old.Text}\" of {entry.Title} for the {(elemental ? "elemental" : "physical")} version");
         // After this draw: the swap draws the page again (MarkChanged).
         Dispatcher.BeginInvoke(() => SwapFlatAny(entry, old, elemental), System.Windows.Threading.DispatcherPriority.Background);
+    }
+
+    /// <summary>Check runs only: how far the POE2PT_FLAT_SLOT hook has gone (0 not started, 1 the line taken off, 2 spent).</summary>
+    int _flatSlotHookStage;
+
+    /// <summary>
+    /// CLAUDE-CHOICE(flat-slot-check-hook): Claude's check runs only (TestMode) - POE2PT_FLAT_SLOT=&lt;line index&gt;:&lt;elemental|physical&gt;[:nopress] takes
+    /// the item's line at that index off with ✕'s own code (RemoveOwnLine), once, the first time a price check that is not busy is drawn; at the next draw
+    /// it logs whether the open slot shows "+ Any one flat damage" (WithFlatAnyButton) and at which tier, then does what the pop-up's button of that version
+    /// does (AddFlatAny, in that slot) - not with "nopress", so the picture shows the open slot | IMPLIES: the player's app never has TestMode, so it
+    /// never runs; nothing is searched until "Search again" (a check run does not press it).
+    /// </summary>
+    void FlatSlotCheckHook(CheckEntry entry, string flatSide, string shownOn)
+    {
+        if (!TestMode || _flatSlotHookStage >= 2 || entry.Busy || Environment.GetEnvironmentVariable("POE2PT_FLAT_SLOT") is not { Length: > 0 } ask) return;
+        var parts = ask.Split(':');
+        var elemental = parts.Length > 1 && parts[1].Trim().Equals("elemental", StringComparison.OrdinalIgnoreCase);
+        var press = !(parts.Length > 2 && parts[2].Trim().Equals("nopress", StringComparison.OrdinalIgnoreCase));
+        if (_flatSlotHookStage == 0)
+        {
+            _flatSlotHookStage = 1;
+            if (!int.TryParse(parts[0].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var at) || at < 0 || at >= entry.Item.Mods.Count
+                || !CanTakeOff(entry.Item, entry.Item.Mods[at]))
+            {
+                _flatSlotHookStage = 2;
+                Log.Warn($"Check run: POE2PT_FLAT_SLOT={ask}: line {parts[0]} of {entry.Title} cannot be taken off");
+                return;
+            }
+            var old = entry.Item.Mods[at];
+            Log.Info($"Check run: POE2PT_FLAT_SLOT takes off line {at} \"{old.Text}\" (T{old.BestTier?.ToString(CultureInfo.InvariantCulture) ?? "-"}) of {entry.Title}");
+            Dispatcher.BeginInvoke(() => RemoveOwnLine(entry, old), System.Windows.Threading.DispatcherPriority.Background);
+            return;
+        }
+        if (entry.TakenOff.Count == 0) return; // a draw before the take-off ran
+        _flatSlotHookStage = 2;
+        var tier = FlatButtonTier(entry);
+        Log.Info($"Check run: POE2PT_FLAT_SLOT after the take-off: the base's flat lines roll as {(flatSide.Length > 0 ? flatSide : "not known")}; "
+                 + $"\"+ Any one flat damage, T{tier?.ToString(CultureInfo.InvariantCulture) ?? "-"}+\" shown on the open slot: {(shownOn.Length > 0 ? shownOn : "none")}; "
+                 + $"taken-off tier {entry.FlatTakenOffTier?.ToString(CultureInfo.InvariantCulture) ?? "none"}"
+                 + (press && shownOn.Length > 0 && tier is { } ? $"; pressing the {(elemental ? "elemental" : "physical")} version" : "; not pressed"));
+        if (press && shownOn.Length > 0 && tier is { } t)
+            Dispatcher.BeginInvoke(() => AddFlatAny(entry, t, elemental, shownOn), System.Windows.Threading.DispatcherPriority.Background);
     }
 
     // ---- A made item's rarity and item level (Dillon 12-06 05:09) ----
@@ -1486,6 +1583,11 @@ public partial class MainWindow
         {
             var swap = Small("⇄", "Swap this line for any one flat damage line at its tier or better, in its place: choose Fire, Cold or Lightning, or those and "
                                   + "Physical. \"Search again\" then asks any one of them (count 1); ✕ on the new line puts this one back.");
+            // Round 140 (Dillon 12-29 22:50 UTC: "It's not on the item."): the bare ⇄ in the muted colour was not seen at the row's end.
+            // CLAUDE-CHOICE(flat-swap-label): "⇄ Any one", in the accent colour of the PSEUDO section's "Total" chips | IMPLIES: the row's end reads
+            // ✎ ⇄ Any one ✕, wider by about 60 px on a flat damage line; its words wrap a little sooner.
+            swap.Content = "⇄ Any one";
+            swap.Foreground = CheckBrush("AccentIndigo");
             swap.Click += (_, _) => FlatAnyPopup(entry, swap, mod, mod.BestTier ?? ItemPricer.FlatAnyDefaultTier);
             list.Add(swap);
         }
@@ -1867,6 +1969,9 @@ public partial class MainWindow
         EnsureOwnItem(entry);
         var i = entry.Item.Mods.IndexOf(mod);
         if (i < 0) return;
+        // Round 140: a flat damage line of the base's family keeps its tier for the "+ Any one flat damage" buttons (FlatButtonTier), so the line put in
+        // the slot it opens asks that line's tier. Read before the line goes (the family is worked out from the item).
+        var flatTier = mod.StatId != null && mod.BestTier is { } takenTier && FlatFamilyKeys(entry.Item)?.Contains(mod.StatKey) == true ? takenTier : (int?)null;
         entry.Item.Mods.RemoveAt(i);
         if (i < entry.Parts.Count) entry.Parts.RemoveAt(i);
         var tickKey = NotableMatcher.TickKey(mod);
@@ -1878,6 +1983,7 @@ public partial class MainWindow
         }
         entry.TakenOff.Add(entry.ChangedFrom.Remove(mod, out var was) ? was : mod.Text);
         entry.TierFrom.Remove(mod);
+        if (flatTier != null) entry.FlatTakenOffTier = flatTier;
         Log.Info($"Price check, own line taken off: {entry.Title}: \"{mod.Text}\"");
         MarkChanged(entry);
     }
