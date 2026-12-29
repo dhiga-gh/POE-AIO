@@ -117,7 +117,12 @@ public sealed record FilterStep(string Words, DateTime At, List<FilterStepEntry>
     public List<BracketOff>? Off { get; init; }
     /// <summary>The label size and smallest gold piles before this step, when it changed them.</summary>
     public FilterLabels? Labels { get; init; }
+    /// <summary>The louder brackets added before this step, when it changed them.</summary>
+    public List<FilterTier>? Louder { get; init; }
 }
+
+/// <summary>A louder bracket above Jackpot (FilterShelves.Louder) he added on the page of one kind of loot (round 139).</summary>
+public sealed record FilterTier(FilterKind Kind, FilterShelf Shelf);
 
 public sealed record FilterStyleEntry(FilterKind Kind, string? Rarity, FilterShelf Shelf, FilterStyle? Was);
 
@@ -144,6 +149,8 @@ public sealed class FilterPlan
     /// <summary>Round 126 (T174): the items the app placed by themselves where NeverSink's newest filter puts them, each once - one he moves or puts back
     /// afterwards stays as he left it. Older plans have none (an empty list).</summary>
     public List<string> PlacedNew { get; set; } = [];
+    /// <summary>Round 139: the louder brackets above Jackpot he added, each on the page of its kind of loot. Older plans have none.</summary>
+    public List<FilterTier> Louder { get; set; } = [];
 
     /// <summary>How many things he set.</summary>
     [JsonIgnore] public int Count => Wishes.Count + Styles.Count + Off.Count;

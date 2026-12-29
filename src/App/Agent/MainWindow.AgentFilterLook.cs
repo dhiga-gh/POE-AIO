@@ -25,7 +25,7 @@ public partial class MainWindow
         "How a bracket of his loot filter looks and sounds: read it, or change it (made at once, undone by filter_step undo). It is for the whole bracket of one kind of " +
         "loot; one item is moved to another bracket with filter_change instead. Give only what changes; with none of them it answers the look as it is.",
         Schema(("kind", "enum:" + string.Join('|', FilterKinds.Select(k => k.Word)), "The kind of loot"),
-            ("bracket", "enum:jackpot|great|good|fine|small|quiet", "The bracket"),
+            ("bracket", "enum:mirror|mythic|grand|jackpot|great|good|fine|small|quiet", "The bracket (mirror, mythic and grand: the louder ones above jackpot, loot and uniques only)"),
             ("rarity", "enum:normal|magic|rare", "Gear only: the rarity (normal when left out)"),
             ("every_kind", "boolean", "The same change for this bracket of every kind of loot (not gear, not uniques)"),
             ("sound", "string", "The game's sound \"1\" to \"16\", one of the game's ten voices by what it says (\"voice Divine Orb\"), one of FilterBlade's sounds by its voice and name (\"Maven, Divine\", " +
@@ -46,7 +46,7 @@ public partial class MainWindow
     {
         var kind = FilterKinds.FirstOrDefault(k => k.Word == Str(args, "kind")) is { Word: not null } k ? k.Kind
             : throw new AgentToolException("kind is the kind of loot: " + string.Join(", ", FilterKinds.Select(x => x.Word)) + ".");
-        if (!Enum.TryParse<FilterShelf>(Str(args, "bracket"), true, out var shelf) || shelf >= FilterShelf.Hidden) throw new AgentToolException("bracket is jackpot, great, good, fine, small or quiet.");
+        if (!Enum.TryParse<FilterShelf>(Str(args, "bracket"), true, out var shelf) || shelf >= FilterShelf.Hidden) throw new AgentToolException("bracket is mirror, mythic, grand, jackpot, great, good, fine, small or quiet.");
         var gear = kind is FilterKind.Weapons or FilterKind.Armour or FilterKind.Jewellery or FilterKind.Flasks or FilterKind.Jewels;
         var rarity = kind == FilterKind.Uniques ? "Unique" : gear ? RaritiesOf(args)?.FirstOrDefault() ?? "Normal" : null;
         var every = Bool(args, "every_kind") == true;
@@ -199,7 +199,7 @@ public partial class MainWindow
         "Hides a whole bracket of his loot filter with everything in it, or shows it again as it was (the eye beside a bracket on the page; made at once, undone by filter_step undo). For " +
         "loot, uniques, wands, sceptres and staves; other gear is set with filter_change.",
         Schema(("kind", "enum:" + string.Join('|', FilterKinds.Where(k => BracketKinds.Contains(k.Kind)).Select(k => k.Word).Concat(BracketClasses.Select(c => c.Word))), "The kind of loot, or wands, sceptres or staves"),
-            ("bracket", "enum:jackpot|great|good|fine|small|quiet", "The bracket"), ("hidden", "boolean", "true: hide it; false: show it again"),
+            ("bracket", "enum:mirror|mythic|grand|jackpot|great|good|fine|small|quiet", "The bracket"), ("hidden", "boolean", "true: hide it; false: show it again"),
             ("rarity", "string[]", "Wands, sceptres and staves: only normal, magic or rare ones (all three when left out)"),
             ("place", "enum:maps|campaign|both", "Where (maps when left out)")),
         (args, ct) => OnFilter(() => FilterBracketAsync(args), ct));
@@ -210,7 +210,7 @@ public partial class MainWindow
         var cls = BracketClasses.FirstOrDefault(c => c.Word == word).Class;
         var kind = cls != null ? FilterKind.Weapons : FilterKinds.FirstOrDefault(k => k.Word == word && BracketKinds.Contains(k.Kind)) is { Word: not null } k ? k.Kind
             : throw new AgentToolException("kind is a kind of loot, uniques, wands, sceptres or staves.");
-        if (!Enum.TryParse<FilterShelf>(Str(args, "bracket"), true, out var shelf) || shelf >= FilterShelf.Hidden) throw new AgentToolException("bracket is jackpot, great, good, fine, small or quiet.");
+        if (!Enum.TryParse<FilterShelf>(Str(args, "bracket"), true, out var shelf) || shelf >= FilterShelf.Hidden) throw new AgentToolException("bracket is mirror, mythic, grand, jackpot, great, good, fine, small or quiet.");
         var hide = Bool(args, "hidden") ?? throw new AgentToolException("hidden is true (hide the bracket) or false (show it again).");
         IReadOnlyList<string?> rarities = kind == FilterKind.Uniques ? ["Unique"] : cls == null ? new string?[] { null } : RaritiesOf(args)?.Where(r => r != "Unique").ToList() is { Count: > 0 } some ? some : ["Normal", "Magic", "Rare"];
         var ed = await OpenFilterAsync(show: true);

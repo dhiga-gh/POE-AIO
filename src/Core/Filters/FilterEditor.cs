@@ -104,6 +104,24 @@ public sealed class FilterEditor(string folder, Func<GameDataSet?> game)
         Log.Info($"Loot filter: {words} (label size {to.Size}%, gold piles from {to.GoldMaps?.ToString() ?? "the filter's own"} in maps, {to.GoldCampaign?.ToString() ?? "the filter's own"} in the campaign)");
         return Rebuild();
     }
+    /// <summary>The louder brackets he added on the page of this kind of loot (round 139), loudest first.</summary>
+    public IReadOnlyList<FilterShelf> LouderOf(FilterKind kind) => Plan.Louder.Where(t => t.Kind == kind && FilterShelves.IsLouder(t.Shelf)).Select(t => t.Shelf).Distinct().Order().ToList();
+
+    /// <summary>Adds or takes away louder brackets: one step, undone as one. An item lying in one stays there; the page asks for it to be moved out first.</summary>
+    public Task SetLouderAsync(string words, IReadOnlyList<FilterTier> to)
+    {
+        if (Start == null) throw new FilterException(Problem ?? "No loot filter is open.");
+        var plan = Plan;
+        if (plan.Louder.ToHashSet().SetEquals(to)) return Task.CompletedTask;
+        plan.Steps.Add(new FilterStep(words, DateTime.Now, []) { Louder = [.. plan.Louder] });
+        if (plan.Steps.Count > 50) plan.Steps.RemoveRange(0, plan.Steps.Count - 50);
+        plan.Louder = [.. to.Distinct()];
+        _plans.Save();
+        Proposal = null;
+        Log.Info($"Loot filter: {words} ({plan.Louder.Count} louder bracket{(plan.Louder.Count == 1 ? "" : "s")} in all)");
+        return Rebuild();
+    }
+
     /// <summary>What he set for the whole base; null when nothing is, or only parts of it (PartsOf).</summary>
     public FilterWish? WishOf(string item, string? rarity, FilterPlace place) => RawOf(item, rarity, place) is { OnlyParts: false } w ? w : null;
     /// <summary>The parts split out of a base, in order (FilterPart); none when it has none.</summary>
@@ -245,7 +263,7 @@ public sealed class FilterEditor(string folder, Func<GameDataSet?> game)
             : sources.FirstOrDefault(s => s.Name.Equals(source, StringComparison.OrdinalIgnoreCase) || Stem(s.Name).Equals(source, StringComparison.OrdinalIgnoreCase))?.Name ?? throw new FilterException($"There is no filter named \"{source}\" in the game's folder.");
         var key = name;
         for (var n = 2; _plans.Filters.ContainsKey(key) || sources.Any(s => s.Name.Equals(key, StringComparison.OrdinalIgnoreCase)); n++) key = $"{name} ({n})";
-        _plans.Filters[key] = source != null ? new FilterPlan { Name = name, From = from } : new FilterPlan { Name = name, From = from, Wishes = [.. open.Wishes], Styles = [.. open.Styles], Off = [.. open.Off] };
+        _plans.Filters[key] = source != null ? new FilterPlan { Name = name, From = from } : new FilterPlan { Name = name, From = from, Wishes = [.. open.Wishes], Styles = [.. open.Styles], Off = [.. open.Off], Louder = [.. open.Louder] };
         _plans.Save();
         Log.Info($"Loot filter: a new filter \"{name}\" made from \"{from}\"{(source == null ? $", with the {open.Count} settings of the open one" : "")}");
         await OpenAsync(key);
@@ -466,6 +484,7 @@ public sealed class FilterEditor(string folder, Func<GameDataSet?> game)
         if (step.Borders != null) _plans.Borders = step.Borders;
         if (step.Labels != null) _plans.Labels = step.Labels;
         if (step.Off != null) plan.Off = [.. step.Off];
+        if (step.Louder != null) plan.Louder = [.. step.Louder];
         _plans.Save();
         Proposal = null;
         Log.Info($"Loot filter: undone - {step.Words}");

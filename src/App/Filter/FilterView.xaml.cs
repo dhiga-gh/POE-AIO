@@ -280,6 +280,7 @@ public partial class FilterView : UserControl
         if (InBrackets) s += $", {_class} in brackets, " + (_rarity == EveryRarity ? "white, magic and rare together" : $"only the {Word(_rarity).ToLowerInvariant()} ones");
         s += ", " + PlaceWords;
         if (_find.Length > 0) s += $", searched for \"{_find}\"";
+        if (!IsTable && _rows.Where(r => FilterShelves.IsLouder(r.Shelf)).Select(r => r.Name).ToList() is { Count: > 0 } louder) s += $"; louder brackets above Jackpot here: {string.Join(", ", louder)}";
         if (_look is { } l) s += $"; the look of the {l.Shelf} bracket is open";
         else if (PickedNames() is { Count: > 0 } names) s += "; picked: " + string.Join(", ", names.Take(12));
         return s;

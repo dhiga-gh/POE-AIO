@@ -276,6 +276,8 @@
                     <StackPanel VerticalAlignment="Top" Margin="0,1,12,5">
                         <DockPanel>
                             <Button DockPanel.Dock="Right" Style="{StaticResource Eye}" Content="{Binding EyeIcon}" ToolTip="{Binding EyeTip}" Visibility="{Binding EyeShown}" Click="Eye_Click" Margin="0,-2,0,-2"/>
+                            <!-- round 139: a louder bracket he added is taken away by its bin, beside the eye -->
+                            <Button DockPanel.Dock="Right" Style="{StaticResource Eye}" Content="&#xE74D;" ToolTip="{Binding RemoveTip}" Visibility="{Binding RemoveShown}" Click="LouderRemove_Click" Margin="0,-2,2,-2"/>
                             <StackPanel Orientation="Horizontal" Opacity="{Binding Dim}">
                                 <TextBlock Text="{Binding Name}" Style="{StaticResource TitleSmText}"/>
                                 <TextBlock Text="{Binding Count}" Style="{StaticResource SmallText}" VerticalAlignment="Center" Margin="8,2,0,0"/>
@@ -624,7 +626,14 @@
                     </StackPanel>
                     <Grid>
                         <ScrollViewer x:Name="ShelfScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,8,0">
-                            <ItemsControl x:Name="Shelves" ItemTemplate="{StaticResource Shelf}"/>
+                            <StackPanel>
+                                <!-- round 139 (Dillon 12-29 21:01 UTC: "if there's a way in the currency screen to like or just like on any of the screens to add another
+                                     tier to it, like any of the loot ones. We don't do it for the gear ones"): on a page of loot or uniques, a louder bracket above the
+                                     loudest one there, up to Mirror.
+                                     CLAUDE-CHOICE(louder-add-place): a thin dashed button over the brackets | IMPLIES: it stands above New when New is drawn. -->
+                                <Button x:Name="LouderAdd" Style="{StaticResource DashedButton}" Height="30" Margin="0,0,0,7" HorizontalAlignment="Stretch" Click="LouderAdd_Click" Visibility="Collapsed"/>
+                                <ItemsControl x:Name="Shelves" ItemTemplate="{StaticResource Shelf}"/>
+                            </StackPanel>
                         </ScrollViewer>
                         <DockPanel x:Name="GearPage" Visibility="Collapsed">
                             <Border DockPanel.Dock="Top" Style="{StaticResource Bubble}" Padding="8,6,8,9" Margin="0,0,8,6">

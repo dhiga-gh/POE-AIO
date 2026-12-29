@@ -17,7 +17,8 @@ public partial class FilterView
 {
     readonly Dictionary<(FilterKind, string?, string), LootTile> _tiles = [];
     readonly ObservableCollection<ShelfRow> _rows = [];
-    (FilterKind, string?)? _rowsOf;
+    /// <summary>What the brackets on screen were made for: the kind, the rarity and the louder brackets among them.</summary>
+    string? _rowsOf;
 
     // ---- wands, sceptres and staves: white, magic and rare in brackets ----
 
@@ -183,20 +184,46 @@ public partial class FilterView
         return Apply($"{what}: {shelf} {(off ? "shown again" : "hidden")} {PlaceWords}", [], off: off ? Editor.Plan.Off.Where(o => !mine.Contains(o)).ToList() : [.. Editor.Plan.Off.Union(mine)]);
     }
 
+    // ---- the louder brackets above Jackpot (round 139) ----
+
+    async void LouderAdd_Click(object sender, RoutedEventArgs e)
+    {
+        if (LouderAdd.Tag is not FilterShelf shelf || IsGear) return;
+        var below = _rows.Select(r => r.Shelf).Where(s => FilterShelves.IsLouder(s) && s > shelf).DefaultIfEmpty(FilterShelf.Jackpot).Min();
+        await SetLouder($"{FilterItem.KindName(_kind)}: {shelf} added above {below}", [.. Editor.Plan.Louder.Where(t => t.Kind != _kind || t.Shelf != shelf), new FilterTier(_kind, shelf)]);
+    }
+
+    /// <summary>Takes a louder bracket away; one that still holds items says so and stays.</summary>
+    async void LouderRemove_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not ShelfRow row || !FilterShelves.IsLouder(row.Shelf)) return;
+        if (row.Held > 0)
+        {
+            Say($"{row.Name} still holds {row.Held} {(row.Held == 1 ? "item" : "items")}: drag {(row.Held == 1 ? "it" : "them")} to another bracket first, then take {row.Name} away.");
+            return;
+        }
+        await SetLouder($"{FilterItem.KindName(_kind)}: {row.Shelf} taken away", Editor.Plan.Louder.Where(t => t != new FilterTier(_kind, row.Shelf)).ToList());
+    }
+
+    async Task SetLouder(string words, IReadOnlyList<FilterTier> to)
+    {
+        try { await Editor.SetLouderAsync(words, to); }
+        catch (FilterException ex) { Say(ex.Message); }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            Log.Error("Loot filter", "a change was not kept", ex);
+            Say("The change was not kept: " + ex.Message);
+        }
+    }
+
+    /// <summary>The brackets an item on this page can be put in: those on screen, without New.</summary>
+    IEnumerable<FilterShelf> PutChoices() => _rows.Count > 0 ? _rows.Select(r => r.Shelf).Where(s => s != FilterShelf.New) : FilterShelves.Choices;
+
     /// <summary>Every item of the kind on the shelf the finished filter puts it, dearest first.</summary>
     void ShowShelves()
     {
         // Placed has every bracket on: an item whose bracket he hid still lies in it, greyed.
         var (ed, placed) = (Editor, Editor.Placed!);
-        if (_rowsOf != (_kind, Rarity))
-        {
-            _rowsOf = (_kind, Rarity);
-            _rows.Clear();
-            foreach (var s in FilterShelves.Choices.Prepend(FilterShelf.New)) _rows.Add(new ShelfRow(s) { Rarity = One(Rarity) });
-            Shelves.ItemsSource = _rows;
-        }
-        foreach (var row in _rows) row.Off = !row.LookFixed && IsOff(row.Shelf);
-        var off = _rows.Where(r => r.Off).Select(r => r.Shelf).ToHashSet();
         var all = Listed.SelectMany(TilesOf).ToList();
         foreach (var t in all)
         {
@@ -221,8 +248,32 @@ public partial class FilterView
             else if (t is BaseTile { SplitAt: { } at }) t.Tip += $"\nsplit by you at item level {at}: right-click opens the base's settings; Ctrl+right-click puts the base back as the filter has it";
             else if (t is BaseTile) t.Tip += "\nright-click opens its settings, where a part of it is split out into a bracket of its own" + (t.Mine ? "; put here by you, Ctrl+right-click puts it back" : "");
             else if (t.Mine) t.Tip += "\nput here by you; right-click puts it back";
+        }
+        // The brackets: New, the louder ones he added on this page or that hold something (round 139), and the rest.
+        var louder = FilterShelves.Louder.Where(s => ed.LouderOf(_kind).Contains(s) || all.Any(t => t.Shelf == s)).Order().ToList();
+        var rowsOf = $"{_kind}|{Rarity}|{string.Join(',', louder)}";
+        if (_rowsOf != rowsOf)
+        {
+            _rowsOf = rowsOf;
+            _rows.Clear();
+            foreach (var s in louder.Concat(FilterShelves.Choices).Prepend(FilterShelf.New)) _rows.Add(new ShelfRow(s) { Rarity = One(Rarity) });
+            Shelves.ItemsSource = _rows;
+        }
+        foreach (var row in _rows) row.Off = !row.LookFixed && IsOff(row.Shelf);
+        var off = _rows.Where(r => r.Off).Select(r => r.Shelf).ToHashSet();
+        foreach (var t in all)
+        {
             if (off.Contains(t.Shelf) && t is not BaseTile) t.Tip += $"\nhidden with {t.Shelf}";
             t.Fade = t.Rest = off.Contains(t.Shelf) ? 0.26 : t.Shelf == FilterShelf.Hidden ? 0.42 : 1;
+        }
+        // A louder bracket is for loot and uniques, not gear (his "We don't do it for the gear ones").
+        var next = IsGear ? null : FilterShelves.Louder.Cast<FilterShelf?>().FirstOrDefault(s => !louder.Contains(s!.Value));
+        LouderAdd.Visibility = next == null ? Visibility.Collapsed : Visibility.Visible;
+        if (next is { } n)
+        {
+            LouderAdd.Content = $"+  Add {n}, a louder bracket above {louder.Where(s => s > n).DefaultIfEmpty(FilterShelf.Jackpot).Min()}";
+            LouderAdd.ToolTip = $"A bracket louder than Jackpot for the few {FilterItem.KindName(_kind).ToLowerInvariant()} that should make more noise. It starts with a look and sound of its own; click its label to change them. Up to three: Grand, Mythic and Mirror.";
+            LouderAdd.Tag = n;
         }
         var found = all.Where(t => Holds(_find, t.Name, t.Item.Name, t.Item.Grants, string.Join(' ', UniquesOn(t.Item)))).ToList();
         foreach (var row in _rows)
@@ -230,7 +281,8 @@ public partial class FilterView
             row.Look = AsItFalls(ed.LookOf(_kind, One(Rarity), row.Shelf), One(Rarity));
             row.Words = row.Shelf == FilterShelf.New ? "the game's plain label" : row.Off ? $"hidden {PlaceWords}" : FilterShelves.Words(row.Look);
             var here = found.Where(t => t.Shelf == row.Shelf).OrderByDescending(t => t.Ex).ThenByDescending(t => t.Item.GemLevel ?? t.Item.WaystoneTier ?? 0).ThenBy(t => t is BaseTile ? SectionOf(t.Item) : 0).ThenBy(t => t is BaseTile ? t.Item.DropLevel : 0).ThenBy(t => t.Name, StringComparer.Ordinal).ToList();
-            row.Count = all.Count(t => t.Shelf == row.Shelf) is > 0 and var n ? n.ToString() : "";
+            row.Held = all.Count(t => t.Shelf == row.Shelf);
+            row.Count = row.Held > 0 ? row.Held.ToString() : "";
             Sync(row.Tiles, here);
             row.Offer = row.Shelf == FilterShelf.New && here.Count > 0 && NewHere() is { Count: > 0 } o ? $"Place {o.Count} as NeverSink does" : "";
         }

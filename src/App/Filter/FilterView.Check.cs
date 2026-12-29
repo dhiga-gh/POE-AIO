@@ -143,6 +143,13 @@ public partial class FilterView
                 break;
             }
             case "look": OpenLook(_kind, Rarity, Enum.Parse<FilterShelf>(value)); break;
+            // Round 139: louder (the button over the brackets), unlouder=Grand (a louder bracket's bin).
+            case "louder": LouderAdd_Click(this, new RoutedEventArgs()); await Task.Delay(300); Log.Info($"FILTER check: louder brackets on {_kind}: {string.Join(", ", Editor.LouderOf(_kind))}; the button {(LouderAdd.Visibility == Visibility.Visible ? $"says \"{LouderAdd.Content}\"" : "is not shown")}"); break;
+            case "unlouder":
+                if (_rows.FirstOrDefault(r => r.Shelf == Enum.Parse<FilterShelf>(value)) is { } bin) LouderRemove_Click(new Button { DataContext = bin }, new RoutedEventArgs());
+                await Task.Delay(300);
+                Log.Info($"FILTER check: louder brackets on {_kind}: {string.Join(", ", Editor.LouderOf(_kind))}; the page says \"{AskWords.Text}\"");
+                break;
             case "sound": await PlayAsync($"{value} 300"); await SetLook($"sound {value}", FilterStyles.Sound(int.Parse(value), null, 300)); break;
             case "set": await SetLook(value, new() { [value.Split(' ')[0]] = value[(value.IndexOf(' ') + 1)..] }); break;
             case "scroll": await Task.Delay(50); LookSide.ScrollToVerticalOffset(double.Parse(value)); ItemSide.ScrollToVerticalOffset(double.Parse(value)); break;

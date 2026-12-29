@@ -375,6 +375,6 @@ public partial class FilterView
     }
 
     /// <summary>The colours his filter's labels already use, to pick again.</summary>
-    List<Color> Used() => FilterShelves.Choices.Where(s => s != FilterShelf.Hidden).Select(s => Editor.LookOf(_look!.Value.Kind, One(_look.Value.Rarity), s)).SelectMany(l => new[] { l.Back, l.Text, l.Border })
+    List<Color> Used() => PutChoices().Where(s => s != FilterShelf.Hidden).Select(s => Editor.LookOf(_look!.Value.Kind, One(_look.Value.Rarity), s)).SelectMany(l => new[] { l.Back, l.Text, l.Border })
         .Select(DropLabel.ColourOf).OfType<Color>().Distinct().Take(16).ToList();
 }

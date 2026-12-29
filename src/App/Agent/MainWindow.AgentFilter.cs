@@ -170,7 +170,7 @@ public partial class MainWindow
         _ => s.When.Shows && FilterShelves.Of(s.When.Look).ToString().Equals(showing, StringComparison.OrdinalIgnoreCase),
     };
 
-    const string ShowingWords = "enum:shown|hidden|new|jackpot|great|good|fine|small|quiet";
+    const string ShowingWords = "enum:shown|hidden|new|mirror|mythic|grand|jackpot|great|good|fine|small|quiet";
 
     static FilterPlace[] PlacesOf(JsonObject args) => Str(args, "place") switch
     {
@@ -298,8 +298,8 @@ public partial class MainWindow
             ("rarity", "string[]", "Gear, tablets and relics: normal, magic, rare, unique. Left out: normal, magic and rare, never unique"),
             ("place", "enum:maps|campaign|both", "Where it counts (maps when left out)"),
             ("showing", ShowingWords, "Only those that show so now: \"fine\" for what lies in Fine, \"shown\" to leave what is hidden hidden"),
-            ("set", "enum:shown|hidden|jackpot|great|good|fine|small|quiet|put_back", "Loot, uniques, wands, sceptres and staves: a bracket or hidden. Other gear: shown (with the look it has), hidden, or a " +
-                "bracket to make it stand out. put_back: as the filter it is made from has it"),
+            ("set", "enum:shown|hidden|mirror|mythic|grand|jackpot|great|good|fine|small|quiet|put_back", "Loot, uniques, wands, sceptres and staves: a bracket or hidden. Other gear: shown (with the look it has), hidden, or a " +
+                "bracket to make it stand out. Mirror, mythic and grand are the louder brackets above jackpot, for loot and uniques only. put_back: as the filter it is made from has it"),
             ("from_tier", "integer", "Magic and rare gear in maps: shown from this unidentified tier (1 to 5), hidden below"),
             ("from_item_level", "integer", "White gear and flasks in maps: shown from this item level, hidden below"),
             ("below", "enum:hidden|as_is", "Below that tier or level: hidden (when left out), or left as it is")]);
@@ -378,11 +378,15 @@ public partial class MainWindow
 
     static IEnumerable<FilterChange> ChangesOf(FilterEditor ed, JsonObject c, IReadOnlyList<FilterItem> items, List<string>? only)
     {
-        var set = Str(c, "set")?.ToLowerInvariant() ?? throw new AgentToolException("set is shown, hidden, a bracket (jackpot, great, good, fine, small, quiet) or put_back.");
+        var set = Str(c, "set")?.ToLowerInvariant() ?? throw new AgentToolException("set is shown, hidden, a bracket (mirror, mythic, grand, jackpot, great, good, fine, small, quiet) or put_back.");
         var back = set == "put_back";
         var shelf = set is "shown" or "put_back" ? FilterShelf.AsIs
-            : Enum.TryParse<FilterShelf>(set, true, out var s) && FilterShelves.Choices.Contains(s) ? s
-            : throw new AgentToolException($"set is shown, hidden, jackpot, great, good, fine, small, quiet or put_back, not \"{set}\".");
+            : Enum.TryParse<FilterShelf>(set, true, out var s) && FilterShelves.All.Contains(s) ? s
+            : throw new AgentToolException($"set is shown, hidden, mirror, mythic, grand, jackpot, great, good, fine, small, quiet or put_back, not \"{set}\".");
+        // Round 139: the louder brackets are for loot and uniques (his "We don't do it for the gear ones").
+        if (FilterShelves.IsLouder(shelf) && items.FirstOrDefault(i => i.Kind is FilterKind.Weapons or FilterKind.Armour or FilterKind.Jewellery or FilterKind.Flasks or FilterKind.Jewels) is { } gearItem
+            && (only ?? ["Normal", "Magic", "Rare"]).Any(r => r != "Unique"))
+            throw new AgentToolException($"{gearItem.Name} is gear: {set} is for loot and uniques only (rarity unique for a unique).");
         var (tier, level, hideBelow) = (Int(c, "from_tier"), Int(c, "from_item_level"), Str(c, "below") != "as_is");
         if (tier is < 1 or > 5) throw new AgentToolException("from_tier is 1 to 5.");
         if (level is < 1 or > 100) throw new AgentToolException("from_item_level is 1 to 100.");
@@ -396,7 +400,7 @@ public partial class MainWindow
         if (tier != null && rarities.All(r => r is "Normal" or "Unique"))
             throw new AgentToolException("Only magic and rare gear falls with a tier; white gear is set from_item_level, a unique is shown or hidden.");
         if (!back && shelf == FilterShelf.AsIs && items.FirstOrDefault(i => !i.ByRarity) is { } loot)
-            throw new AgentToolException($"{loot.Name} lies in a bracket: set one of jackpot, great, good, fine, small, quiet, or hidden.");
+            throw new AgentToolException($"{loot.Name} lies in a bracket: set one of mirror, mythic, grand, jackpot, great, good, fine, small, quiet, or hidden.");
         foreach (var item in items)
             foreach (var rarity in SetFor(item, rarities))
                 foreach (var place in places)

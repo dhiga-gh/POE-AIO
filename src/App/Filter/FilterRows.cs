@@ -164,6 +164,11 @@ public sealed class ShelfRow(FilterShelf shelf) : FilterRow
     double _dim = 1;
     /// <summary>Hidden is hidden already, and New has no rule to hide.</summary>
     public Visibility EyeShown => LookFixed ? Visibility.Collapsed : Visibility.Visible;
+    /// <summary>A louder bracket above Jackpot (round 139) can be taken away again; the others always stand.</summary>
+    public Visibility RemoveShown => FilterShelves.IsLouder(Shelf) ? Visibility.Visible : Visibility.Collapsed;
+    public string RemoveTip => $"Take the {Name} bracket away (move what lies in it out first)";
+    /// <summary>How many tiles lie in it, the ones the find box hides too.</summary>
+    public int Held { get; set; }
     /// <summary>Something is being dragged over it.</summary>
     public bool Over { get => _over; set => Set(ref _over, value); }
     /// <summary>On New: what NeverSink's newest filter does with these ("Place 12 as NeverSink does").</summary>

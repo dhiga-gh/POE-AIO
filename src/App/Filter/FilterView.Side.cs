@@ -163,7 +163,7 @@ public partial class FilterView
 
         var one = One(t.Rarity);
         ItemPanel.Children.Add(Heading($"MOVE {(InBrackets && _rarity != EveryRarity ? $"THE {Word(_rarity).ToUpperInvariant()} ONE{(_picked.Count == 1 ? "" : "S")}" : _picked.Count == 1 ? "IT" : "THEM")} TO, {PlaceWords.ToUpperInvariant()}"));
-        foreach (var shelf in FilterShelves.Choices)
+        foreach (var shelf in PutChoices())
         {
             var here = _picked.All(p => !p.Moves(shelf).Any());
             var row = new DockPanel();

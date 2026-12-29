@@ -18,6 +18,9 @@ with the filter's name, and the file it was made from is never changed.
 ## The words of the page
 - Brackets, loudest first: Jackpot, Great, Good, Fine, Small, Quiet, Hidden. "New" holds what no rule of his filter names yet. A bracket is a look and a
   sound: label colours and size, a beam, an icon on the map, an alert sound.
+- Louder brackets above Jackpot, loudest first: Mirror, Mythic, Grand. For loot and uniques only, never other gear. He adds them on a page with the button
+  over the brackets (Grand first, then Mythic, then Mirror) and takes an empty one away with its bin. Putting an item in one with filter_change works even
+  where he has not added it: the bracket then shows on that page while something lies in it. "Louder than Jackpot", "more noise than a divine": Grand.
 - Loot (currency, essences, catalysts and emotions, omens, runes and soul cores, uncut gems, lineage gems, waystones and tablets, keys and fragments) and
   uniques lie in brackets. A tablet or relic set there means its white, magic and rare ones; a unique tablet is set with the uniques (rarity unique).
 - Wands, sceptres and staves lie in brackets too, by base, because the base decides the skill it grants and a low base stays worth having. White, magic and

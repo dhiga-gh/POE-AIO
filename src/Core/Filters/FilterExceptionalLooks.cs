@@ -34,7 +34,7 @@ public static class FilterExceptionalLooks
     public const string Red = "170 0 0 255";
 
     /// <summary>The brackets whose exceptional pieces take their look (T141 = A).</summary>
-    public static readonly IReadOnlySet<FilterShelf> Loud = new HashSet<FilterShelf> { FilterShelf.Jackpot, FilterShelf.Great, FilterShelf.Good, FilterShelf.Fine, FilterShelf.Small };
+    public static readonly IReadOnlySet<FilterShelf> Loud = new HashSet<FilterShelf> { FilterShelf.Mirror, FilterShelf.Mythic, FilterShelf.Grand, FilterShelf.Jackpot, FilterShelf.Great, FilterShelf.Good, FilterShelf.Fine, FilterShelf.Small };
 
     static readonly string[] Rarities = ["Normal", "Magic", "Rare"];
     static readonly FilterPlace[] Places = [FilterPlace.Maps, FilterPlace.Campaign];

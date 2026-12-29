@@ -5,14 +5,32 @@ namespace PoE2PriceTool.Filters;
 /// CLAUDE-CHOICE(shelf-names): drawn for him 12-17 (design/mockups/62_filter_1) as Jackpot, Great, Good, Fine, Hidden and New; Small (d) and Quiet (e)
 /// stand between Fine and Hidden in the filters that show those tiers | IMPLIES: two filters differ in which shelves are in use, never in a shelf's name.
 /// </summary>
-/// <remarks>AsIs is no shelf of its own: shown, with the look the filter already gives it (gear, where the tiers decide and not the shelf).</remarks>
-public enum FilterShelf { Jackpot, Great, Good, Fine, Small, Quiet, Hidden, New, AsIs }
+/// <remarks>
+/// AsIs is no shelf of its own: shown, with the look the filter already gives it (gear, where the tiers decide and not the shelf).
+/// Round 139, Dillon 12-29 21:01 UTC: "Can we introduce a tier for the loop filter that's above? The highest currency tier? Like jackpot's great, but we kind of
+/// need one above it, because really a couple of these should make more noise than a div. Honestly, if there's a way in the currency screen to like or just like
+/// on any of the screens to add another tier to it, like any of the loot ones. We don't do it for the gear ones, but that'd be great. I kind of want to add a
+/// couple different tiers." Grand, Mythic and Mirror stand above Jackpot, loudest first, so the order of the values is still the order of loudness (a value
+/// less than another is louder).
+/// CLAUDE-CHOICE(louder-brackets): three louder brackets, named Grand, Mythic and Mirror, added one at a time on a page of loot or uniques (Grand first, just
+/// above Jackpot), never on a page of gear | IMPLIES: a fourth needs another value here; a name of his own for one needs a rename this round does not have.
+/// </remarks>
+public enum FilterShelf { Mirror, Mythic, Grand, Jackpot, Great, Good, Fine, Small, Quiet, Hidden, New, AsIs }
 
 /// <summary>A shelf of a drop, and the look a shelf gives, both read from the filter file itself: his colours and his sounds stay his.</summary>
 public static class FilterShelves
 {
-    /// <summary>Those he can put an item on.</summary>
+    /// <summary>Those he can put an item on, on every page; the louder ones (Louder) are his to add on a page of loot.</summary>
     public static readonly FilterShelf[] Choices = [FilterShelf.Jackpot, FilterShelf.Great, FilterShelf.Good, FilterShelf.Fine, FilterShelf.Small, FilterShelf.Quiet, FilterShelf.Hidden];
+
+    /// <summary>The louder brackets above Jackpot, in the order they are added: Grand first, then Mythic, then Mirror at the top.</summary>
+    public static readonly FilterShelf[] Louder = [FilterShelf.Grand, FilterShelf.Mythic, FilterShelf.Mirror];
+
+    /// <summary>Every bracket an item can lie in, the louder ones first.</summary>
+    public static readonly FilterShelf[] All = [FilterShelf.Mirror, FilterShelf.Mythic, FilterShelf.Grand, .. Choices];
+
+    /// <summary>One of the brackets above Jackpot.</summary>
+    public static bool IsLouder(FilterShelf shelf) => shelf < FilterShelf.Jackpot;
 
     static readonly string[] Letters = ["s", "a", "b", "c", "d", "e"];
 
@@ -33,7 +51,7 @@ public static class FilterShelves
         if (r.Hides) return FilterShelf.Hidden;
         if (r.Tier == "restex") return FilterShelf.New;
         if ((r.Type == OwnType || r.Type == FilterExceptionalLooks.OwnType) && Enum.TryParse<FilterShelf>(r.Tier, true, out var own)) return own;
-        if (Array.IndexOf(Letters, r.Tier) is >= 0 and var at) return (FilterShelf)at;
+        if (Array.IndexOf(Letters, r.Tier) is >= 0 and var at) return (FilterShelf)(at + (int)FilterShelf.Jackpot);
         var look = FilterLook.Of(r);
         if (look.Sound is { } s && s.StartsWith("6 ", StringComparison.Ordinal)) return FilterShelf.Jackpot;
         var icon = look.Icon is { } i && i[0] != '-' ? i[0] - '0' : 9;
@@ -86,11 +104,36 @@ public static class FilterShelves
     public static IReadOnlyDictionary<string, string> Actions(FilterFile file, FilterKind kind, string? rarity, FilterShelf shelf)
     {
         if (shelf is FilterShelf.Hidden or FilterShelf.New or FilterShelf.AsIs) return new Dictionary<string, string>();
-        var at = (int)shelf;
+        if (IsLouder(shelf)) return LouderLook(Actions(file, kind, rarity, FilterShelf.Jackpot), shelf);
+        var at = (int)shelf - (int)FilterShelf.Jackpot;
         var model = Models(kind, rarity)[at];
         if (model.Length == 0) return new Dictionary<string, string>();
         var rule = Find(file, model) ?? (kind is FilterKind.Currency || rarity != null ? null : Find(file, $"currency/{Letters[at]}"));
         return rule == null ? Plain[at] : Of(rule.Actions);
+    }
+
+    /// <summary>
+    /// A louder bracket's look: Jackpot's as the filter has it (its size and the rest), in colours, a beam, a map icon and a sound of its own, at the biggest
+    /// size the game draws.
+    /// CLAUDE-CHOICE(louder-looks): Grand white on red with a red beam, a big red diamond and FilterBlade's "6 - Very valuable" (a file the app has, put beside
+    /// the filter at a save); Mythic white on purple, a purple beam and star, the game's voice "Orb of immense power"; Mirror dark on pale blue, a cyan beam
+    /// and star, the game's voice "Mirror of Kalandra"; all at loudness 300 and size 45 | IMPLIES: each is changed on the page as every bracket is; nobody has
+    /// heard the game's voices in his game yet.
+    /// </summary>
+    static Dictionary<string, string> LouderLook(IReadOnlyDictionary<string, string> jackpot, FilterShelf shelf)
+    {
+        var (text, border, back, beam, icon, sound) = shelf switch
+        {
+            FilterShelf.Grand => ("255 255 255 255", "255 255 255 255", "200 0 0 255", "Red", "0 Red Diamond", FilterStyles.Sound(null, "6veryvaluable.mp3", 300)),
+            FilterShelf.Mythic => ("255 255 255 255", "255 210 255 255", "130 0 200 255", "Purple", "0 Purple Star", FilterStyles.Sound(21, null, 300)),
+            _ => ("20 20 50 255", "255 255 255 255", "150 225 255 255", "Cyan", "0 Cyan Star", FilterStyles.Sound(26, null, 300)),
+        };
+        var a = new Dictionary<string, string>(jackpot, StringComparer.Ordinal)
+        {
+            ["SetTextColor"] = text, ["SetBorderColor"] = border, ["SetBackgroundColor"] = back, ["PlayEffect"] = beam, ["MinimapIcon"] = icon, ["SetFontSize"] = "45",
+        };
+        foreach (var (word, value) in sound) if (value == null) a.Remove(word); else a[word] = value;
+        return a;
     }
 
     /// <summary>A rule's lines as another rule may take them over.</summary>

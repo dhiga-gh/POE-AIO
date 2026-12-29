@@ -103,6 +103,43 @@ static class FilterCheckCommand
         var full = Build($"all {looks.Count} bracket looks with {every.Count} settings", every, looks);
         if (args.Length > 1) File.WriteAllText(Path.ChangeExtension(args[1], ".looks.filter"), full.Text);
 
+        // Round 139, the louder brackets above Jackpot (Dillon 12-29 21:01 UTC: "we kind of need one above it, because really a couple of these should make
+        // more noise than a div"): NeverSink's letters still name the same brackets, each louder one has a look of its own, and an item put in one falls in it.
+        var lettered = file.Rules.Where(r => r.Tier is "s" or "a" or "e" && r.Type != FilterShelves.OwnType && !r.Hides).ToList();
+        Say(lettered.Count > 0 && lettered.All(r => FilterShelves.Of(r) == (r.Tier == "s" ? FilterShelf.Jackpot : r.Tier == "a" ? FilterShelf.Great : FilterShelf.Quiet)),
+            $"NeverSink's letters s, a and e are still Jackpot, Great and Quiet ({lettered.Count} rules)");
+        Say(FilterShelves.All.SequenceEqual(FilterShelves.All.Order()) && FilterShelves.All.Take(4).SequenceEqual([FilterShelf.Mirror, FilterShelf.Mythic, FilterShelf.Grand, FilterShelf.Jackpot]),
+            "the brackets stand loudest first: " + string.Join(", ", FilterShelves.All));
+        var jackpotLook = FilterShelves.Actions(file, FilterKind.Currency, null, FilterShelf.Jackpot);
+        foreach (var louder in FilterShelves.Louder)
+        {
+            var a = FilterShelves.Actions(file, FilterKind.Currency, null, louder);
+            Say(a.GetValueOrDefault("SetFontSize") == "45" && a.GetValueOrDefault("SetBackgroundColor") != jackpotLook.GetValueOrDefault("SetBackgroundColor")
+                && (a.ContainsKey("PlayAlertSound") || a.ContainsKey("CustomAlertSound")) && a.GetValueOrDefault("PlayEffect") is { Length: > 0 },
+                $"{louder} of currency has a look of its own: {string.Join("; ", a.Select(x => $"{x.Key} {x.Value}"))}");
+        }
+        var loud = new List<FilterWish>
+        {
+            new("Divine Orb", null, FilterPlace.Maps, FilterShelf.Grand), new("Mirror of Kalandra", null, FilterPlace.Maps, FilterShelf.Mirror),
+            new("Omen of Light", null, FilterPlace.Maps, FilterShelf.Mythic), new("Divine Orb", null, FilterPlace.Campaign, FilterShelf.Mythic),
+            new("Heavy Belt", "Unique", FilterPlace.Maps, FilterShelf.Grand), new("Exalted Orb", null, FilterPlace.Maps, FilterShelf.Jackpot),
+        };
+        var loudLook = new FilterStyle(FilterKind.Currency, null, FilterShelf.Grand, FilterStyles.Sound(7, null, 250));
+        var loudMade = Build($"{loud.Count} items in the louder brackets, Grand's sound changed", loud, [loudLook]);
+        var loudSim = new FilterSim(loudMade);
+        FilterLook Drop(string name, FilterPlace place, string? rarity = null) => loudSim.Show(FilterDrops.Typical(items.ByName[name], rarity, place));
+        var (divine, mirror, omen, campaign, belt, exalt) = (Drop("Divine Orb", FilterPlace.Maps), Drop("Mirror of Kalandra", FilterPlace.Maps), Drop("Omen of Light", FilterPlace.Maps),
+            Drop("Divine Orb", FilterPlace.Campaign), Drop("Heavy Belt", FilterPlace.Maps, "Unique"), Drop("Exalted Orb", FilterPlace.Maps));
+        Say(FilterShelves.Of(divine) == FilterShelf.Grand && FilterShelves.Of(mirror) == FilterShelf.Mirror && FilterShelves.Of(omen) == FilterShelf.Mythic
+            && FilterShelves.Of(campaign) == FilterShelf.Mythic && FilterShelves.Of(belt) == FilterShelf.Grand && FilterShelves.Of(exalt) == FilterShelf.Jackpot,
+            $"each falls in its bracket: Divine Orb {FilterShelves.Of(divine)} in maps and {FilterShelves.Of(campaign)} in the campaign, Mirror {FilterShelves.Of(mirror)}, Omen of Light {FilterShelves.Of(omen)}, a unique Heavy Belt {FilterShelves.Of(belt)}, Exalted Orb {FilterShelves.Of(exalt)}");
+        Say(divine.Sound == "7 250" && mirror.Sound?.StartsWith("ShMirror", StringComparison.Ordinal) == true && omen.Sound?.StartsWith("ShGeneral", StringComparison.Ordinal) == true
+            && divine.Effect?.StartsWith("Red", StringComparison.Ordinal) == true && mirror.Effect?.StartsWith("Cyan", StringComparison.Ordinal) == true,
+            $"their sounds and beams: Divine Orb \"{divine.Sound}\" (his change) {divine.Effect}, Mirror \"{mirror.Sound}\" {mirror.Effect}, Omen of Light \"{omen.Sound}\" {omen.Effect}, the unique belt \"{belt.Sound}\"");
+        var grandRule = loudMade.Rules.FirstOrDefault(r => r.Type == FilterShelves.OwnType && r.Tier == "grand");
+        Say(grandRule != null && FilterShelves.Of(grandRule) == FilterShelf.Grand, $"a saved Grand rule reads back as Grand: line {grandRule?.FirstLine + 1}");
+        if (args.Length > 1) File.WriteAllText(Path.ChangeExtension(args[1], ".louder.filter"), loudMade.Text);
+
         // Nothing set: the app's header is all that is new.
         Build("nothing set", []);
 
