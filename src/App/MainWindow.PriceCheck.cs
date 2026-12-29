@@ -310,6 +310,7 @@ public partial class MainWindow
         StartLogbookOverlay(); // round 118, the Logbook rumours over the Atlas (Overlay/MainWindow.LogbookOverlay.cs): its Settings box; in TestMode only its check
         StartAltOverlay(); // the Alt overlay (Overlay/MainWindow.AltOverlay.cs): its Settings box, and the overlay itself unless TestMode
         StartAgent(); // the agent (Agent/MainWindow.Agent.cs): its tool pipe, and the hot mic key unless TestMode
+        StartChaosRoller(); // round 136, the chaos roller (MainWindow.ChaosRoller.cs): stopped when the app closes; in TestMode only its pictures (POE2PT_ROLLER_SHOT)
         if (TestMode) return; // a check run (--snapshot, --shot, --offscreen): no listening, so his own copy alone prices his Ctrl+C
         var handle = new WindowInteropHelper(this).Handle;
         HwndSource.FromHwnd(handle)?.AddHook(WndProc);
@@ -1500,6 +1501,7 @@ public partial class MainWindow
         if (similar) restNames.Add(entry.NotOtherGold ? "Not other gold lines (on)" : "Not other gold lines");
         if (priced && shown!.SearchId is { Length: > 0 }) restNames.AddRange(["Save search", "Monitor", "Create live search"]);
         if (CanCreateBase(entry)) restNames.Add("Send to crafting bases");
+        if (CanChaosRoll(entry)) restNames.Add("Chaos spam this item");
         if (restNames.Count > 0)
             bar.Children.Add(MoreButton(() =>
             {
@@ -1509,6 +1511,9 @@ public partial class MainWindow
                 if (!entry.Busy && entry.Shown is { } now) rest.AddRange(PriceButtons(now, PriceTitle(now, entry), PriceName(now, entry), small: false).Skip(1));
                 // Round 49: Send to crafting bases (MainWindow.CreateBase.cs) - every item of a kind the trade site knows, priced or not.
                 if (CanCreateBase(entry)) rest.Add(CreateBaseButton(entry));
+                // Round 136 - Dillon 12-29 06:44 UTC: "under after the 3 dots, there's like the option to chaos spam item, and then the dialog comes up"
+                // (MainWindow.ChaosRoller.cs): last in the list, on a rare piece of equipment copied from the game.
+                if (CanChaosRoll(entry)) rest.Add(ChaosRollButton(entry));
                 return rest;
             }, "More: " + string.Join(", ", restNames), small: false, lit: entry.NotOtherGold));
         block.Children.Add(bar);

@@ -1,0 +1,248 @@
+using PoE2PriceTool.Clipboard;
+using PoE2PriceTool.Data;
+
+namespace PoE2PriceTool.Crafting;
+
+/// <summary>
+/// One modifier the chaos roller looks for: its words, its side ("prefix", "suffix" or "" for either), the trade stats of its lines (one, or a hybrid's
+/// two or more - the same across explicit, fractured and desecrated lines) and the worst tier that counts (2 = "T2 or better").
+/// </summary>
+public sealed record ChaosWanted(string Label, string Generation, IReadOnlyList<string> StatKeys, int WorstTier)
+{
+    /// <summary>A modifier family as the affix picker's catalogue gives it (ModTiers / the game's files), at "T{worstTier} or better".</summary>
+    public static ChaosWanted Of(ModFamily family, int worstTier) =>
+        new(family.Shown, family.Generation, family.Lines.Select(l => l.Searchable ? l.StatKey : "").ToList(), worstTier);
+
+    /// <summary>"+# to maximum Life T2+" ("T1" alone for the best tier).</summary>
+    public string Describe => $"{Label} T{WorstTier}{(WorstTier > 1 ? "+" : "")}";
+}
+
+/// <summary>One wanted modifier found on the item: its lines as copied, the game's tier, and whether that tier is good enough.</summary>
+public sealed record ChaosFound(ChaosWanted Wanted, string Lines, int Tier, bool Enough)
+{
+    /// <summary>"+118 to maximum Life (T2)".</summary>
+    public string Text => $"{Lines} (T{Tier})";
+}
+
+/// <summary>
+/// The item's copied text judged against a target. Read: the text was an item copied with its tiers (the game's advanced copy, Ctrl+Alt+C); Problem says
+/// why not. Found: every wanted modifier the item has, at any tier (Enough marks those at the tier asked or better); Hit: the target is met.
+/// </summary>
+public sealed record ChaosMatch(bool Read, bool Hit, IReadOnlyList<ChaosFound> Found, string BaseType, string Rarity, string Problem)
+{
+    public static ChaosMatch NotRead(string problem) => new(false, false, [], "", "", problem);
+
+    /// <summary>The good enough lines ("+118 to maximum Life (T2)"), else "no match" - with the wanted ones below their tier after it.</summary>
+    public string Lines
+    {
+        get
+        {
+            var enough = Found.Where(f => f.Enough).Select(f => f.Text).ToList();
+            var low = Found.Where(f => !f.Enough).Select(f => $"{f.Text}, not T{f.Wanted.WorstTier}").ToList();
+            var said = enough.Count > 0 ? string.Join("; ", enough) : "no match";
+            return low.Count > 0 ? $"{said} ({string.Join("; ", low)})" : said;
+        }
+    }
+}
+
+/// <summary>
+/// What the chaos roller stops on. Dillon 12-29 06:27 UTC: "I would love to build a feature to chaos slam bases while I have regular chaos orbs that
+/// stops on a specific mod." - the modifiers he wants, each at a lowest tier, and whether any one of them is enough or all of them must be there.
+/// </summary>
+public sealed record ChaosTarget(IReadOnlyList<ChaosWanted> Wanted, bool All)
+{
+    /// <summary>"+# to maximum Life T2+ - any one".</summary>
+    public string Describe => string.Join(", ", Wanted.Select(w => w.Describe)) + (Wanted.Count > 1 ? All ? " - all of them" : " - any one" : "");
+
+    /// <summary>The copied text read as the price check reads it (CopiedItemParser, then CopiedItemReader.ToTradeItem for each line's trade stat) and judged.</summary>
+    public ChaosMatch Match(string? text, Engine e)
+    {
+        if (CopiedItemParser.Parse(text) is not { } copied) return ChaosMatch.NotRead("the copy was not an item");
+        if (e.Names is null || e.Stats is null) return ChaosMatch.NotRead("the app's data (item names, trade stats) is not loaded yet");
+        var read = CopiedItemReader.ToTradeItem(copied, e);
+        // Each copied line's trade stat, by the line itself (Parts: the copied lines behind each of the trade item's lines).
+        var keyOf = new Dictionary<CopiedLine, string>(ReferenceEqualityComparer.Instance);
+        for (var i = 0; i < read.Parts.Count && i < read.Item.Mods.Count; i++)
+            foreach (var p in read.Parts[i])
+                keyOf[p.Line] = read.Item.Mods[i].StatKey;
+        return Match(copied, m => m.Lines.Select(l => keyOf.GetValueOrDefault(l, "")).ToList());
+    }
+
+    /// <summary>
+    /// The judging itself, with each modifier's lines' trade stats given (keysOf; "" for a line no trade stat matched) - the check feeds it its own.
+    /// CLAUDE-CHOICE(roller-match-by-stats): a wanted modifier is on the item when one of its prefixes or suffixes (explicit, fractured, desecrated or
+    /// crafted) has exactly the wanted lines' trade stats, on the wanted side, and the game's own "(Tier: N)" is N or better | IMPLIES: a hybrid that
+    /// carries the stat does not count for the one-line modifier (it has its own tier ladder), nor the reverse; a fractured line already there counts,
+    /// so a target the item already meets stops before the first orb; a plain Ctrl+C (no tiers) is never judged.
+    /// </summary>
+    public ChaosMatch Match(CopiedItem copied, Func<CopiedMod, IReadOnlyList<string>> keysOf)
+    {
+        if (!copied.IsAdvanced) return ChaosMatch.NotRead("the copy has no tiers - it was not the game's advanced copy (Ctrl+Alt+C)");
+        var found = new List<ChaosFound>();
+        foreach (var w in Wanted)
+        {
+            var want = w.StatKeys.Order(StringComparer.Ordinal).ToList();
+            if (want.Count == 0 || want.Any(k => k.Length == 0)) continue;
+            ChaosFound? best = null;
+            foreach (var m in copied.Mods)
+            {
+                if (m.Generation is not ("prefix" or "suffix") || m.GameTier is not > 0 || m.Kind is not ("explicit" or "fractured" or "desecrated" or "crafted")) continue;
+                if (w.Generation.Length > 0 && m.Generation != w.Generation) continue;
+                if (!keysOf(m).Order(StringComparer.Ordinal).SequenceEqual(want, StringComparer.Ordinal)) continue;
+                var tier = m.GameTier!.Value;
+                if (best is null || tier < best.Tier)
+                    best = new ChaosFound(w, string.Join(" / ", m.Lines.Select(l => l.Text)), tier, tier <= w.WorstTier);
+            }
+            if (best is not null) found.Add(best);
+        }
+        var enough = found.Count(f => f.Enough);
+        var hit = Wanted.Count > 0 && (All ? enough == Wanted.Count : enough > 0);
+        return new ChaosMatch(true, hit, found, copied.BaseType, copied.Rarity, "");
+    }
+}
+
+/// <summary>A copied currency stack (Ctrl+C or Ctrl+Alt+C over it): whether it is a Chaos Orb, and how many the stack holds.</summary>
+public static class ChaosOrbStack
+{
+    /// <summary>
+    /// CLAUDE-CHOICE(roller-orb-names): the stack he points at counts as Chaos Orbs when its name is "Chaos Orb", "Greater Chaos Orb" or "Perfect Chaos
+    /// Orb" | IMPLIES: any other currency (an Exalted Orb, an Orb of Annulment ...) under his first Space stops the roller before any click.
+    /// </summary>
+    public static readonly IReadOnlyList<string> Names = ["Chaos Orb", "Greater Chaos Orb", "Perfect Chaos Orb"];
+
+    /// <summary>The orb's name when the text is a stack of Chaos Orbs, and its stack size; null when it is not.</summary>
+    public static (string Name, int Stack)? Read(string? text)
+    {
+        if (CopiedItemParser.Parse(text) is not { } c || !c.Rarity.Equals("Currency", StringComparison.OrdinalIgnoreCase)) return null;
+        var name = new[] { c.BaseType, c.TypeLine, c.Name }.FirstOrDefault(n => Names.Contains(n, StringComparer.Ordinal));
+        return name is null ? null : (name, Math.Max(1, c.StackSize));
+    }
+}
+
+/// <summary>
+/// The game side of the roller, as the loop needs it: one orb on the item, the item's copied text, a wait, and his stop. The window app's is the real
+/// mouse and keys (App/Overlay/ChaosRollerHands.cs); the check's is a list of made-up texts (Cli ChaosRollCheck).
+/// </summary>
+public interface IRollerHands
+{
+    /// <summary>He stopped it (his mouse or a key), or the app did: no more input from here.</summary>
+    bool StopAsked { get; }
+
+    /// <summary>One orb picked up and put on the item. False when it was not done: problem says why (null when it was his stop).</summary>
+    bool UseOrb(out string? problem);
+
+    /// <summary>The item's copied text (the game's advanced copy). Null with a problem when it could not be asked (the game left the front ...); null with
+    /// no problem when no copy came.</summary>
+    string? Copy(out string? problem);
+
+    void Wait(int ms);
+}
+
+/// <summary>Why a run ended.</summary>
+public enum ChaosStop { Hit, HadItAlready, Unchanged, NoCopy, Limit, OutOfOrbs, Stopped, NotRead, OtherItem, Problem }
+
+/// <summary>One copy judged: how many orbs had changed the item by then (0 = the item as it was at the start) and what the copy held.</summary>
+public sealed record ChaosRollStep(int Orbs, ChaosMatch Match);
+
+/// <summary>How a run ended: why, the orbs that changed the item, the last copy judged, and the words for the panel and the log.</summary>
+public sealed record ChaosRollEnd(ChaosStop Why, int Orbs, ChaosMatch? Last, string Words);
+
+/// <summary>
+/// The waits the loop makes.
+/// CLAUDE-CHOICE(roller-waits): 250 ms after the orb's click before the copy; when the copy is the same as before, 2 more copies 300 ms apart | IMPLIES:
+/// a game frame or two to put the new modifier on the item; an item that still reads the same after about 1 s stops the run as "did not change".
+/// </summary>
+public sealed record ChaosTimings(int AfterOrbMs = 250, int RetryMs = 300, int Retries = 2);
+
+/// <summary>
+/// The chaos roller's loop, on any thread, its game side behind IRollerHands. Dillon 12-29 ~16:10 UTC: "Ideally, the app is doing the pressing on the
+/// chaos orbs." The item is copied first (its start); then each orb: used, a wait, a copy - the same text as before is copied again (Retries more), still
+/// the same stops the run; a hit stops it; the limit stops it; his stop stops it at once (before the next input). Each copy judged is raised (Rolled).
+/// </summary>
+public sealed class ChaosRollLoop(ChaosTarget target, int limit, Func<string, ChaosMatch> match, ChaosTimings? timings = null)
+{
+    readonly ChaosTimings _t = timings ?? new();
+
+    /// <summary>Each copy judged, the start's first (on the loop's thread).</summary>
+    public event Action<ChaosRollStep>? Rolled;
+
+    public ChaosTarget Target => target;
+    public int Limit => limit;
+
+    /// <summary>
+    /// The run. expectBase: the base the item must be (the price check's item; null for any). stack: how many orbs the stack he pointed at holds (null:
+    /// not known) - the run stops before an orb it does not have.
+    /// CLAUDE-CHOICE(roller-stop-before-empty): with the stack known, the run stops when it has used as many orbs as the stack held, before the next click |
+    /// IMPLIES: the item is never clicked with an empty cursor (a left click with no orb would pick the item up); a stack he tops up meanwhile is not seen.
+    /// CLAUDE-CHOICE(roller-same-base): every copy must be a rare of the base it started as; another base or rarity stops the run | IMPLIES: an item moved
+    /// under the mouse, or another one put there, is never rolled on.
+    /// </summary>
+    public ChaosRollEnd Run(IRollerHands hands, string? expectBase = null, int? stack = null)
+    {
+        if (hands.StopAsked) return End(ChaosStop.Stopped, 0, null);
+        var text = hands.Copy(out var problem);
+        if (text is null)
+            return hands.StopAsked ? End(ChaosStop.Stopped, 0, null)
+                : problem is not null ? End(ChaosStop.Problem, 0, null, problem)
+                : End(ChaosStop.NoCopy, 0, null, "no copy came from the game - is the mouse over the item?");
+        var start = match(text);
+        if (!start.Read) return End(ChaosStop.NotRead, 0, start, start.Problem);
+        if (!start.Rarity.Equals("Rare", StringComparison.OrdinalIgnoreCase))
+            return End(ChaosStop.OtherItem, 0, start, $"the item under the mouse is {(start.Rarity.Length > 0 ? start.Rarity.ToLowerInvariant() : "not rare")}, not rare");
+        if (expectBase is { Length: > 0 } && !start.BaseType.Equals(expectBase, StringComparison.Ordinal))
+            return End(ChaosStop.OtherItem, 0, start, $"the item under the mouse is a {start.BaseType}, not the {expectBase} you price-checked");
+        Rolled?.Invoke(new ChaosRollStep(0, start));
+        if (start.Hit) return End(ChaosStop.HadItAlready, 0, start);
+
+        var orbs = 0;
+        var last = text;
+        var lastMatch = start;
+        while (true)
+        {
+            if (orbs >= limit) return End(ChaosStop.Limit, orbs, lastMatch);
+            if (stack is { } s && orbs >= s) return End(ChaosStop.OutOfOrbs, orbs, lastMatch);
+            if (hands.StopAsked) return End(ChaosStop.Stopped, orbs, lastMatch);
+            if (!hands.UseOrb(out problem))
+                return hands.StopAsked || problem is null ? End(ChaosStop.Stopped, orbs, lastMatch) : End(ChaosStop.Problem, orbs, lastMatch, problem);
+            if (hands.StopAsked) return End(ChaosStop.Stopped, orbs, lastMatch, "the last orb's roll was not read");
+            hands.Wait(_t.AfterOrbMs);
+            string? now;
+            for (var tries = 0; ; tries++)
+            {
+                if (hands.StopAsked) return End(ChaosStop.Stopped, orbs, lastMatch, "the last orb's roll was not read");
+                now = hands.Copy(out problem);
+                if (now is null && problem is not null)
+                    return hands.StopAsked ? End(ChaosStop.Stopped, orbs, lastMatch, "the last orb's roll was not read") : End(ChaosStop.Problem, orbs, lastMatch, problem);
+                if (now is not null && now != last) break;
+                if (tries >= _t.Retries)
+                    return now is null ? End(ChaosStop.NoCopy, orbs, lastMatch, "no copy came from the game after the orb - did the item move?")
+                        : End(ChaosStop.Unchanged, orbs, lastMatch);
+                hands.Wait(_t.RetryMs);
+            }
+            orbs++;
+            var m = match(now);
+            if (!m.Read) return End(ChaosStop.NotRead, orbs, m, m.Problem);
+            if (!m.BaseType.Equals(start.BaseType, StringComparison.Ordinal) || !m.Rarity.Equals(start.Rarity, StringComparison.OrdinalIgnoreCase))
+                return End(ChaosStop.OtherItem, orbs, m, $"the item under the mouse changed to a {m.Rarity.ToLowerInvariant()} {m.BaseType}");
+            (last, lastMatch) = (now, m);
+            Rolled?.Invoke(new ChaosRollStep(orbs, m));
+            if (m.Hit) return End(ChaosStop.Hit, orbs, m);
+        }
+    }
+
+    ChaosRollEnd End(ChaosStop why, int orbs, ChaosMatch? last, string? detail = null)
+    {
+        var words = why switch
+        {
+            ChaosStop.Hit => $"HIT: {string.Join("; ", last!.Found.Where(f => f.Enough).Select(f => f.Text))}",
+            ChaosStop.HadItAlready => $"The item has it already: {string.Join("; ", last!.Found.Where(f => f.Enough).Select(f => f.Text))} - no orb used",
+            ChaosStop.Unchanged => "The item did not change: out of Chaos Orbs, or the orb or the item moved",
+            ChaosStop.Limit => $"Stopped after {limit} orb{(limit == 1 ? "" : "s")}, the limit - no hit",
+            ChaosStop.OutOfOrbs => $"The stack's {orbs} orb{(orbs == 1 ? "" : "s")} used - no hit",
+            ChaosStop.Stopped => "Stopped by you",
+            _ => "Stopped",
+        };
+        if (detail is { Length: > 0 }) words += why is ChaosStop.Stopped or ChaosStop.Problem or ChaosStop.NotRead or ChaosStop.OtherItem or ChaosStop.NoCopy ? $": {detail}" : $" ({detail})";
+        return new ChaosRollEnd(why, orbs, last, words);
+    }
+}
