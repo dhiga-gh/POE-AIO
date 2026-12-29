@@ -120,7 +120,9 @@ public partial class CompendiumView
         // CLAUDE-CHOICE(compendium-lord-filters): the Abyssal Lords a class's modifiers name are filter chips before the ten tags, A to Z (UCM2: "Can we
         // make sure those are on there?") | IMPLIES: a class with desecrated modifiers shows three more chips; one picked keeps that lord's modifiers.
         var lords = _families.SelectMany(f => f.Lords).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
-        var common = _families.SelectMany(f => f.Tags).Where(t => TagColours.IsShown(t) && !TagColours.IsLord(t)).GroupBy(t => t)
+        // compendium-tags-as-game-shows (TagColours.GameShows): the ten are counted among the tags the game shows, as the cards' chips are.
+        Func<string, bool> shows = _index.ShowsTag;
+        var common = _families.SelectMany(f => f.Tags).Where(t => shows(t) && !TagColours.IsLord(t)).GroupBy(t => t)
             .OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).Take(10).Select(g => g.Key);
         foreach (var tag in lords.Concat(common).Select(t => new { Key = t }))
         {

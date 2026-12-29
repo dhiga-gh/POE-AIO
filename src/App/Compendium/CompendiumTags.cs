@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Data;
 using System.Windows.Media;
+using PoE2PriceTool.GameFiles;
 
 namespace PoE2PriceTool.App.Compendium;
 
@@ -84,8 +85,33 @@ public static class TagColours
     /// <summary>A modifier tag as words: "elemental_damage" -> "elemental damage".</summary>
     public static string Words(string tag) => tag.Replace('_', ' ');
 
-    /// <summary>A modifier's tags as chips: the shown ones, their words, coloured by family.</summary>
-    public static List<TagChip> ModChips(IEnumerable<string> tags) => tags.Where(IsShown).Select(t => new TagChip(Words(t), FamilyOf(t))).ToList();
+    /// <summary>
+    /// Which modifier tags the Compendium shows as chips (each row's chips and the filter chips over the list): the tags the game itself shows.
+    /// Dillon 12-29 ~06:40 UTC, on Modifiers > One Hand Maces (chips "elemental damage", "damage", "elemental", "cold", "attack", "Kurgal"): "And then
+    /// also elemental damage and elemental are not both tags, right? Like elemental cold attack damage, Kurgle's a tag, but elemental damage and
+    /// elemental aren't. We don't need to show both those." Still binding (12-20 05:48 UTC, round 90): "Not optional to show all the tags. We have
+    /// to show all the tags." - so every tag the game shows stays and the game's hidden tags go: the game's tags list (modifiers.json "tags", its Tags
+    /// table's DisplayString) gives words to 24 of its 349 tags, and its own advanced item copy reads "Damage, Elemental, Cold, Attack", no
+    /// "elemental damage". The bookkeeping tags IsShown leaves out stay out too (none of them has words in the game's list). Checked 12-29 against
+    /// 1,015 modifier headers in his copied items (data/checks.jsonl): every tag word the game wrote there is one of the 24 (Attack 339 times, Elemental
+    /// 176, Armour 82, Resistance 67, Energy Shield 12 ...), none is "Elemental Damage", "Defences" or "Fire Resistance", and the lines whose tags
+    /// all lack words (block chance, flask charges, stun threshold, item rarity) carry no tag part at all - fire resistance reads "Elemental, Fire,
+    /// Resistance", its fire_resistance and elemental_resistance tags unshown.
+    /// CLAUDE-CHOICE(compendium-tags-as-game-shows): a tag shows when the game gives it display words (its Tags table), or when the game's tag list does not hold it (the Abyssal Lords) | IMPLIES: 45 hidden tags no longer show as chips or filter chips - 7,384 of the 18,770 modifiers carry one (580 of the ~1,931 a One Hand Mace can roll) - most often resource 1,614, elemental_damage 1,184, defences 1,088, physical_damage 746, elemental_resistance 514, flask 357, chaos_damage 302, block 274, caster_speed 254, caster_damage 228, fire / cold / lightning_resistance 217 / 217 / 210, bleed 178, poison 152, chaos_resistance 142, the charges, minion_damage / minion_speed / minion_resistance; 1,353 modifiers (83 on One Hand Maces) whose tags are all hidden (flask, block, skill, the charges ...) show no tag chip; the hidden tags stay in the search and in FamilyRow.Tags, so typing "elemental damage" still finds them; when the game's list is not there every tag IsShown passes shows, as before.
+    /// CLAUDE-CHOICE(compendium-tag-chip-words): a chip keeps its words as now (Words: the tag id, lower case, "_" as a space), not the game's
+    /// capitalised words | IMPLIES: the chips read "elemental", "cold", "attack" as before, and a capitalised chip is still only a lord or a Bloodvial
+    /// (compendium-lord-colours tells them apart by that); the words match the game's but for the capital ("energy shield" for "Energy Shield").
+    /// </summary>
+    public static Func<string, bool> GameShows(IEnumerable<TagInfo>? gameTags)
+    {
+        var words = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var t in gameTags ?? []) words.TryAdd(t.Id, t.Shown ?? "");
+        return tag => IsShown(tag) && (!words.TryGetValue(tag, out var w) || w.Length > 0);
+    }
+
+    /// <summary>A modifier's tags as chips: the shown ones (shows: the game's, GameShows), their words, coloured by family.</summary>
+    public static List<TagChip> ModChips(IEnumerable<string> tags, Func<string, bool> shows) =>
+        tags.Where(shows).Select(t => new TagChip(Words(t), FamilyOf(t))).ToList();
 
     static readonly Dictionary<string, (Brush Fore, Brush Back, Brush Ring)> Cache = new(StringComparer.Ordinal);
 

@@ -1046,7 +1046,7 @@ public sealed class CompendiumIndex
                 DomainText = top.Domain is "item" or "" ? "" : top.Domain,
                 Type = top.Type,
                 Tags = tags,
-                Chips = TagColours.ModChips(tags),
+                Chips = TagColours.ModChips(tags, ShowsTag), // compendium-tags-as-game-shows (TagColours.GameShows)
                 RollsOn = "rolls on: " + rollsOn,
                 WeightText = TierWeightsLine(tiers.Select(x => x.Mod).ToList(), cls),
                 WeightCredit = WeightCreditLine(cls),
@@ -1322,6 +1322,13 @@ public sealed class CompendiumIndex
         if (tagged.Count > 0) return tagged;
         return LordName.Match(mod.Name) is { Success: true } m && lordTags.Values.Contains(m.Groups["lord"].Value, StringComparer.Ordinal) ? [m.Groups["lord"].Value] : [];
     }
+
+    Func<string, bool>? _showsTag;
+
+    /// <summary>Whether a modifier tag shows as a chip, on a card or over the list: the tags the game shows (compendium-tags-as-game-shows,
+    /// TagColours.GameShows - his 12-29 "elemental damage and elemental aren't [both tags]"), read once from the game's tags list. Made on first use
+    /// (the first class's families are built on a pool thread; two threads making it at once make the same test).</summary>
+    public bool ShowsTag(string tag) => (_showsTag ??= TagColours.GameShows(Set.Modifiers?.Tags))(tag);
 
     Dictionary<string, string>? _lordTags;
 
