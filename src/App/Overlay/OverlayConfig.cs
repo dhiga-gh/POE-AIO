@@ -28,6 +28,12 @@ public sealed class OverlayConfig
     /// is read when the pointer rests over the game (the row of tabs only, off the Atlas); Settings switches it off.</summary>
     public bool Logbooks { get; set; } = true;
 
+    /// <summary>On: over the game's Well of Souls window, each revealed option's tier and range is shown beside it (MainWindow.WellOverlay.cs; Dillon 12-29
+    /// ~05:45 UTC: "I would love to get like a feature as well to do an overlay for what tier desecrations are"). Off: the screen is not read for it.
+    /// CLAUDE-CHOICE(well-overlay-default-on): on when the file does not say - he asked for it | IMPLIES: from the first start with it the screen is read
+    /// (the whole picture at 0.75) when the pointer rests over the game; Settings switches it off.</summary>
+    public bool Wells { get; set; } = true;
+
     static readonly JsonSerializerOptions Options = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -48,7 +54,10 @@ public sealed class OverlayConfig
         "//        (Dillon 12-17 02:00 UTC: \"Put a button on the actual Waystone tab\"; Settings' \"Waystone button over the game\"); false: no button.\n" +
         "//   logbooks   true: on the Atlas, the Uncharted Waters rumours (with a Logbook in the inventory) are read from the screen and graded in a panel\n" +
         "//        (Dillon 12-27 22:41 UTC: \"Can we build an overlay that tells you what the bonuses are from said thing\"; Settings' \"Logbook rumours over the Atlas\");\n" +
-        "//        false: the screen is not read for it.\n";
+        "//        false: the screen is not read for it.\n" +
+        "//   wells   true: over the Well of Souls window, each revealed desecrated option's tier and range is shown beside it, read from the screen\n" +
+        "//        (Dillon 12-29: \"I would love to get like a feature as well to do an overlay for what tier desecrations are\");\n" +
+        "//        Settings' \"Desecration tiers over the Well of Souls\"; false: the screen is not read for it.\n";
 
     /// <summary>The saved switch; on when the file is not there, on with a warning when it has a mistake.</summary>
     public static OverlayConfig Load()

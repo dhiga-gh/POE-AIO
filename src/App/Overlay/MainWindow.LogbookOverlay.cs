@@ -44,6 +44,7 @@ public partial class MainWindow
     /// <summary>At launch (after the castle arrows): the Settings box as overlay.json was left, and the overlay when it is on. In a check run only its check.</summary>
     void StartLogbookOverlay()
     {
+        StartWellOverlay(); // 12-29, the desecration tiers over the Well of Souls (Overlay/MainWindow.WellOverlay.cs): its Settings box; never in TestMode
         LogbookOverlayBox.IsChecked = OverlayConfig.Load().Logbooks;
         if (TestMode)
         {

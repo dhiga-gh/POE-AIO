@@ -55,6 +55,8 @@ using PoE2PriceTool.Stash;
 //   uniques-check          Headhunter and Mageblood in the title bar (TrackedUniquesCheck): their searches, saved hours, change and pace; no trade request
 //   flat-count-check       round 132: the "any one flat damage" pseudo line (FlatCountCheck) - its count group with min 1, one filter per element at the
 //                          tier's lowest roll, the "and" group unchanged, none when unticked - on made-up gloves, a ring and a sword; no trade request
+//   well-check [picture.png | picture.gray width height]  round 133: the Well of Souls' options matched to their tiers (WellOfSoulsCheck); with a
+//                          picture, only its matched option lines are printed; no trade request
 //   filter-check <filter> [out.filter]   the loot filter engine on a copy of a filter (FilterCheckCommand)
 //   filter-every <filter> ...            every item on every shelf and every base from every tier, on each filter (FilterEveryCommand)
 //   filter-shown <filter> [kind] [area] [ilvl]  every base of a kind, magic and rare, tiers 1 to 5 in maps through a filter: where it shows (FilterShownCommand)
@@ -1174,6 +1176,9 @@ switch (cmd)
     case "flat-count-check":
         // Round 132: his "any one flat damage" pseudo line's count group on made-up gloves, a ring and a sword (FlatCountCheck) - built, never sent.
         return FlatCountCheck.Run(e);
+    case "well-check":
+        // Round 133: the desecration tiers over the Well of Souls (WellOfSoulsCheck): his three options matched offline; with a picture, the options read from it.
+        return WellOfSoulsCheck.Run([.. args.Skip(1)], e);
     case "filter-sounds":
         return FilterSoundsCommand.Run([.. args.Skip(1)]);
     case "filter-check":

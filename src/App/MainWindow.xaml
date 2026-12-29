@@ -3107,6 +3107,18 @@
                                                            Foreground="{StaticResource OnSurfaceMuted}" TextWrapping="Wrap"/>
                                             </StackPanel>
                                         </CheckBox>
+                                        <Rectangle Height="1" Fill="{StaticResource Outline}"/>
+                                        <!-- Dillon 12-29 ~05:45 UTC: "I would love to get like a feature as well to do an overlay for what tier desecrations are. Like, for example, here,
+                                             knowing what tier these are so I don't have to go look them up would be great." config/overlay.json's "wells" (on to start,
+                                             CLAUDE-CHOICE(well-overlay-default-on)); its code is Overlay/MainWindow.WellOverlay.cs. A click saves it at once. -->
+                                        <CheckBox x:Name="WellOverlayBox" Click="WellOverlayBox_Click" Style="{StaticResource SetToggleRow}"
+                                                  ToolTip="On: when the Well of Souls is open in Path of Exile 2 with its options revealed, a chip beside each option shows the tier of its modifier and that tier's range (a hybrid option, its one modifier's tier), for the item class whose modifiers hold all the options - your last copied item's class when you copied it in the last 10 minutes. Windows' own text reader reads the screen when the pointer rests over the game; nothing is sent to the game and nothing read is kept but the options. Off: the screen is not read for it.">
+                                            <StackPanel>
+                                                <TextBlock Text="Desecration tiers over the Well of Souls" FontSize="{StaticResource LabelMd}" FontWeight="Medium"/>
+                                                <TextBlock Text="each revealed option's tier and range beside it (saved at once)" FontSize="{StaticResource LabelSm}" FontWeight="Medium"
+                                                           Foreground="{StaticResource OnSurfaceMuted}" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                        </CheckBox>
                                     </StackPanel>
                                 </Border>
                             </StackPanel>
