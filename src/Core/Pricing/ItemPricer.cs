@@ -2187,14 +2187,22 @@ public sealed class ItemPricer(Engine e)
     /// by this id.</summary>
     public const string FlatAnyId = "pseudo.app_any_flat_damage";
 
+    // Round 135, two versions. Dillon 12-29: "maybe we just need two, one that includes physical and one that doesn't include physical. Because then if I
+    // have like searching for something with fizz and any one elemental, it's gonna fail essentially." ("fizz": physical.)
+    /// <summary>The elemental version's own id (Fire, Cold and Lightning, no Physical), searched as its own count group the same way (FlatAnyPart).</summary>
+    public const string FlatAnyElementalId = "pseudo.app_any_flat_elemental";
+
     /// <summary>
     /// The tier asked when the item has no flat damage line of the family.
     /// CLAUDE-CHOICE(flat-any-default-tier): T2, his example | IMPLIES: a ring with no flat damage line is offered "any one flat damage, T2 or better".
     /// </summary>
     public const int FlatAnyDefaultTier = 2;
 
-    /// <summary>True for his "any one flat damage" line (FlatAnyLine).</summary>
-    public static bool IsFlatAny(ItemMod mod) => mod.Kind == "pseudo" && mod.StatId == FlatAnyId;
+    /// <summary>True for his "any one flat damage" line (FlatAnyLine), either version.</summary>
+    public static bool IsFlatAny(ItemMod mod) => mod.Kind == "pseudo" && mod.StatId is FlatAnyId or FlatAnyElementalId;
+
+    /// <summary>True for the elemental version (Fire, Cold or Lightning; no Physical).</summary>
+    public static bool IsFlatAnyElemental(ItemMod mod) => mod.Kind == "pseudo" && mod.StatId == FlatAnyElementalId;
 
     /// <summary>The four elements in the order he named them, each with the trade site's words for its "to Attacks" line (gloves, rings, amulets, quivers)
     /// and its weapon line (local: "Adds # to # Fire Damage"), as data/cache/trade-stats.json writes them; their ids are read from the site's stat list.</summary>
@@ -2211,11 +2219,16 @@ public sealed class ItemPricer(Engine e)
     public sealed record FlatAnyFilter(string Element, string StatId, double Least, string AtLowest);
 
     /// <summary>What the line asks on an item: the tier, whether it is the weapon (local) family, a filter per element that has the tier on the item's
-    /// base, and the elements left out (no such tier, or the element does not roll there).</summary>
-    public sealed record FlatAnyOffer(int Tier, bool Local, IReadOnlyList<FlatAnyFilter> Filters, IReadOnlyList<string> Missing)
+    /// base, and the elements left out (no such tier, or the element does not roll there). Elemental: the version without Physical (round 135).
+    /// FamilyKeys: the stat keys of all four elements' lines of the family the base rolls, whichever version - the lines the page offers to swap for
+    /// the line (round 135).</summary>
+    public sealed record FlatAnyOffer(int Tier, bool Local, IReadOnlyList<FlatAnyFilter> Filters, IReadOnlyList<string> Missing, bool Elemental,
+        IReadOnlySet<string> FamilyKeys)
     {
         /// <summary>"damage to Attacks" or "damage on the weapon".</summary>
         public string DamageWords => Local ? "damage on the weapon" : "damage to Attacks";
+        /// <summary>"Fire, Cold or Lightning" - the elements the line asks, in his order.</summary>
+        public string ElementWords => OrWords(Filters.Select(f => f.Element).ToList());
     }
 
     /// <summary>"Fire, Cold, Lightning or Physical".</summary>
@@ -2234,8 +2247,13 @@ public sealed class ItemPricer(Engine e)
     /// CLAUDE-CHOICE(flat-any-own-base): each element's tier is read on the item's own base (as not-floor-own-base), also for a search of any base of its
     /// class | IMPLIES: on another base of the class the same tier could start a little higher or lower (VERIFIED in RePoE's mods file: the four gloves
     /// and ring families have the same 9 tiers on every base checked).
+    /// elemental (round 135): the version without Physical - its filters, its left-out elements and its words are Fire, Cold and Lightning only.
+    /// CLAUDE-CHOICE(flat-any-version-family): the family (to Attacks or the weapon's local lines) is still chosen by all four elements, for both versions
+    /// | IMPLIES: the two versions of one item always search the same family; only Physical's filter differs.
+    /// CLAUDE-CHOICE(flat-any-version-tier): with no tier given, the elemental version takes the best tier among the item's Fire, Cold and Lightning lines
+    /// only (the physical version among all four, as before) | IMPLIES: his gloves' T1 physical does not make the elemental version "T1 or better".
     /// </summary>
-    public FlatAnyOffer? FlatAnyOn(TradeItem item, int? tier = null)
+    public FlatAnyOffer? FlatAnyOn(TradeItem item, int? tier = null, bool elemental = false)
     {
         if (e.Stats is null) return null;
         var itemClass = e.ClassOf(item);
@@ -2248,18 +2266,20 @@ public sealed class ItemPricer(Engine e)
         var local = Rolled(weapon) > Rolled(attacks) || (Rolled(weapon) == Rolled(attacks) && item.IsWeapon);
         var family = local ? weapon : attacks;
         if (Rolled(family) == 0) return null;
-        var keys = family.Where(x => x.Id is not null).Select(x => StatKeyOf(x.Id!)).ToHashSet(StringComparer.Ordinal);
+        var familyKeys = family.Where(x => x.Id is not null).Select(x => StatKeyOf(x.Id!)).ToHashSet(StringComparer.Ordinal);
+        var asked = elemental ? family.Where(x => x.Element != "Physical").ToList() : family;
+        var keys = asked.Where(x => x.Id is not null).Select(x => StatKeyOf(x.Id!)).ToHashSet(StringComparer.Ordinal);
         var n = tier ?? item.Mods.Where(m => m.Kind is "explicit" or "fractured" or "desecrated" or "crafted" && m.StatId != null && keys.Contains(m.StatKey))
             .Select(m => m.BestTier).Min() ?? FlatAnyDefaultTier;
         var filters = new List<FlatAnyFilter>();
         var missing = new List<string>();
-        foreach (var (element, id, ladder) in family)
+        foreach (var (element, id, ladder) in asked)
         {
             // An element with no such tier on the base is left out of the group (the lead's brief: "simply leave that element out of the group, and say so").
             if (id is null || ladder?.FirstOrDefault(x => x.Number == n) is not { } t || Engine.SiteRange(t) is not { } range) { missing.Add(element); continue; }
             filters.Add(new FlatAnyFilter(element, id, range.Lo, ModTiers.AtRoll(t.Text, true)));
         }
-        return filters.Count == 0 ? null : new FlatAnyOffer(n, local, filters, missing);
+        return filters.Count == 0 ? null : new FlatAnyOffer(n, local, filters, missing, elemental, familyKeys);
     }
 
     /// <summary>
@@ -2267,13 +2287,16 @@ public sealed class ItemPricer(Engine e)
     /// CLAUDE-CHOICE(flat-any-words): "Any one of flat Fire, Cold, Lightning or Physical damage to Attacks, this tier or better", the tier on the line's chip
     /// ("T2"), the elements left out after it ("- no Lightning at this tier") | IMPLIES: the words hold no number, so the line has no pencil slider and no
     /// "Exact" button (both are for a line with a number); the floors are in the search's "compared:" words (FlatAnyPart).
+    /// The elemental version (offer.Elemental, round 135) has its own id (FlatAnyElementalId) and names Fire, Cold and Lightning only.
+    /// side (round 135): "P" or "S" when the line takes the place of one of the item's flat damage lines (the price check's swap) - its tier then reads
+    /// "P2" / "S2", so the page draws it in that section and counts it as the slot it took; "" (as round 132) for a line added in no slot.
     /// </summary>
-    public static ItemMod FlatAnyLine(FlatAnyOffer offer) => new()
+    public static ItemMod FlatAnyLine(FlatAnyOffer offer, string side = "") => new()
     {
-        Kind = "pseudo", StatId = FlatAnyId, ByYou = true,
-        Text = $"Any one of flat {OrWords(offer.Filters.Select(f => f.Element).ToList())} {offer.DamageWords}, this tier or better"
+        Kind = "pseudo", StatId = offer.Elemental ? FlatAnyElementalId : FlatAnyId, ByYou = true,
+        Text = $"Any one of flat {offer.ElementWords} {offer.DamageWords}, this tier or better"
                + (offer.Missing.Count > 0 ? $" - no {OrWords(offer.Missing)} at this tier" : ""),
-        Tiers = [new ModTier("", "", offer.Tier, false, null, null, null)],
+        Tiers = [new ModTier("", side is "P" or "S" ? side + offer.Tier.ToString(CultureInfo.InvariantCulture) : "", offer.Tier, side == "P", null, null, null)],
     };
 
     /// <summary>
@@ -2292,7 +2315,7 @@ public sealed class ItemPricer(Engine e)
     Part? FlatAnyPart(TradeItem item, ItemMod mod, PriceOptions o)
     {
         if (!IsFlatAny(mod) || o.Remove?.Contains(mod.StatKey) == true) return null;
-        if (FlatAnyOn(item, mod.BestTier) is not { } offer) return null;
+        if (FlatAnyOn(item, mod.BestTier, IsFlatAnyElemental(mod)) is not { } offer) return null;
         var group = new JsonObject
         {
             ["type"] = "count",

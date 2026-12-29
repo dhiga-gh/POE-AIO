@@ -122,6 +122,67 @@ static class FlatCountCheck
             Mods = [Own("Adds 14 to 22 Cold damage to Attacks", "Adds # to # Cold damage to Attacks", 3, 14.5, 19.5), Own("Adds 10 to 20 Fire damage to Attacks", "Adds # to # Fire damage to Attacks", 4, 15, 20)],
         };
         Say("gloves with T3 cold and T4 fire: the line asks T3", e.Pricer.FlatAnyOn(t3)?.Tier == 3, $"T{e.Pricer.FlatAnyOn(t3)?.Tier.ToString() ?? "none"}");
+
+        // Round 135, the two versions (Dillon 12-29: "maybe we just need two, one that includes physical and one that doesn't include physical. Because then
+        // if I have like searching for something with fizz and any one elemental, it's gonna fail essentially."), on gloves as his 12-29 picture: a T2 cold
+        // line and a T1 physical line. Each version asked at T2, as the price check's ⇄ on the cold line asks it, and swapped in for the cold line on its
+        // prefix side. The T2 floors are round 132's (the average of the tier's two lowest numbers).
+        Console.WriteLine("-- round 135: the two versions (rare gloves with a T2 cold and a T1 physical line, Stocky Mitts)");
+        var coldLine = Own("Adds 18 to 31 Cold damage to Attacks", "Adds # to # Cold damage to Attacks", 2, 20.5, 25.5);
+        var physLine = Own("Adds 16 to 26 Physical Damage to Attacks", "Adds # to # Physical Damage to Attacks", 1, 17, 25.5);
+        TradeItem Gloves(List<ItemMod> mods) => new()
+        {
+            TypeLine = "Stocky Mitts", BaseType = "Stocky Mitts", ItemClass = "Gloves", Rarity = "Rare", FrameType = 2, ItemLevel = 82, Mods = mods,
+        };
+        var twoLines = Gloves([coldLine, physLine]);
+        var physId = Id("Adds # to # Physical Damage to Attacks");
+        var t2Floors = new Dictionary<string, double> { ["Fire"] = 26.5, ["Cold"] = 20.5, ["Lightning"] = 24.5, ["Physical"] = 14 };
+        foreach (var elemental in new[] { true, false })
+        {
+            var version = elemental ? "elemental only" : "with physical";
+            var filtersWanted = elemental ? 3 : 4;
+            var asked = e.Pricer.FlatAnyOn(twoLines, 2, elemental);
+            Say($"{version}: {filtersWanted} filters{(elemental ? ", no Physical" : ", Physical among them")}",
+                asked is not null && asked.Elemental == elemental && asked.Filters.Count == filtersWanted && asked.Filters.Any(f => f.Element == "Physical") != elemental,
+                asked is null ? "not offered" : $"T{asked.Tier}: {string.Join(", ", asked.Filters.Select(f => f.Element))}");
+            if (asked is null) continue;
+            var flatLine = ItemPricer.FlatAnyLine(asked);
+            var words = elemental ? "Any one of flat Fire, Cold or Lightning damage to Attacks, this tier or better"
+                : "Any one of flat Fire, Cold, Lightning or Physical damage to Attacks, this tier or better";
+            Say($"{version}: its words and its own id", flatLine.Text == words && flatLine.StatId == (elemental ? ItemPricer.FlatAnyElementalId : ItemPricer.FlatAnyId)
+                && ItemPricer.IsFlatAny(flatLine) && ItemPricer.IsFlatAnyElemental(flatLine) == elemental, $"\"{flatLine.Text}\" ({flatLine.StatId})");
+            // In the cold line's place, on its side (the price check's swap).
+            var swappedLine = ItemPricer.FlatAnyLine(asked, "P");
+            Say($"{version}: swapped in for the cold line, its tier names the prefix side", swappedLine.Tiers is [{ Tier: "P2", Number: 2, IsPrefix: true }],
+                string.Join(", ", swappedLine.Tiers.Select(t => $"{t.Tier} (T{t.Number})")));
+            var swappedItem = Gloves([swappedLine, physLine]);
+            var swappedOn = new PriceOptions(Add: new HashSet<string> { swappedLine.StatKey, physLine.StatKey }, Normalized: true);
+            var (_, sq, swappedWhat) = e.Pricer.PlannedQuery(swappedItem, swappedOn);
+            Console.WriteLine($"   STATS (not sent) {sq?["query"]?["stats"]?.ToJsonString() ?? "none"}");
+            var swappedCounts = CountsOf(sq);
+            var groupFilters = (swappedCounts.FirstOrDefault()?["filters"] as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
+            Say($"{version}: one count group with {filtersWanted} filters", swappedCounts.Count == 1 && groupFilters.Count == filtersWanted,
+                $"{swappedCounts.Count} count group(s), {groupFilters.Count} filters");
+            var hasPhys = physId != null && groupFilters.Any(f => f["id"]?.GetValue<string>() == physId);
+            Say($"{version}: the group's JSON {(elemental ? "has no" : "has the")} physical id ({physId ?? "none"})", physId != null && hasPhys != elemental,
+                swappedCounts.FirstOrDefault()?.ToJsonString() ?? "none");
+            foreach (var f in asked.Filters)
+            {
+                var got = Num(groupFilters.FirstOrDefault(g => g["id"]?.GetValue<string>() == f.StatId)?["value"]?["min"]);
+                Say($"{version}: {f.Element} asks the T2 floor {N(t2Floors[f.Element])}", got is { } g2 && Math.Abs(g2 - t2Floors[f.Element]) < 0.001, $"min {N(got)}");
+            }
+            Say($"{version}: the cold line is not searched (the \"and\" group)", coldLine.StatId is { } coldId && !AndOf(sq).Contains(coldId, StringComparison.Ordinal), AndOf(sq));
+            var measure = e.Pricer.Planned(swappedItem, swappedOn).Measures.FirstOrDefault(m => m.Name.EndsWith("added up", StringComparison.Ordinal));
+            var named = measure is not null && new[] { "fire", "cold", "lightning" }.All(x => measure.Name.Contains(x, StringComparison.Ordinal))
+                        && measure.Name.Contains("physical", StringComparison.Ordinal) != elemental;
+            Say($"{version}: its measure names only its elements", named, measure?.Name ?? "no \"added up\" measure");
+            Say($"{version}: the search names the group", swappedWhat.Contains("any one of flat", StringComparison.Ordinal),
+                swappedWhat.Length > 160 ? swappedWhat[..160] + " ..." : swappedWhat);
+        }
+        // With no tier given: the physical version takes the best of all four lines (T1 physical), the elemental one of Fire, Cold and Lightning (T2 cold).
+        Say("no tier given, with physical: T1 (the physical line)", e.Pricer.FlatAnyOn(twoLines)?.Tier == 1, $"T{e.Pricer.FlatAnyOn(twoLines)?.Tier.ToString() ?? "none"}");
+        Say("no tier given, elemental only: T2 (the cold line)", e.Pricer.FlatAnyOn(twoLines, null, true)?.Tier == 2,
+            $"T{e.Pricer.FlatAnyOn(twoLines, null, true)?.Tier.ToString() ?? "none"}");
         Console.WriteLine(bad == 0 ? "flat-count-check: all OK" : $"flat-count-check: {bad} FAILED");
         return bad == 0 ? 0 : 1;
     }

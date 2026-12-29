@@ -79,6 +79,10 @@ public partial class MainWindow
 
     static bool IsAffixLine(ItemMod mod) => mod.Kind is "explicit" or "fractured" or "desecrated" or "crafted";
 
+    /// <summary>Round 135: his "any one flat damage" line that took the place of one of the item's flat damage lines (SwapFlatAny): its tier names the
+    /// side of the line it replaced ("P2"), so it is drawn in that section and fills that slot.</summary>
+    static bool IsSlotFlatAny(ItemMod mod) => ItemPricer.IsFlatAny(mod) && SideOf(mod).Length > 0;
+
     /// <summary>
     /// How many prefix and suffix slots the item's affixes fill, and how many affix lines say neither. An affix fills a slot by its generation: the
     /// advanced copy names it (its tier reads "P3" or "S2"), and so do a trade listing's tiers. A mod fills one slot however many lines it gives: lines
@@ -93,7 +97,7 @@ public partial class MainWindow
         for (var i = 0; i < item.Mods.Count; i++)
         {
             var mod = item.Mods[i];
-            if (!IsAffixLine(mod)) continue;
+            if (!IsAffixLine(mod) && !IsSlotFlatAny(mod)) continue; // round 135: a swapped flat-any line fills the slot it took
             var sided = mod.Tiers.Where(t => SideOfTier(t).Length > 0).ToList();
             if (sided.Count == 0)
             {
@@ -207,11 +211,13 @@ public partial class MainWindow
         for (var i = 0; i < item.Mods.Count; i++)
         {
             var mod = item.Mods[i];
-            if (mod.Kind == "pseudo") continue; // his search terms: AddTotals
+            // His search terms: AddTotals - but his "any one flat damage" line swapped in for a flat damage line is drawn here, in that line's place (round 135).
+            if (mod.Kind == "pseudo" && !IsSlotFlatAny(mod)) continue;
             if (cellsShown && mod.Kind is "implicit" or "rune" or "enchant") continue; // the item box's cells: AddItemFigures
-            var side = IsAffixLine(mod) ? LineSide(mod, i < copiedMods.Count ? copiedMods[i] : null) : "";
+            var side = IsAffixLine(mod) || IsSlotFlatAny(mod) ? LineSide(mod, i < copiedMods.Count ? copiedMods[i] : null) : "";
             (side == "P" ? prefixLines : side == "S" ? suffixLines : otherLines).Add(i);
         }
+        FlatSwapCheckHook(entry);
         var (maxPrefixes, maxSuffixes) = SlotsOf(item.Rarity);
         // CLAUDE-CHOICE(waystone-lines-one-list): a Waystone's lines are one list with no "+ Add prefixes", as its price goes by its three numbers (Dillon
         // 12-17 00:42 UTC: "the rest of them don't matter") | IMPLIES: a line he ticks is still searched by "Search again with the ticked lines".
@@ -514,7 +520,8 @@ public partial class MainWindow
     {
         if (kind == "currency") return;
         var item = entry.Item;
-        var terms = Enumerable.Range(0, item.Mods.Count).Where(i => item.Mods[i].Kind == "pseudo").ToList();
+        // A swapped "any one flat damage" line is drawn in its slot's section (AddLineGroups, round 135), not here a second time.
+        var terms = Enumerable.Range(0, item.Mods.Count).Where(i => item.Mods[i].Kind == "pseudo" && !IsSlotFlatAny(item.Mods[i])).ToList();
         List<ItemPricer.TotalOffer> offers = kind == "unique" ? [] : _e.Pricer.TotalsOn(item, options);
         // His name for them, Dillon 12-06: "instead of calling it totals, can you call it pseudo modifiers? Just because that's the language I'm used to."
         // 01m titles the section "PSEUDO - THE TRADE SITE'S SUMS".
@@ -609,15 +616,21 @@ public partial class MainWindow
         // CLAUDE-CHOICE(flat-any-where): offered on an item whose base rolls flat damage (ItemPricer.FlatAnyOn) - never on a currency item or a unique - while
         // the item has no such line yet | IMPLIES: a unique (compared by its key lines) is never offered it; one line per item - ✕ takes it off, and the button
         // comes back.
-        if (kind != "unique" && !item.Mods.Any(ItemPricer.IsFlatAny) && _e.Pricer.FlatAnyOn(item) is { } flat && addRow.Child is Button pseudoAdd)
+        // Round 135 (Dillon 12-29: "I was kind of imagining it would like take the place of one of the modifiers, so I'd like remove, for example, this guy,
+        // like cold damage to attacks, and then in its place I would put the any1 flat"): on an item with a flat damage line of the family, the line is
+        // swapped in for that line from the line's own ⇄ (LineButtons, SwapFlatAny), so this button is left for an item with none.
+        // CLAUDE-CHOICE(flat-any-button-no-line): the button stays only on an item with no flat damage line the ⇄ is offered on (a ring with none), and
+        // pressed it opens the same small pop-up as ⇄, with both versions at the button's tier | IMPLIES: on his gloves (T2 cold, T1 physical) the PSEUDO
+        // section no longer shows it; the line is added in no slot (drawn here, as in round 132).
+        if (kind != "unique" && !item.Mods.Any(ItemPricer.IsFlatAny) && _e.Pricer.FlatAnyOn(item) is { } flat && addRow.Child is Button pseudoAdd
+            && !item.Mods.Any(m => CanSwapFlat(item, m)))
         {
-            var floors = string.Join(", ", flat.Filters.Select(f => $"{f.Element} {f.Least.ToString("0.#", CultureInfo.InvariantCulture)}+"));
-            var tip = $"Adds a pseudo line of your own: listings with at least one of flat {string.Join(", ", flat.Filters.Select(f => f.Element))} "
-                      + $"{flat.DamageWords} at T{flat.Tier} or better ({floors}, each counted as the trade site counts \"Adds # to #\": the average of the two numbers). "
-                      + "\"Search again\" asks it as one more group, any one of them (count 1), beside the ticked lines; untick your own flat damage line to compare."
-                      + (flat.Missing.Count > 0 ? $" Left out: {string.Join(", ", flat.Missing)} (no T{flat.Tier} of it on this base)." : "");
-            var flatRow = AddRowButton($"+ Any one flat damage, T{flat.Tier}+", tip, !entry.Busy, () => AddFlatAny(entry));
-            if (flatRow.Child is Button flatAdd)
+            var tip = $"Adds a pseudo line of your own: listings with at least one flat damage line {flat.DamageWords} at T{flat.Tier} or better - choose Fire, Cold "
+                      + "or Lightning, or those and Physical. \"Search again\" asks it as one more group, any one of them (count 1), beside the ticked lines.";
+            Button? flatAdd = null;
+            var flatRow = AddRowButton($"+ Any one flat damage, T{flat.Tier}+", tip, !entry.Busy, () => { if (flatAdd != null) FlatAnyPopup(entry, flatAdd, null, flat.Tier); });
+            flatAdd = flatRow.Child as Button;
+            if (flatAdd != null)
             {
                 flatRow.Child = null;
                 addRow.Child = null;
@@ -633,11 +646,191 @@ public partial class MainWindow
     }
 
     /// <summary>Round 132: his "any one flat damage" line added to the item, ticked, as a pseudo line he added (ItemPricer.FlatAnyLine); "Search again"
-    /// searches it. Its tier is the one the button showed.</summary>
-    void AddFlatAny(CheckEntry entry)
+    /// searches it. Its tier is the one the button showed. Round 135: elemental - the version without Physical.</summary>
+    void AddFlatAny(CheckEntry entry, int tier, bool elemental)
     {
-        if (entry.Busy || entry.Item.Mods.Any(ItemPricer.IsFlatAny) || _e.Pricer.FlatAnyOn(entry.Item) is not { } flat) return;
-        AddPickedLines(entry, [ItemPricer.FlatAnyLine(flat)], $"added by you: any one flat damage, T{flat.Tier} or better");
+        if (entry.Busy || entry.Item.Mods.Any(ItemPricer.IsFlatAny) || _e.Pricer.FlatAnyOn(entry.Item, tier, elemental) is not { } flat) return;
+        AddPickedLines(entry, [ItemPricer.FlatAnyLine(flat)], $"added by you: any one of flat {flat.ElementWords}, T{flat.Tier} or better");
+    }
+
+    // ---- Round 135: the "any one flat damage" line swapped in for one of the item's flat damage lines ----
+    // Dillon 12-29: "I was kind of imagining it would like take the place of one of the modifiers, so I'd like remove, for example, this guy, like cold
+    // damage to attacks, and then in its place I would put the any1 flat fire cold lightning physical. I mean, the only issue with doing that too, with
+    // including physical, like maybe we just need two, one that includes physical and one that doesn't include physical."
+
+    /// <summary>The flat damage family's stat keys of the item's base (ItemPricer.FlatAnyOffer.FamilyKeys), kept for the item drawn last - every line's
+    /// buttons ask it, and a base's family does not change with its lines.</summary>
+    (TradeItem? Item, IReadOnlySet<string>? Keys) _flatFamilyKeys;
+
+    IReadOnlySet<string>? FlatFamilyKeys(TradeItem item)
+    {
+        if (!ReferenceEquals(_flatFamilyKeys.Item, item)) _flatFamilyKeys = (item, _e.Pricer.FlatAnyOn(item)?.FamilyKeys);
+        return _flatFamilyKeys.Keys;
+    }
+
+    /// <summary>
+    /// True when the line can be swapped for the "any one flat damage" line: a flat damage line of the family the base rolls (one of the four elements'
+    /// lines, ItemPricer.FlatAnyOn) - one of the item's own affix lines or one he added - while the item has no such line yet.
+    /// CLAUDE-CHOICE(flat-swap-one-per-item): the ⇄ shows only while the item has no "any one flat damage" line (either version), as flat-any-where's one
+    /// line per item | IMPLIES: after one swap no other flat line shows ⇄ until ✕ puts the swapped one back.
+    /// CLAUDE-CHOICE(flat-swap-where): on the item's own explicit, fractured, desecrated and crafted lines and on the lines he added, never on a unique or a
+    /// currency item, and not on a hybrid's line or a line merged from several mods (Tiers.Count over 1) | IMPLIES: the slot a swap takes is always one
+    /// whole mod's; a merged flat line (two copied lines added up) has no ⇄.
+    /// </summary>
+    bool CanSwapFlat(TradeItem item, ItemMod mod) =>
+        IsAffixLine(mod) && mod.StatId != null && mod.Tiers.Count <= 1 && item.Rarity is not ("Unique" or "Currency") && !IsHybridLine(item, mod)
+        && !item.Mods.Any(ItemPricer.IsFlatAny) && FlatFamilyKeys(item)?.Contains(mod.StatKey) == true;
+
+    /// <summary>
+    /// The small pop-up of the two versions, in the app's raised surface as MoreButton's (never a WPF ContextMenu, which draws light): "Any one of flat
+    /// Fire, Cold or Lightning, T2 or better" and "Any one of flat Fire, Cold, Lightning or Physical, T2 or better". replacing: the line ⇄ was pressed
+    /// on (SwapFlatAny), or null for the PSEUDO section's button (AddFlatAny). A version no element of which has the tier on the base is greyed.
+    /// CLAUDE-CHOICE(flat-swap-popup-order): the elemental version first, the one with Physical second, as his words name them | IMPLIES: the pop-up's
+    /// first button is the one his gloves' physical line cannot satisfy.
+    /// </summary>
+    void FlatAnyPopup(CheckEntry entry, FrameworkElement anchor, ItemMod? replacing, int tier)
+    {
+        if (entry.Busy) return;
+        var list = new StackPanel { Margin = new Thickness(8), MinWidth = 220 };
+        var popup = new System.Windows.Controls.Primitives.Popup
+        {
+            PlacementTarget = anchor, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom, VerticalOffset = 6, StaysOpen = false, AllowsTransparency = true,
+            Child = new Border
+            {
+                Background = CheckBrush("SurfaceRaised"), BorderBrush = CheckBrush("OutlineStrong"), BorderThickness = new Thickness(1),
+                CornerRadius = (CornerRadius)FindResource("RadiusLg"), Child = list,
+            },
+        };
+        foreach (var elemental in new[] { true, false })
+        {
+            var offer = _e.Pricer.FlatAnyOn(entry.Item, tier, elemental);
+            var words = elemental ? "Fire, Cold or Lightning" : "Fire, Cold, Lightning or Physical";
+            var floors = offer is null ? "" : string.Join(", ", offer.Filters.Select(f => $"{f.Element} {f.Least.ToString("0.#", CultureInfo.InvariantCulture)}+"));
+            var button = new Button
+            {
+                Content = $"Any one of flat {offer?.ElementWords ?? words}, T{tier} or better", Height = 30, MinHeight = 0, Padding = new Thickness(12, 0, 12, 0),
+                FontSize = 12.5, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(0, 0, 0, elemental ? 6 : 0), IsEnabled = offer is not null,
+                ToolTip = offer is null ? $"No element of it has a T{tier} on this base."
+                    : (replacing is null ? "Adds a pseudo line of your own" : $"Puts a pseudo line of your own in this line's place (\"{replacing.Text}\")")
+                      + $": listings with at least one of flat {offer.ElementWords} {offer.DamageWords} at T{tier} or better ({floors}, each counted as the trade site "
+                      + "counts \"Adds # to #\": the average of the two numbers). \"Search again\" asks it as one more group, any one of them (count 1)."
+                      + (offer.Missing.Count > 0 ? $" Left out: {string.Join(", ", offer.Missing)} (no T{tier} of it on this base)." : "")
+                      + (replacing is null ? "" : " ✕ on it puts this line back."),
+            };
+            ToolTipService.SetShowOnDisabled(button, true);
+            button.Click += (_, _) =>
+            {
+                popup.IsOpen = false;
+                if (replacing is null) AddFlatAny(entry, tier, elemental);
+                else SwapFlatAny(entry, replacing, elemental);
+            };
+            list.Children.Add(button);
+        }
+        Theme.Motion.SetPopupFade(popup, true); // fades in and out on the shared timings, as MoreButton's (popup-fade-shared)
+        popup.IsOpen = true;
+    }
+
+    /// <summary>
+    /// The line swapped for his "any one flat damage" line of the version he chose, at the same index in the item's lines, at that line's own tier (its
+    /// best; FlatAnyDefaultTier when it has none) and on its side ("P2"), so the page draws it where the line was and counts it as that slot. Parts keeps
+    /// its place (index-aligned, as RemoveOwnLine keeps it) with a part of no copied tier, ranges or merge in it; the line it replaced, that line's Parts
+    /// entry and its marks are kept (CheckEntry.FlatSwaps) for ✕. The new line is ticked; "Search again" prices it.
+    /// CLAUDE-CHOICE(flat-swap-undo): ✕ on the swapped line puts the line it replaced back in its place, with its Parts entry and its tick, untick and
+    /// Exact marks as they were at the swap; its "changed by you" and tier records are kept for it meanwhile | IMPLIES: a swap never opens the slot empty;
+    /// "+ Add prefixes" never shows because of a swap.
+    /// CLAUDE-CHOICE(flat-swap-marks): the replaced line's tick, untick and Exact marks go with it (as RemoveOwnLine), unless another line of the item has
+    /// its stat | IMPLIES: no mark of the replaced line is left behind to act on another line; ✕ on the swapped line gives them back (flat-swap-undo).
+    /// </summary>
+    void SwapFlatAny(CheckEntry entry, ItemMod old, bool elemental)
+    {
+        if (entry.Busy || !CanSwapFlat(entry.Item, old)) return;
+        var tier = old.BestTier ?? ItemPricer.FlatAnyDefaultTier;
+        if (_e.Pricer.FlatAnyOn(entry.Item, tier, elemental) is not { } offer) return;
+        CommitTicks(entry);
+        EnsureOwnItem(entry);
+        var item = entry.Item;
+        var i = item.Mods.IndexOf(old);
+        if (i < 0) return;
+        var copiedMods = entry.CopiedMods;
+        var side = LineSide(old, i < copiedMods.Count ? copiedMods[i] : null);
+        var line = ItemPricer.FlatAnyLine(offer, side);
+        var key = NotableMatcher.TickKey(old);
+        var part = i < entry.Parts.Count ? entry.Parts[i] : null;
+        entry.FlatSwaps[line] = new FlatSwap(old, part, entry.Added.Contains(key), entry.Removed.Contains(key), entry.Exact.Contains(key));
+        item.Mods[i] = line;
+        if (part != null)
+            entry.Parts[i] = [new CopiedItemReader.LinePart(
+                new CopiedMod { Kind = "pseudo", Generation = side == "P" ? "prefix" : side == "S" ? "suffix" : "" }, new CopiedLine { Text = line.Text }, line.Text)];
+        if (!item.Mods.Any(m => m.StatId != null && NotableMatcher.TickKey(m) == key))
+        {
+            entry.Added.Remove(key);
+            entry.Removed.Remove(key);
+            entry.Exact.Remove(key);
+        }
+        entry.Added.Add(line.StatKey);
+        entry.Removed.Remove(NotableMatcher.TickKey(line));
+        entry.TierFrom[line] = $"added by you in place of \"{old.Text}\": any one of flat {offer.ElementWords}, T{offer.Tier} or better";
+        Log.Info($"Price check, line swapped for any one flat damage: {entry.Title}: \"{old.Text}\" -> \"{line.Text}\" (T{offer.Tier}, "
+                 + $"{(elemental ? "elemental only" : "with physical")}, {(side.Length > 0 ? side == "P" ? "its prefix slot" : "its suffix slot" : "side not known")})");
+        MarkChanged(entry);
+    }
+
+    /// <summary>✕ on a swapped "any one flat damage" line (flat-swap-undo): the line it replaced back in its place, with its Parts entry and its marks.</summary>
+    void PutBackFlatSwap(CheckEntry entry, ItemMod line)
+    {
+        if (entry.Busy || !entry.FlatSwaps.TryGetValue(line, out var swap)) return;
+        CommitTicks(entry);
+        EnsureOwnItem(entry);
+        var item = entry.Item;
+        var i = item.Mods.IndexOf(line);
+        entry.FlatSwaps.Remove(line);
+        if (i < 0) return;
+        item.Mods[i] = swap.Line;
+        if (swap.Part != null && i < entry.Parts.Count) entry.Parts[i] = swap.Part;
+        var key = NotableMatcher.TickKey(line);
+        if (!item.Mods.Any(m => m.StatId != null && NotableMatcher.TickKey(m) == key))
+        {
+            entry.Added.Remove(key);
+            entry.Removed.Remove(key);
+            entry.Exact.Remove(key);
+        }
+        entry.TierFrom.Remove(line);
+        var oldKey = NotableMatcher.TickKey(swap.Line);
+        if (swap.Added) entry.Added.Add(oldKey);
+        if (swap.Removed) entry.Removed.Add(oldKey);
+        if (swap.Exact) entry.Exact.Add(oldKey);
+        Log.Info($"Price check, any one flat damage taken off, its line put back: {entry.Title}: \"{line.Text}\" -> \"{swap.Line.Text}\"");
+        MarkChanged(entry);
+    }
+
+    /// <summary>Check runs only: the POE2PT_FLAT_SWAP hook is spent.</summary>
+    bool _flatSwapHookDone;
+
+    /// <summary>
+    /// CLAUDE-CHOICE(flat-swap-check-hook): Claude's check runs only (TestMode) - POE2PT_FLAT_SWAP=&lt;line index&gt;:&lt;elemental|physical&gt; swaps the item's
+    /// line at that index (0-based, in the item's lines as copied) for that version, once, the first time a price check that is not busy is drawn; it
+    /// logs which line it swapped, or the indexes ⇄ is offered on when that line has none | IMPLIES: the player's app never has TestMode, so it never
+    /// runs; nothing is searched until "Search again" (a check run does not press it).
+    /// </summary>
+    void FlatSwapCheckHook(CheckEntry entry)
+    {
+        if (!TestMode || _flatSwapHookDone || entry.Busy || Environment.GetEnvironmentVariable("POE2PT_FLAT_SWAP") is not { Length: > 0 } ask) return;
+        _flatSwapHookDone = true;
+        var parts = ask.Split(':');
+        var elemental = parts.Length > 1 && parts[1].Trim().Equals("elemental", StringComparison.OrdinalIgnoreCase);
+        if (!int.TryParse(parts[0].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var at) || at < 0 || at >= entry.Item.Mods.Count
+            || !CanSwapFlat(entry.Item, entry.Item.Mods[at]))
+        {
+            var offered = Enumerable.Range(0, entry.Item.Mods.Count).Where(k => CanSwapFlat(entry.Item, entry.Item.Mods[k]))
+                .Select(k => $"{k} \"{entry.Item.Mods[k].Text}\"").ToList();
+            Log.Warn($"Check run: POE2PT_FLAT_SWAP={ask}: no ⇄ on that line of {entry.Title}; offered on: {(offered.Count == 0 ? "none" : string.Join(", ", offered))}");
+            return;
+        }
+        var old = entry.Item.Mods[at];
+        Log.Info($"Check run: POE2PT_FLAT_SWAP swaps line {at} \"{old.Text}\" of {entry.Title} for the {(elemental ? "elemental" : "physical")} version");
+        // After this draw: the swap draws the page again (MarkChanged).
+        Dispatcher.BeginInvoke(() => SwapFlatAny(entry, old, elemental), System.Windows.Threading.DispatcherPriority.Background);
     }
 
     // ---- A made item's rarity and item level (Dillon 12-06 05:09) ----
@@ -1280,10 +1473,21 @@ public partial class MainWindow
         Button Small(string content, string tip) => SmallLineButton(entry, content, tip);
         if (CanTakeOff(entry.Item, mod))
         {
-            var remove = Small("✕", mod.ByYou ? "Remove this line you added."
+            var remove = Small("✕", entry.FlatSwaps.TryGetValue(mod, out var swapped) ? $"Take this line off and put back the line it took the place of (\"{swapped.Line.Text}\")."
+                : mod.ByYou ? "Remove this line you added."
                 : "Take this line off the item, to put a different one in its place: its slot opens for \"+ Add\", and \"Search again\" prices the item without it. Ctrl+C the item again to have it back.");
             remove.Click += (_, _) => TakeOffLine(entry, mod);
             list.Add(remove);
+        }
+        // Round 135: ⇄ swaps a flat damage line for his "any one flat damage" line, in its place (FlatAnyPopup, SwapFlatAny).
+        // CLAUDE-CHOICE(flat-swap-button): "⇄", a quiet mark as ✎ and ✕, just left of ✕ (between ✎ and ✕) | IMPLIES: the row's end reads ✎ ⇄ ✕ on a
+        // flat damage line; no new row or section on the page.
+        if (CanSwapFlat(entry.Item, mod))
+        {
+            var swap = Small("⇄", "Swap this line for any one flat damage line at its tier or better, in its place: choose Fire, Cold or Lightning, or those and "
+                                  + "Physical. \"Search again\" then asks any one of them (count 1); ✕ on the new line puts this one back.");
+            swap.Click += (_, _) => FlatAnyPopup(entry, swap, mod, mod.BestTier ?? ItemPricer.FlatAnyDefaultTier);
+            list.Add(swap);
         }
         if (mod.Values.Count > 0)
         {
@@ -1646,7 +1850,8 @@ public partial class MainWindow
     /// <summary>A line's ✕: a line he added comes off as before (RemoveAddedLine), one of the item's own as RemoveOwnLine.</summary>
     void TakeOffLine(CheckEntry entry, ItemMod mod)
     {
-        if (mod.ByYou) RemoveAddedLine(entry, mod);
+        if (entry.FlatSwaps.ContainsKey(mod)) PutBackFlatSwap(entry, mod); // round 135 (flat-swap-undo)
+        else if (mod.ByYou) RemoveAddedLine(entry, mod);
         else RemoveOwnLine(entry, mod);
     }
 

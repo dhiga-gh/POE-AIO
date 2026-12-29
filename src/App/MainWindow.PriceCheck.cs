@@ -13,6 +13,10 @@ using PoE2PriceTool.Pricing;
 
 namespace PoE2PriceTool.App;
 
+/// <summary>Round 135: the line an "any one flat damage" line took the place of (CheckEntry.FlatSwaps): the line, its Parts entry (null for an item
+/// with none), and whether its tick key was ticked, unticked and Exact when it was swapped.</summary>
+public sealed record FlatSwap(ItemMod Line, List<CopiedItemReader.LinePart>? Part, bool Added, bool Removed, bool Exact);
+
 /// <summary>An item priced on the price check page: one row of its running list (Dillon 12-05 22:57: "the clipboard has like more of a running list").</summary>
 public sealed class CheckEntry : INotifyPropertyChanged
 {
@@ -61,6 +65,9 @@ public sealed class CheckEntry : INotifyPropertyChanged
     /// <summary>The item's own lines he took off with their ✕ (RemoveOwnLine), as they read: Parts lost each one's place with it, so CopiedMods keeps
     /// to Parts even when none is left.</summary>
     public List<string> TakenOff { get; } = [];
+    /// <summary>Round 135: his "any one flat damage" lines that took the place of one of the item's flat damage lines (MainWindow.SwapFlatAny), each with
+    /// the line it replaced, that line's Parts entry and its tick, untick and Exact marks - so ✕ on the swapped line puts that line back in its place.</summary>
+    public Dictionary<ItemMod, FlatSwap> FlatSwaps { get; } = [];
     /// <summary>The copied lines behind the item's line at index i when it is a merged line (two or more), else null.</summary>
     public List<CopiedItemReader.LinePart>? MergedAt(int i) => i < Parts.Count && Parts[i].Count > 1 ? Parts[i] : null;
     public DateTime At { get; } = DateTime.Now;
