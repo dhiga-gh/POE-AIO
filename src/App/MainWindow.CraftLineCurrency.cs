@@ -44,12 +44,17 @@ public partial class MainWindow
         string? maker = had.LastOrDefault(n => Of(n).Adds) ?? had.LastOrDefault(n => Of(n).Does != CraftDoes.Omen && !n.Equals(Annulment, StringComparison.OrdinalIgnoreCase));
         var annul = had.Any(n => n.Equals(Annulment, StringComparison.OrdinalIgnoreCase));
         var omens = had.Where(n => Of(n).Does == CraftDoes.Omen).ToList();
+        // Round 138: the catalyst whose quality the Omen of Catalysing Exaltation reads; it goes with that omen only.
+        var catalyst = had.FirstOrDefault(n => CraftCurrencies.CatalystOf(n) is not null);
+        bool Catalysing(string omen) => Of(omen).Omen == OmenDoes.Catalyse;
         bool OnAnnul(string omen) => Of(omen).For?.Contains(CraftDoes.Remove) == true;
         List<string> Uses() =>
         [
             .. annul ? [Annulment, .. omens.Where(OnAnnul)] : Array.Empty<string>(),
             .. maker is null ? Array.Empty<string>() : [maker, .. omens.Where(x => !OnAnnul(x))],
+            .. maker is not null && catalyst is not null && omens.Any(Catalysing) ? [catalyst] : Array.Empty<string>(),
         ];
+        var qualityBase = o.BaseType.Length > 0 ? o.BaseType : o.ItemClass.Length == 0 || o.ItemClass.Equals(b.ItemClass, StringComparison.OrdinalIgnoreCase) ? b.BaseType : "";
 
         var area = SystemParameters.WorkArea;
         var win = Dialog("What makes this line", Math.Min(980, area.Width - 40), Math.Min(800, area.Height - 40));
@@ -125,12 +130,20 @@ public partial class MainWindow
         root.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = body, Padding = new Thickness(0, 0, 6, 0) });
 
         List<CraftOdds.Maker>? makers = null;
+        List<string>? catalysts = null;
         var onTop = b.Attempt.Where(a => a.Count > 0).Select(a => a.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         bool Same(string x, string? y) => x.Equals(y, StringComparison.OrdinalIgnoreCase);
 
         void Choose(string name)
         {
-            if (Of(name).Does == CraftDoes.Omen) Toggle(name);
+            if (CraftCurrencies.CatalystOf(name) is not null)
+            {
+                // A catalyst is the Omen of Catalysing Exaltation's: picking one puts the omen on too, when its currency is picked.
+                catalyst = Same(name, catalyst) ? null : name;
+                if (catalyst is not null && !omens.Any(Catalysing) && CraftCurrencies.OmensFor(maker is null ? CraftDoes.Unknown : Of(maker).Does, itemClass?.Id).FirstOrDefault(n => Catalysing(n)) is { } omen)
+                    omens.Add(omen);
+            }
+            else if (Of(name).Does == CraftDoes.Omen) Toggle(name);
             else if (Same(name, Annulment)) annul = !annul;
             else
             {
@@ -138,13 +151,21 @@ public partial class MainWindow
                 // Omens for another currency would do nothing here.
                 var does = Of(name).Does;
                 omens.RemoveAll(x => !OnAnnul(x) && Of(x).For is { Length: > 0 } on && !on.Contains(does));
+                if (!omens.Any(Catalysing)) catalyst = null;
             }
             Draw();
         }
         void Toggle(string omen)
         {
-            if (omens.RemoveAll(x => Same(x, omen)) > 0) return;
+            if (omens.RemoveAll(x => Same(x, omen)) > 0)
+            {
+                if (Catalysing(omen)) catalyst = null;
+                return;
+            }
             var mine = Of(omen);
+            // CLAUDE-CHOICE(catalyse-first-catalyst): the omen put on picks the first catalyst whose type is on the line (Flesh for Life) | IMPLIES: a line
+            // of two types (Adds Fire damage to Attacks: Xoph's or Reaver) starts on the first; a click on the other changes it.
+            if (Catalysing(omen) && catalyst is null) catalyst = catalysts?.FirstOrDefault();
             // CLAUDE-CHOICE(omens-one-side): the prefix and the suffix omen of one currency take each other's place | IMPLIES: he cannot ask for both at once.
             static bool IsSide(OmenDoes d) => d is OmenDoes.Prefixes or OmenDoes.Suffixes or OmenDoes.MostPrefixes or OmenDoes.MostSuffixes;
             if (IsSide(mine.Omen)) omens.RemoveAll(x => IsSide(Of(x).Omen) && OnAnnul(x) == OnAnnul(omen));
@@ -247,6 +268,8 @@ public partial class MainWindow
             var c = Of(name);
             if (c.Does == CraftDoes.Omen) return Row(name, null, false, CraftCurrencies.OmenWords(name) is { Length: > 0 } w ? w : c.Why);
             if (Same(name, Annulment)) return Row(name, null, false, "takes a modifier off before the currency that makes the line");
+            if (CraftCurrencies.CatalystOf(name) is { } kind)
+                return Row(name, null, false, $"its quality makes {kind.Words} modifiers more likely with the Omen of Catalysing Exaltation: a click picks it");
             return c.Does is CraftDoes.NoModifier or CraftDoes.Fracture ? Row(name, 0, true, "it adds no modifier") : Row(name, null, false, c.Adds ? "it has no modifier for this line" : c.Why);
         }
 
@@ -258,7 +281,7 @@ public partial class MainWindow
             if (does is CraftDoes.AddToMagic or CraftDoes.MagicToRare or CraftDoes.AddToRare or CraftDoes.Essence || annul)
                 offered.Add((Annulment, "first, to make room"));
             if (annul) offered.AddRange(CraftCurrencies.OmensFor(CraftDoes.Remove).Select(n => (n, CraftCurrencies.OmenWords(n))));
-            if (maker is not null) offered.AddRange(CraftCurrencies.OmensFor(does).Select(n => (n, CraftCurrencies.OmenWords(n))));
+            if (maker is not null) offered.AddRange(CraftCurrencies.OmensFor(does, itemClass?.Id).Select(n => (n, CraftCurrencies.OmenWords(n))));
             foreach (var x in omens.Where(x => !offered.Any(y => Same(y.Name, x)))) offered.Add((x, CraftCurrencies.OmenWords(x)));
             if (offered.Count == 0) return;
             with.Children.Add(new TextBlock { Text = "WITH IT", Style = (Style)FindResource("SectionLabel"), Margin = new Thickness(2, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center });
@@ -275,6 +298,43 @@ public partial class MainWindow
                 {
                     Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { picture, words } }, Padding = new Thickness(9, 3, 11, 3), Margin = new Thickness(0, 0, 6, 6),
                     FontWeight = FontWeights.Normal, ToolTip = $"{name}{(says.Length > 0 ? ": " + says : "")}{(each is { } ex ? $", {_e.Format(ex)} each" : ", no price on the exchange")}. A click {(on ? "takes it off" : "adds it")}.",
+                };
+                if (on)
+                {
+                    pill.Background = CraftTint("AccentIndigo", 0x33);
+                    pill.BorderBrush = CraftTint("AccentIndigo", 0x99);
+                }
+                pill.Click += (_, _) => Choose(name);
+                with.Children.Add(pill);
+            }
+            // Round 138: with the Omen of Catalysing Exaltation on, the catalysts whose type is on this line, one to pick.
+            if (maker is null || !omens.Any(Catalysing)) return;
+            var quality = CraftCurrencies.MaxQuality(qualityBase);
+            var times = CraftCurrencies.CatalyseWeight(quality).ToString("0.#", CultureInfo.InvariantCulture);
+            var offer = (catalysts ?? []).ToList();
+            if (catalyst is not null && !offer.Any(x => Same(x, catalyst))) offer.Add(catalyst);
+            if (offer.Count == 0)
+            {
+                with.Children.Add(Text(catalysts is null ? "Finding the catalysts for this line ..." : "No catalyst's type is on this line's modifiers (find one above to count it anyway).", 12,
+                    CraftRes("OnSurfaceFaint"), margin: new Thickness(2, 5, 0, 6)));
+                return;
+            }
+            foreach (var name in offer)
+            {
+                var kind = CraftCurrencies.CatalystOf(name)!.Value;
+                var on = Same(name, catalyst);
+                var each = AttemptCost.EachEx(_e.Rates, name);
+                var picture = CurrencyPicture(name, 18);
+                picture.Margin = new Thickness(0, 0, 6, 0);
+                var words = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+                words.Inlines.Add(new System.Windows.Documents.Run(name) { Foreground = on ? TextColour() : Muted() });
+                words.Inlines.Add(new System.Windows.Documents.Run($"  {kind.Words} {times}x at {quality}%") { Foreground = CraftRes("OnSurfaceFaint") });
+                var pill = new Button
+                {
+                    Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { picture, words } }, Padding = new Thickness(9, 3, 11, 3), Margin = new Thickness(0, 0, 6, 6),
+                    FontWeight = FontWeights.Normal,
+                    ToolTip = $"{name}: its {quality}% quality makes {kind.Words} modifiers {times}x as likely on the modifier the Exalted Orb adds (poe2wiki: 5x at 20% quality, 7.5x at 40%; poe2db gives no number)" +
+                              $"{(each is { } ex ? $". {_e.Format(ex)} each, counted once a use" : ". No price on the exchange")}. A click {(on ? "takes it off" : "picks it")}.",
                 };
                 if (on)
                 {
@@ -361,18 +421,22 @@ public partial class MainWindow
             var rates = _e.Rates;
             try
             {
-                makers = await Task.Run(() =>
+                (makers, catalysts) = await Task.Run(() =>
                 {
                     CraftOdds.Warm();
-                    return CraftOdds.MakersOf(copy, probe, index, rates);
+                    return (CraftOdds.MakersOf(copy, probe, index, rates), CraftOdds.CatalystsFor(copy, probe, index));
                 });
             }
             catch (Exception ex)
             {
                 makers = [];
+                catalysts = [];
                 Log.Warn($"Crafting bases: the currencies for a line were not worked out ({ex.GetType().Name}: {ex.Message.TrimEnd('.')}).");
             }
+            // Round 138: the omen put on before the catalysts were known picks the first one now.
+            if (catalyst is null && omens.Any(Catalysing) && catalysts is [var first, ..]) { catalyst = first; DrawResult(); }
             DrawBody();
+            DrawWith();
         }
 
         Draw();

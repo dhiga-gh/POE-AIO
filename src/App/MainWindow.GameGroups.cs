@@ -53,6 +53,7 @@ public partial class MainWindow
     {
         // Check runs only: the pop-ups pictured once the window is up (picker-check-hooks, MainWindow.AffixPicker.cs; TestMode is set after the constructor).
         Loaded += (_, _) => StartPickerCheckHooks();
+        Loaded += (_, _) => StartLineCurrencyCheck(); // round 138, check runs only (MainWindow.LineCurrencyCheck.cs)
         GameMods.Ready += _ => Dispatcher.BeginInvoke(() =>
         {
             if (_gameModsSeen) return;

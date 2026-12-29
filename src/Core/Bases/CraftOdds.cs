@@ -128,6 +128,8 @@ public static class CraftOdds
     {
         public required GameClass Class { get; init; }
         public required IReadOnlyList<string> Tags { get; init; }
+        /// <summary>The base it is for ("" = any base of the class): its most catalyst quality (Omen of Catalysing Exaltation).</summary>
+        public string BaseName { get; init; } = "";
         public List<Unit> Units { get; } = [];
         public List<GameEntry> NoWeight { get; } = [];
         /// <summary>Round 116: the modifiers whose weight is another class's poe2db estimate (ModWeights weight-borrow-kin), poe2db having none here.</summary>
@@ -152,7 +154,7 @@ public static class CraftOdds
             if (Pools.TryGetValue(key, out var had)) return had;
             var tagSet = tags.ToHashSet(StringComparer.Ordinal);
             var attr = ModWeights.AttrOf(tags);
-            var pool = new Pool { Class = c, Tags = tags };
+            var pool = new Pool { Class = c, Tags = tags, BaseName = baseName };
             var byId = new Dictionary<string, GameEntry>(StringComparer.Ordinal);
             foreach (var e in mods.Data.Entries) byId.TryAdd(e.Id, e);
             int UnitOf(GameEntry e)
@@ -342,6 +344,8 @@ public static class CraftOdds
         public string NotKnown { get; init; } = "";
         public StepKind Kind { get; init; } = StepKind.Line;
         public int Times { get; set; } = 1;
+        /// <summary>Round 138: the Omen of Catalysing Exaltation's - the modifiers with this tag are Times as likely when its Exalted Orb adds one.</summary>
+        public (string Tag, double Times)? Boost { get; init; }
         public string Key => Kind switch { StepKind.Line => string.Join(" + ", Uses), StepKind.EveryTry => "every try: " + Uses[0], StepKind.Case => "case: " + Uses[0], _ => "" };
     }
 
@@ -367,7 +371,7 @@ public static class CraftOdds
         /// <summary>The last adding's average hit and whole weight per wanted modifier (for "1,000 of 31,400").</summary>
         public Dictionary<int, (double Hit, double All, double Times)> Weights { get; } = [];
 
-        readonly Dictionary<(int Floor, int Open), (double[][] Hit, double[] Other)> _tables = [];
+        readonly Dictionary<(int Floor, int Open, string Boost), (double[][] Hit, double[] Other)> _tables = [];
         ulong _prefixUnits;
 
         public void Start() { for (var u = 0; u < pool.Units.Count; u++) if (pool.Units[u].Side == 0) _prefixUnits |= 1UL << u; }
@@ -376,10 +380,12 @@ public static class CraftOdds
 
         public bool Counts(GameEntry e) => itemLevel == 0 || e.Level <= itemLevel;
 
-        /// <summary>Per unit: each wanted modifier's weight and the rest's, at a Minimum Modifier Level, with "open" the wanted modifiers not on the item.</summary>
-        (double[][] Hit, double[] Other) Table(int floor, int open)
+        /// <summary>Per unit: each wanted modifier's weight and the rest's, at a Minimum Modifier Level, with "open" the wanted modifiers not on the item;
+        /// boost: the modifiers with its tag weigh Times as much (Omen of Catalysing Exaltation).</summary>
+        (double[][] Hit, double[] Other) Table(int floor, int open, (string Tag, double Times)? boost = null)
         {
-            if (_tables.TryGetValue((floor, open), out var had)) return had;
+            var key = (floor, open, boost is { } bk ? bk.Tag + "*" + bk.Times.ToString("R", CultureInfo.InvariantCulture) : "");
+            if (_tables.TryGetValue(key, out var had)) return had;
             var hit = new double[pool.Units.Count][];
             var rest = new double[pool.Units.Count];
             for (var u = 0; u < pool.Units.Count; u++)
@@ -391,7 +397,7 @@ public static class CraftOdds
                     if (can.Count == 0) { var top = type.Max(m => m.Entry.Level); can = type.Where(m => m.Entry.Level == top).ToList(); }
                     foreach (var m in can)
                     {
-                        double left = m.Weight;
+                        double left = boost is { } b && m.Entry.ImplicitTags.Contains(b.Tag, StringComparer.Ordinal) ? m.Weight * b.Times : m.Weight;
                         for (var i = 0; i < wants.Count && left > 0; i++)
                         {
                             if ((open >> i & 1) == 0 || !wants[i].Share.TryGetValue(m.Entry, out var share)) continue;
@@ -402,7 +408,7 @@ public static class CraftOdds
                     }
                 }
             }
-            return _tables[(floor, open)] = (hit, rest);
+            return _tables[key] = (hit, rest);
         }
 
         (int P, int S) Sides(State s)
@@ -426,7 +432,7 @@ public static class CraftOdds
         static int Room(State s) => s.Rarity == 2 ? 1 : s.Rarity == 3 ? 3 : 0;
 
         /// <summary>One random modifier added: side 0 / 1 only that side, -1 either. must: without room the way is lost (else the item stays as it is).</summary>
-        Dictionary<State, double> Add(Dictionary<State, double> from, int floor, int side, bool must, string name)
+        Dictionary<State, double> Add(Dictionary<State, double> from, int floor, int side, bool must, string name, (string Tag, double Times)? boost = null)
         {
             var to = new Dictionary<State, double>();
             foreach (var (s, p) in from)
@@ -436,7 +442,7 @@ public static class CraftOdds
                 bool openP = np < room && side != 1, openS = ns < room && side != 0;
                 var open = 0;
                 for (var i = 0; i < wants.Count; i++) if (!s.Has(i)) open |= 1 << i;
-                var (hit, rest) = Table(floor, open);
+                var (hit, rest) = Table(floor, open, boost);
                 var on = OnItem(s);
                 double all = 0;
                 for (var u = 0; u < pool.Units.Count; u++)
@@ -776,9 +782,15 @@ public static class CraftOdds
                         break;
                     }
                     case CraftDoes.AddToRare:
-                        dist = Add(Need(dist, c.Name, 3, r => r == 3, "Rare"), c.Floor, side, must, c.Name);
+                    {
+                        // Round 138: "will consume all Catalyst Quality" - the first modifier it adds is the one made more likely, the quality being gone after.
+                        // CLAUDE-CHOICE(catalyse-first-of-two): with Omen of Greater Exaltation too, only the first of the two is boosted | IMPLIES: if the
+                        // game boosts both, the app's chance for the two-adding case is a little low.
+                        var boost = omens.Contains(OmenDoes.Catalyse) ? step.Boost : null;
+                        dist = Add(Need(dist, c.Name, 3, r => r == 3, "Rare"), c.Floor, side, must, c.Name, boost);
                         if (omens.Contains(OmenDoes.Two)) dist = Add(dist, c.Floor, side, false, c.Name);
                         break;
+                    }
                     case CraftDoes.Swap:
                         if (omens.Contains(OmenDoes.Lowest)) Notes.Add("Omen of Whittling: the lowest level modifier is counted as an unwanted one.");
                         dist = Remove(Need(dist, c.Name, 3, r => r == 3, "Rare"), _ => side, omens.Contains(OmenDoes.Lowest), c.Name);
@@ -982,9 +994,28 @@ public static class CraftOdds
                 : omens.FirstOrDefault(x => !currencies.Any(c => x.For!.Contains(c.Does))) is { } alone ? $"{alone.Name} changes {OmenOn(alone)}, which is not picked here"
                 : !currencies.Any(c => c.Adds) ? (currencies.Count > 0 ? $"{currencies[0].Name} adds no modifier: pick the currency that makes this line too" : "No currency that adds a modifier is picked")
                 : "";
+            // Round 138: the Omen of Catalysing Exaltation reads the catalyst the line names (its quality's type) and the base's most quality.
+            (string Tag, double Times)? boost = null;
+            if (why.Length == 0 && omens.FirstOrDefault(x => x.Omen == OmenDoes.Catalyse) is { } catalysing)
+            {
+                var catalyst = w.Uses.Select(CraftCurrencies.CatalystOf).FirstOrDefault(x => x is not null);
+                if (catalysing.Classes is { } on && !on.Contains(pool.Class.Id, StringComparer.OrdinalIgnoreCase))
+                    why = $"{catalysing.Name}: catalyst quality is on rings and amulets, not {pool.Class.Name}";
+                else if (catalyst is not { } cat) why = $"{catalysing.Name} needs the catalyst whose quality is on the item: pick one";
+                else
+                {
+                    var quality = CraftCurrencies.MaxQuality(pool.BaseName);
+                    var times = CraftCurrencies.CatalyseWeight(quality);
+                    boost = (cat.Tag, times);
+                    // CLAUDE-CHOICE(catalyse-catalyst-cost-one): the line's catalyst costs one a use | IMPLIES: filling the quality again after each use
+                    // takes more on a high item level ring (how many is not in the game's files), so the cost a use is a little low.
+                    notes.Add($"{catalysing.Name}: {cat.Name}'s {quality}% quality makes {cat.Words} modifiers {Times(times)} as likely on the modifier the " +
+                              "Exalted Orb adds (poe2wiki: 5x at 20% quality, 7.5x at 40%; poe2db gives no number). One catalyst is counted a use: how many fill the quality again is not in the game's files.");
+                }
+            }
             var step = new Step
             {
-                Uses = w.Uses, Currencies = currencies, Omens = omens, Stage = Stage(currencies), NotKnown = why,
+                Uses = w.Uses, Currencies = currencies, Omens = omens, Stage = Stage(currencies), NotKnown = why, Boost = boost,
                 Adds = currencies.Sum(c => c.Does switch { CraftDoes.Alchemy => 4, CraftDoes.AddToRare when omens.Any(x => x.Omen == OmenDoes.Two && x.For!.Contains(c.Does)) => 2, _ => c.Adds ? 1 : 0 }),
             };
             step.Wants.Add(i);
@@ -1330,6 +1361,25 @@ public static class CraftOdds
 
     /// <summary>A currency a line could name: the chance one use of it makes the line (null = not known), one's price, and why not when it cannot.</summary>
     public sealed record Maker(string Name, double? Chance, double? EachEx, string Why);
+
+    /// <summary>"5x", "8.1x".</summary>
+    static string Times(double x) => x.ToString("0.#", CultureInfo.InvariantCulture) + "x";
+
+    /// <summary>
+    /// Round 138: the ring and amulet catalysts whose quality makes this line's modifiers more likely with the Omen of Catalysing Exaltation (its modifiers
+    /// carry the catalyst's tag), in CraftCurrencies.Catalysts' order; empty on another class, or when no catalyst's tag is on the line's modifiers.
+    /// CLAUDE-CHOICE(catalyse-only-matching): only these are offered for the line | IMPLIES: a catalyst that would make other modifiers more likely (and this
+    /// line less) is never offered; typed in the pop-up's search it still counts.
+    /// </summary>
+    public static List<string> CatalystsFor(CraftingBase b, CraftOutcome o, int line, GameModCatalogue? mods = null)
+    {
+        if (line < 0 || line >= o.Affixes.Count || NoPool(b, o, mods ?? GameMods.Current, out var pool, out _) is not null || pool is null) return [];
+        if (CraftCurrencies.Of("Omen of Catalysing Exaltation").Classes is { } on && !on.Contains(pool.Class.Id, StringComparer.OrdinalIgnoreCase)) return [];
+        var want = Wants(o, pool).FirstOrDefault(w => w.Index <= line && line < w.Index + w.Specs.Count);
+        if (want is null) return [];
+        var tags = want.Share.Keys.SelectMany(e => e.ImplicitTags).ToHashSet(StringComparer.Ordinal);
+        return [.. CraftCurrencies.Catalysts.Where(c => tags.Contains(c.Tag)).Select(c => c.Name)];
+    }
 
     /// <summary>
     /// Every currency that can make this line of the outcome, each with its chance as the outcome stands: the essences that give it for certain first,

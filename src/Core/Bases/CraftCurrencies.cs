@@ -37,7 +37,7 @@ public enum CraftDoes
 
 /// <summary>What an omen changes about the currency it is for. Reroll: the three a bone offers, once more (Omen of Abyssal Echoes); Ulaman, Amanamu,
 /// Kurgal: a bone's pick holds that lord's modifier (Omen of the Sovereign, of the Liege, of the Blackblooded).</summary>
-public enum OmenDoes { None, Two, Prefixes, Suffixes, Lowest, MostPrefixes, MostSuffixes, NotKnown, Reroll, Ulaman, Amanamu, Kurgal }
+public enum OmenDoes { None, Two, Prefixes, Suffixes, Lowest, MostPrefixes, MostSuffixes, NotKnown, Reroll, Ulaman, Amanamu, Kurgal, Catalyse }
 
 /// <summary>
 /// One crafting currency: what it does, its Minimum Modifier Level (0 = none), and for an omen which currencies it changes and how. Why: for a currency
@@ -118,7 +118,10 @@ public static class CraftCurrencies
         Omen("Omen of Dextral Crystallisation", OmenDoes.Suffixes, CraftDoes.SwapForEssence);
         NotKnown("Omen of Homogenising Exaltation", "how it picks the \"same type\" is not in the game's files", CraftDoes.AddToRare);
         NotKnown("Omen of Homogenising Coronation", "how it picks the \"same type\" is not in the game's files", CraftDoes.MagicToRare);
-        NotKnown("Omen of Catalysing Exaltation", "how much the quality raises the chance is not in the game's files", CraftDoes.AddToRare);
+        // Round 138 - Dillon 12-29: "This needs to also support the catalyzing exaltation omen. Doesn't right now. It's specifically on like rings and
+        // amulets." poe2db's words: "your next Exalted Orb will consume all Catalyst Quality to increase the chance of the corresponding type of Modifier"
+        // (no number); how much is poe2wiki's (CatalyseWeight). The catalysts it reads are Catalysts below.
+        Put(new("Omen of Catalysing Exaltation", CraftDoes.Omen, 0, OmenDoes.Catalyse, [CraftDoes.AddToRare], Classes: ["Ring", "Amulet"]));
         NotKnown("Omen of Light", "it needs a desecrated modifier on the item", CraftDoes.Remove);
 
         // Round 116 - Dillon 12-25 19:47 UTC: "why on earth does crafting bases say not known for jawbones what half baked system did we build there for
@@ -184,9 +187,54 @@ public static class CraftCurrencies
     public static readonly IReadOnlyList<string> Makers =
         [.. AttemptCost.Common.Where(n => Of(n).Adds)];
 
-    /// <summary>The omens that change this currency, whose effect the app can count.</summary>
-    public static IEnumerable<string> OmensFor(CraftDoes does) =>
-        Known.Values.Where(c => c.Does == CraftDoes.Omen && c.Omen != OmenDoes.NotKnown && c.For is { } on && on.Contains(does)).Select(c => c.Name);
+    /// <summary>The omens that change this currency, whose effect the app can count; one used on some item classes only (Omen of Catalysing Exaltation:
+    /// rings and amulets) only for one of them (classId: GameClass.Id, null = not known).</summary>
+    public static IEnumerable<string> OmensFor(CraftDoes does, string? classId = null) =>
+        Known.Values.Where(c => c.Does == CraftDoes.Omen && c.Omen != OmenDoes.NotKnown && c.For is { } on && on.Contains(does)
+                                && (c.Classes is null || classId is not null && c.Classes.Contains(classId, StringComparer.OrdinalIgnoreCase))).Select(c => c.Name);
+
+    /// <summary>
+    /// The ring and amulet catalysts, each with the modifier tag its quality is for and the game's word for it ("Adds quality that enhances Life modifiers
+    /// on a ring or amulet" - the game's BaseItemTypes descriptions as NeverSink's BaseTypes.csv holds them, read 12-29).
+    /// CLAUDE'S READING (not his words): "the corresponding type of Modifier" is the modifiers with the game's tag of the same word (life, mana, fire ...);
+    /// Carapace's "Armour, Evasion and Energy Shield" is the defences tag, which every armour, evasion and energy shield modifier carries.
+    /// </summary>
+    public static readonly IReadOnlyList<(string Name, string Tag, string Words)> Catalysts =
+    [
+        ("Flesh Catalyst", "life", "Life"), ("Neural Catalyst", "mana", "Mana"), ("Carapace Catalyst", "defences", "Armour, Evasion and Energy Shield"),
+        ("Adaptive Catalyst", "attribute", "Attribute"), ("Xoph's Catalyst", "fire", "Fire"), ("Tul's Catalyst", "cold", "Cold"),
+        ("Esh's Catalyst", "lightning", "Lightning"), ("Chayula's Catalyst", "chaos", "Chaos"), ("Uul-Netol's Catalyst", "physical", "Physical"),
+        ("Reaver Catalyst", "attack", "Attack"), ("Sibilant Catalyst", "caster", "Caster"), ("Skittering Catalyst", "speed", "Speed"),
+        ("Necrotic Catalyst", "minion", "Minion"),
+    ];
+
+    /// <summary>A ring or amulet catalyst by its name, or null.</summary>
+    public static (string Name, string Tag, string Words)? CatalystOf(string name) =>
+        Catalysts.FirstOrDefault(c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { Name: not null } c ? c : null;
+
+    /// <summary>
+    /// How many times as likely the Omen of Catalysing Exaltation makes the quality's type of modifier, at this much catalyst quality.
+    /// poe2wiki's Omen of Catalysing Exaltation page (read 12-29 through a search's quote; poe2db gives no number): "At 20% quality, this omen multiplies
+    /// the weight of the corresponding tagged modifiers by 5x", and 7.5x at 40% (a Breach Ring's most).
+    /// CLAUDE-CHOICE(catalyse-weight-line): between and beyond the two points a straight line - from 1x at 0% to 5x at 20%, then 0.125x a point through
+    /// 7.5x at 40% (8.1x at a Refined Breach Ring's 45%) | IMPLIES: only 20% and 40% are poe2wiki's own numbers; a Refined Breach Ring's 45% is a guess.
+    /// </summary>
+    public static double CatalyseWeight(int quality) => quality <= 0 ? 1 : quality <= 20 ? 1 + quality / 5.0 : 5 + (quality - 20) * 0.125;
+
+    /// <summary>
+    /// The most catalyst quality this base takes: 20%, plus its implicit "+N% to Maximum Quality" (Breach Ring +20%, Refined Breach Ring +25%: bases.json).
+    /// CLAUDE-CHOICE(catalyse-quality-full): the omen is counted at the base's most quality | IMPLIES: an item with less quality on it is counted as if
+    /// filled; with no base picked ("any Ring") it is 20%.
+    /// </summary>
+    public static int MaxQuality(string? baseName)
+    {
+        if (string.IsNullOrEmpty(baseName) || GameBasesSource.Get() is not { } file) return 20;
+        var more = 0;
+        foreach (var b in file.Bases.Where(b => b.Name.Equals(baseName, StringComparison.OrdinalIgnoreCase)).Take(1))
+            foreach (var line in b.ImplicitLines)
+                if (System.Text.RegularExpressions.Regex.Match(line, @"^\+(\d+)% to Maximum Quality$") is { Success: true } m) more += int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+        return 20 + more;
+    }
 
     /// <summary>An omen's effect in a few words, for its tile ("only prefixes", "adds two").</summary>
     public static string OmenWords(string name) => Of(name) is { Does: CraftDoes.Omen } o ? (o.Omen, o.For?.FirstOrDefault()) switch
@@ -202,6 +250,7 @@ public static class CraftCurrencies
         (OmenDoes.MostSuffixes, _) => "3 suffixes",
         (OmenDoes.Reroll, _) => "offers three more once",
         (OmenDoes.Ulaman or OmenDoes.Amanamu or OmenDoes.Kurgal, _) => $"one of the three is {LordOf(o.Omen)}'s",
+        (OmenDoes.Catalyse, _) => "the catalyst's type more likely",
         _ => "",
     } : "";
 }
