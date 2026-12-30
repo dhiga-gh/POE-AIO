@@ -120,7 +120,9 @@ public partial class MainWindow
         }
         var item = entry.Item;
         var cls = _e.Names?.ItemClass(item.BaseType) ?? _e.ClassOf(item);
-        if (ChaosDialog(item.Name, item.BaseType, JudgedItemLevel(entry), cls, out var why) is not { } form)
+        var opened = ChaosAugmentGroups(item);
+        if (opened.Count > 0) Log.Info($"Chaos roller: {entry.Title} can also roll {string.Join(", ", opened.Where(g => g.EndsWith(" Prefix", StringComparison.Ordinal)).Select(g => g[..^7]))} modifiers (an augment in it).");
+        if (ChaosDialog(item.Name, item.BaseType, JudgedItemLevel(entry), cls, out var why, opened) is not { } form)
         {
             StatusText.Text = $"Chaos roller: {why}";
             Log.Warn($"Chaos roller: the dialog was not opened for {entry.Title} - {why}");
@@ -147,13 +149,16 @@ public partial class MainWindow
     /// known. The modifiers are the affix picker's (GatherSide: the game's files, else RePoE's catalogue).
     /// CLAUDE-CHOICE(roller-base-mods-only): only the base's own modifiers are listed - a Chaos Orb rolls neither desecrated nor essence modifiers, nor the
     /// game's other groups (Thrud's Might and the like) | IMPLIES: a modifier only an omen or a bone gives is not offered.
+    /// CHANGED round 142 (Dillon 12-30, on his Plague Caress with Kolr's Hunt in it: "You're missing mods. I don't see +2 to projectile skills in here."):
+    /// a soul-core group an augment in the item opens (alsoGroups, from ChaosAugmentGroups: "Kolr's Hunt Prefix" / "Kolr's Hunt Suffix") is listed too,
+    /// each of its rows marked with the group's name - with that augment socketed a Chaos Orb rolls its modifiers like the base's own.
     /// CLAUDE-CHOICE(roller-default-tier): each modifier's tier starts at the best its tier list allows at the item's level (T1 when the item level is not
     /// known); a tier above the item's level is listed, marked with the level it needs | IMPLIES: ticking a line asks for the best it can roll on this item
     /// at once; he lowers it in its list.
     /// CLAUDE-CHOICE(roller-unsearchable-blocked): a modifier with a line the trade site has no stat for is shown gray and cannot be ticked | IMPLIES: the
     /// roller judges lines by their trade stats, so such a line could never be found.
     /// </summary>
-    ChaosForm? ChaosDialog(string name, string baseType, int? itemLevel, string? itemClass, out string? why)
+    ChaosForm? ChaosDialog(string name, string baseType, int? itemLevel, string? itemClass, out string? why, IReadOnlySet<string>? alsoGroups = null)
     {
         why = null;
         var sides = new List<(string Title, List<PickRow> Rows)>();
@@ -164,7 +169,8 @@ public partial class MainWindow
                 why = sideWhy;
                 continue;
             }
-            var rows = side.Rows.Where(r => r.Family is { } f && f.Kind is ModKinds.Regular or ModKinds.Hybrid && (!side.FromGame || IsBaseGroup(f))).ToList();
+            var rows = side.Rows.Where(r => r.Family is { } f && f.Kind is ModKinds.Regular or ModKinds.Hybrid
+                                            && (!side.FromGame || IsBaseGroup(f) || alsoGroups?.Contains(f.Group) == true)).ToList();
             sides.Add((title, rows));
         }
         if (sides.Sum(s => s.Rows.Count) == 0)
@@ -451,6 +457,33 @@ public partial class MainWindow
         return words;
     }
 
+    /// <summary>
+    /// The game's soul-core groups an augment in the item opens ("Kolr's Hunt Prefix", "Kolr's Hunt Suffix"): each "Can roll &lt;Word&gt; modifiers" line of
+    /// the item (its rune's line) matched to its class's soul-core tag of that word - marksman, decay, berserking, destruction, soul, chronomancy, the six
+    /// the game's files and the trade site's rune stats name alike. Empty when the item has none, or its base is not in the game's files.
+    /// Dillon 12-30: "You're missing mods. I don't see +2 to projectile skills in here." - his Plague Caress (Sirenscale Gloves) holds Kolr's Hunt ("Can
+    /// roll Marksman modifiers (rune)" in his copy), and +1 / +2 to Level of all Projectile Skills on gloves are Marksman suffixes only.
+    /// </summary>
+    static HashSet<string> ChaosAugmentGroups(PoE2PriceTool.Net.TradeItem item)
+    {
+        var groups = new HashSet<string>(StringComparer.Ordinal);
+        if (GameFiles.GameMods.Current?.Base(item.BaseType) is not { } found) return groups;
+        foreach (var m in item.Mods)
+        {
+            var hit = CanRollLine.Match(m.Text.Trim());
+            if (!hit.Success) continue;
+            foreach (var sc in found.Class.SoulCoreTags.Where(s => s.Tag.Equals(hit.Groups[1].Value, StringComparison.OrdinalIgnoreCase)))
+            {
+                groups.Add(sc.Name + " Prefix");
+                groups.Add(sc.Name + " Suffix");
+            }
+        }
+        return groups;
+    }
+
+    static readonly System.Text.RegularExpressions.Regex CanRollLine = new(@"^Can roll (\w+) modifiers(?: \(rune\))?$",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
     /// <summary>A copy judged on the window's thread (the engine's lookups are the window's), from the roller's thread.</summary>
     ChaosMatch ChaosMatchOnWindow(ChaosTarget target, string text)
     {
@@ -463,7 +496,7 @@ public partial class MainWindow
 
     // ---------- Claude's check runs only (TestMode): the pictures ----------
 
-    /// <summary>POE2PT_ROLLER_SHOT = "dialog=&lt;file.png&gt;;panel=&lt;file.png&gt;;hit=&lt;file.png&gt;" (any of the three): drawn once the app's data is in
+    /// <summary>POE2PT_ROLLER_SHOT = "dialog=&lt;file.png&gt;;gloves=&lt;file.png&gt;;panel=&lt;file.png&gt;;hit=&lt;file.png&gt;" (any of the four): drawn once the app's data is in
     /// (the dialog lists the base's modifiers), at most 3 minutes after the start.</summary>
     void ChaosShotCheckWhenReady(string spec)
     {
@@ -471,7 +504,9 @@ public partial class MainWindow
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         timer.Tick += (_, _) =>
         {
-            var ready = _e.ModTiers is not null && _e.Names is not null && _e.Stats is not null;
+            // The gloves picture needs the game's own groups too (GameMods: the soul-core groups an augment opens), which load a few seconds later.
+            var ready = _e.ModTiers is not null && _e.Names is not null && _e.Stats is not null
+                        && (!spec.Contains("gloves=", StringComparison.Ordinal) || GameFiles.GameMods.Current is not null);
             if (!ready && DateTime.UtcNow - since < TimeSpan.FromMinutes(3)) return;
             timer.Stop();
             try { ChaosShotCheck(spec); }
@@ -511,6 +546,30 @@ public partial class MainWindow
                     ChaosRollerPanel.SavePicture(frame, file, new Size(760, 860));
                     break;
                 }
+                case "gloves":
+                {
+                    // Round 142: made-up rare Sirenscale Gloves (item level 81) with "Can roll Marksman modifiers" (Kolr's Hunt), the search at "level";
+                    // the log line names the rows each way (with the rune line and without it).
+                    var made = new PoE2PriceTool.Net.TradeItem { Name = "Made Grip", BaseType = "Sirenscale Gloves", Rarity = "Rare", ItemLevel = 81,
+                        Mods = [new PoE2PriceTool.Net.ItemMod { Kind = "rune", Text = "Can roll Marksman modifiers" }] };
+                    var cls = _e.Names?.ItemClass("Sirenscale Gloves");
+                    var opened = ChaosAugmentGroups(made);
+                    if (ChaosDialog(made.Name, made.BaseType, 81, cls, out var why, opened) is not { } form
+                        || ChaosDialog(made.Name, made.BaseType, 81, cls, out _) is not { } plain)
+                    {
+                        Log.Warn($"Chaos roller check: the gloves dialog was not drawn - {why}");
+                        continue;
+                    }
+                    static string LevelRows(ChaosForm f) => string.Join("; ", f.Rows.Where(r => r.Family.Shown.Contains("Level of all", StringComparison.Ordinal))
+                        .Select(r => $"{r.Family.Shown} [{r.Family.Group}, T1..T{r.Family.Tiers.Count}]"));
+                    Log.Info($"Chaos roller check: gloves opened groups {string.Join(", ", opened)}; with the rune line {form.Rows.Count} rows, level rows: {LevelRows(form)}" +
+                             $" | without it {plain.Rows.Count} rows, level rows: {LevelRows(plain)}.");
+                    form.Search.Text = "level";
+                    var frame = new Border { Background = (Brush)FindResource("Bg"), Child = form.Root };
+                    if (TryFindResource("AppFont") is FontFamily font) System.Windows.Documents.TextElement.SetFontFamily(frame, font);
+                    ChaosRollerPanel.SavePicture(frame, file, new Size(760, 860));
+                    break;
+                }
                 case "panel":
                     ChaosRollerPanel.RenderCheck(file, new ChaosRollerPanel.State(target, 17, 50, "no match (+64 to maximum Life (T4), not T2)",
                         "Rolling - move the mouse or press a key to stop"));
@@ -520,7 +579,7 @@ public partial class MainWindow
                         Hit: true, Ended: true));
                     break;
                 default:
-                    Log.Warn($"Chaos roller check: \"{kind}\" is not dialog, panel or hit.");
+                    Log.Warn($"Chaos roller check: \"{kind}\" is not dialog, gloves, panel or hit.");
                     continue;
             }
             Log.Info($"Chaos roller check: the {kind} drawn into {System.IO.Path.GetFileName(file)}.");
