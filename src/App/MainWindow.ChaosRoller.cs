@@ -436,7 +436,18 @@ public partial class MainWindow
         var words = end.Words;
         if (end.Why == ChaosStop.Stopped && hands.StopWhy is { } why)
             words = words.Replace("Stopped by you", why.StartsWith("you ", StringComparison.Ordinal) ? $"Stopped by you ({why})" : $"Stopped ({why})");
-        if (hands.OrbOnCursor) words += " - a Chaos Orb may still be on your cursor";
+        // Round 141: the orb stays on the cursor between rolls (Shift held at each click), so at the end it is put back - by the app when it ended the run
+        // itself, by him after his own stop (the app sends nothing after it). The stack used up took the last orb off the cursor already.
+        if (end.Why == ChaosStop.OutOfOrbs) hands.OrbsUsedUp();
+        if (hands.OrbOnCursor)
+        {
+            string? backProblem = null;
+            var putBack = end.Why != ChaosStop.Stopped && !hands.StopAsked && hands.PutOrbBack(out backProblem);
+            Log.Info(putBack ? "Chaos roller: the orb put back with a right click on the item."
+                : $"Chaos roller: the orb left on the cursor ({(end.Why == ChaosStop.Stopped || hands.StopAsked ? "his stop" : backProblem ?? "the right click was not sent")}).");
+            words += putBack ? " - the Chaos Orb put back (right-clicked)"
+                : " - a Chaos Orb is still on your cursor: right-click to put it back before you click the item";
+        }
         return words;
     }
 

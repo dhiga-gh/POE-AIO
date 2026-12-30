@@ -10,7 +10,8 @@ namespace PoE2PriceTool.App.Overlay;
 /// orbs." Earlier (12-05): "I guess I don't super care if we're breaking GGG's rules around these macros. So, like, they're so softly enforced, I don't
 /// think it matters, especially for something this light."
 /// What it does, only while Path of Exile 2 is the window in front: asks him to point at his Chaos Orb stack and at the item (a Space press over each,
-/// held back from the game); then each orb: the mouse to the orb, a right click, the mouse to the item, a left click; and the item's copy - Ctrl+Alt+C
+/// held back from the game); then the orb picked up once (the mouse to the stack, a right click) and each orb a left click on the item with Shift held
+/// (round 141), so the orb stays on the cursor and the mouse stays on the item; and the item's copy - Ctrl+Alt+C
 /// sent whole through SendInput, marked as the app's own copy (AltOverlayMode.Guard, as the Alt overlay's and the agent's are), so no copy of it opens
 /// a price check or a trade search; the clipboard read on this thread.
 /// HIS STOP: a low-level mouse hook (WH_MOUSE_LL) and a keyboard hook (WH_KEYBOARD_LL) of its own, on a thread of their own, in only while the roller runs:
@@ -63,8 +64,12 @@ sealed class ChaosRollerHands : IRollerHands, IDisposable
     public (int X, int Y) Orb { get; set; }
     public (int X, int Y) Item { get; set; }
 
-    /// <summary>A Chaos Orb is on the cursor: the right click on the stack was sent, the left click on the item not yet.</summary>
+    /// <summary>A Chaos Orb is on the cursor: the right click on the stack was sent and the orb not put back since (each left click on the item is made with
+    /// Shift held, which keeps it there).</summary>
     public bool OrbOnCursor { get; private set; }
+
+    /// <summary>The stack ran dry with Shift held: the game took the last orb off the cursor itself.</summary>
+    public void OrbsUsedUp() => OrbOnCursor = false;
 
     public ChaosRollerHands(IntPtr game) => _game = game;
 
@@ -151,9 +156,16 @@ sealed class ChaosRollerHands : IRollerHands, IDisposable
     // ---------- IRollerHands ----------
 
     /// <summary>
-    /// One orb: the mouse to the stack, a right click (the orb on the cursor), the mouse to the item, a left click.
-    /// CLAUDE-CHOICE(roller-no-shift): no Shift - each orb is picked up again from the stack | IMPLIES: nothing depends on Shift keeping the orb on the
-    /// cursor; each orb is two clicks and two moves.
+    /// One orb on the item. The first orb of a run: the mouse to the stack and a right click (the orb on the cursor), then to the item. Every orb: Shift
+    /// down, a left click on the item, Shift up - Shift held at the click keeps the orb on the cursor, so the next orb is the item clicked again.
+    /// Dillon 12-30 17:57 UTC: "With the chaos spamming, it probably makes more sense to just hold shift sort of thing, and then you do the clicking. That
+    /// way you can like, you don't have to go back and forth, clicking one, clicking the other, clicking one, clicking the other. You can just like hold
+    /// shift and just keep clicking."
+    /// CLAUDE-CHOICE(roller-shift-held): the orb is picked up from the stack once a run; Shift goes down before each left click on the item and up 15 ms
+    /// after it, so the copy after it is Ctrl+Alt+C without Shift (with Shift held it would be another key) | IMPLIES: one right click a run, the mouse
+    /// stays on the item, about 0.4 s an orb instead of 0.6 s; HYPOTHESIS (not yet seen in his game): the game keeps the orb on the cursor while Shift is
+    /// up between the clicks - if it does not, the second click picks the item up instead and the run stops as "did not change". SUPERSEDES
+    /// roller-no-shift (round 136: each orb picked up again from the stack).
     /// </summary>
     public bool UseOrb(out string? problem)
     {
@@ -161,18 +173,57 @@ sealed class ChaosRollerHands : IRollerHands, IDisposable
         try
         {
             if (!Ready(out problem)) return false;
-            MoveTo(Orb);
-            if (!Pause(MoveGapMs, out problem)) return false;
-            var right = Click(RightDown, RightUp);
-            if (right > 0) OrbOnCursor = true;
-            if (right == 0 && !_stop) problem = NotTaken;
-            if (right < 2 || !Pause(MoveGapMs, out problem)) return false;
-            MoveTo(Item);
-            if (!Pause(MoveGapMs, out problem)) return false;
+            if (!OrbOnCursor)
+            {
+                MoveTo(Orb);
+                if (!Pause(MoveGapMs, out problem)) return false;
+                var right = Click(RightDown, RightUp);
+                if (right > 0) OrbOnCursor = true;
+                if (right == 0 && !_stop) problem = NotTaken;
+                if (right < 2 || !Pause(MoveGapMs, out problem)) return false;
+            }
+            if (!GetCursorPos(out var p) || Math.Abs(p.X - Item.X) > 2 || Math.Abs(p.Y - Item.Y) > 2)
+            {
+                MoveTo(Item);
+                if (!Pause(MoveGapMs, out problem)) return false;
+            }
+            if (!KeyDown(VkShift))
+            {
+                if (!_stop) problem = "Windows did not take the Shift key (another program blocked it, or the game runs as administrator)";
+                return false;
+            }
+            if (!Pause(KeyGapMs, out problem)) return false;
             var left = Click(LeftDown, LeftUp);
-            if (left > 0) OrbOnCursor = false;
             if (left == 0 && !_stop) problem = NotTaken;
+            if (left == 2) Wait(KeyGapMs); // Shift still down while the game takes the button's release
             return left == 2;
+        }
+        finally { ReleaseAll(); } // Shift let go here, after any stop too
+    }
+
+    /// <summary>
+    /// The orb off the cursor at the end of a run the roller ended itself (a hit, the limit, an item that stopped changing): a right click where the item is.
+    /// False when it was not sent (his stop, or the game not in front): the orb is then still on the cursor.
+    /// CLAUDE-CHOICE(roller-orb-put-back): the app right-clicks once over the item to put the orb back, never after his own stop | IMPLIES: his next left
+    /// click on the item does not use one more orb (and roll a hit away); HYPOTHESIS (not yet seen in his game): a right click with a currency on the
+    /// cursor puts it back, as in the game's own help ("Right click this item then left click ..."), and a right click on a rare item does nothing else.
+    /// </summary>
+    public bool PutOrbBack(out string? problem)
+    {
+        problem = null;
+        try
+        {
+            if (!OrbOnCursor) return true;
+            if (!Ready(out problem)) return false;
+            if (!GetCursorPos(out var p) || Math.Abs(p.X - Item.X) > 2 || Math.Abs(p.Y - Item.Y) > 2)
+            {
+                MoveTo(Item);
+                if (!Pause(MoveGapMs, out problem)) return false;
+            }
+            var right = Click(RightDown, RightUp);
+            if (right == 2) OrbOnCursor = false;
+            else if (right == 0 && !_stop) problem = NotTaken;
+            return right == 2;
         }
         finally { ReleaseAll(); }
     }
@@ -258,6 +309,18 @@ sealed class ChaosRollerHands : IRollerHands, IDisposable
             Thread.Sleep(ButtonHoldMs);
             if (Send(new INPUT { Type = InputMouse, U = new InputUnion { Mi = new MOUSEINPUT { Flags = up } } })) _buttonsDown.Remove(up);
             return _stop ? 1 : 2;
+        }
+    }
+
+    /// <summary>One key put down (noted, so ReleaseAll lets it go); false when he stopped it first or Windows did not take it.</summary>
+    bool KeyDown(ushort vk)
+    {
+        lock (_inputGate)
+        {
+            if (_stop) return false;
+            if (!Send(Key(vk, false))) return false;
+            _keysDown.Add(vk);
+            return true;
         }
     }
 
@@ -484,7 +547,7 @@ sealed class ChaosRollerHands : IRollerHands, IDisposable
     const int WmMouseMove = 0x0200, WmLButtonDown = 0x0201, WmRButtonDown = 0x0204, WmMButtonDown = 0x0207, WmMouseWheel = 0x020A, WmXButtonDown = 0x020B, WmMouseHWheel = 0x020E;
     const uint WmQuit = 0x0012, LlkhfInjected = 0x10, LlmhfInjected = 0x01, LlmhfLowerIlInjected = 0x02;
     const uint VkSpace = 0x20, VkEscape = 0x1B;
-    const ushort VkControl = 0x11, VkMenu = 0x12, VkC = 0x43;
+    const ushort VkShift = 0x10, VkControl = 0x11, VkMenu = 0x12, VkC = 0x43;
     const uint InputMouse = 0, InputKeyboard = 1, KeyEventFKeyUp = 0x0002, CfUnicodeText = 13;
     const uint MouseEventFMove = 0x0001, LeftDown = 0x0002, LeftUp = 0x0004, RightDown = 0x0008, RightUp = 0x0010;
 
