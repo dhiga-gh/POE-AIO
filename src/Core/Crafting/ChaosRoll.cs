@@ -136,6 +136,10 @@ public interface IRollerHands
     string? Copy(out string? problem);
 
     void Wait(int ms);
+
+    /// <summary>An orb left the item unchanged: true when the hands take a fresh orb from the stack for it (round 143: the orb may have left the cursor
+    /// while Shift was held); the loop then clicks again without counting the orb. False: the run ends as unchanged.</summary>
+    bool TakeOrbAgain() => false;
 }
 
 /// <summary>Why a run ended.</summary>
@@ -207,6 +211,7 @@ public sealed class ChaosRollLoop(ChaosTarget target, int limit, Func<string, Ch
             if (hands.StopAsked) return End(ChaosStop.Stopped, orbs, lastMatch, "the last orb's roll was not read");
             hands.Wait(_t.AfterOrbMs);
             string? now;
+            var again = false;
             for (var tries = 0; ; tries++)
             {
                 if (hands.StopAsked) return End(ChaosStop.Stopped, orbs, lastMatch, "the last orb's roll was not read");
@@ -215,10 +220,19 @@ public sealed class ChaosRollLoop(ChaosTarget target, int limit, Func<string, Ch
                     return hands.StopAsked ? End(ChaosStop.Stopped, orbs, lastMatch, "the last orb's roll was not read") : End(ChaosStop.Problem, orbs, lastMatch, problem);
                 if (now is not null && now != last) break;
                 if (tries >= _t.Retries)
+                {
+                    // Round 143: an orb clicked with Shift held that left the item as it was - the hands may take a fresh orb from the stack (once a run).
+                    if (now is not null && !hands.StopAsked && hands.TakeOrbAgain())
+                    {
+                        again = true;
+                        break;
+                    }
                     return now is null ? End(ChaosStop.NoCopy, orbs, lastMatch, "no copy came from the game after the orb - did the item move?")
                         : End(ChaosStop.Unchanged, orbs, lastMatch);
+                }
                 hands.Wait(_t.RetryMs);
             }
+            if (again) continue; // the orb not counted: the item did not change
             orbs++;
             var m = match(now);
             if (!m.Read) return End(ChaosStop.NotRead, orbs, m, m.Problem);

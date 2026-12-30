@@ -117,6 +117,13 @@ static class ChaosRollCheck
         Say("stops at once on his stop", stopEnd.Why == ChaosStop.Stopped && h.Orbs == 2 && h.Copies == 2 && h.CopiesAfterStop == 0 && h.OrbsAfterStop == 0,
             $"{stopEnd.Why}, {h.Orbs} clicks, {h.Copies} copies, {h.CopiesAfterStop + h.OrbsAfterStop} inputs after the stop");
 
+        h = new FakeHands(toHit, deadClick: 2);
+        var retakeEnd = Loop("the 2nd orb's click does nothing (the orb left the cursor)", lifeT2, 50, toHit, h);
+        // Clicks 1 (a change), 2 (none: 3 copies, then a fresh orb), 3 and 4 (changes, the 4th the hit): 3 orbs counted, 4 clicks, 1 fresh orb.
+        Say("a click that changed nothing takes a fresh orb once and goes on, the orb not counted",
+            retakeEnd.Why == ChaosStop.Hit && retakeEnd.Orbs == 3 && h.Orbs == 4 && h.Retakes == 1,
+            $"{retakeEnd.Why} after {retakeEnd.Orbs}, {h.Orbs} clicks, {h.Retakes} fresh orb(s)");
+
         string[] already = [Ring(LifeLine(1), Filler(1))];
         h = new FakeHands(already);
         var alreadyEnd = Loop("the item has it at the start", lifeT2, 50, already, h);
@@ -154,12 +161,14 @@ static class ChaosRollCheck
 
     /// <summary>
     /// The made-up game: Copy gives the item as it is after the orbs used so far (the list's last once it ends); stackSize: an orb click beyond it changes
-    /// nothing; stopAfterOrbs: his stop comes during that orb's click (StopAsked from then on). Counts every orb click and copy, and any after the stop.
+    /// nothing; stopAfterOrbs: his stop comes during that orb's click (StopAsked from then on); deadClick: that orb click changes nothing (round 143: the orb
+    /// left the cursor while Shift was held) until a fresh orb is taken (TakeOrbAgain, true once). Counts every orb click and copy, and any after the stop.
     /// </summary>
-    sealed class FakeHands(string[] states, int stackSize = int.MaxValue, int stopAfterOrbs = int.MaxValue) : IRollerHands
+    sealed class FakeHands(string[] states, int stackSize = int.MaxValue, int stopAfterOrbs = int.MaxValue, int deadClick = 0) : IRollerHands
     {
         int _changes;
-        public int Orbs, Copies, OrbsAfterStop, CopiesAfterStop;
+        bool _dead;
+        public int Orbs, Copies, OrbsAfterStop, CopiesAfterStop, Retakes;
         public bool StopAsked { get; private set; }
 
         public bool UseOrb(out string? problem)
@@ -167,7 +176,8 @@ static class ChaosRollCheck
             problem = null;
             if (StopAsked) OrbsAfterStop++;
             Orbs++;
-            if (Orbs <= stackSize) _changes++;
+            if (Orbs == deadClick) _dead = true;
+            if (Orbs <= stackSize && !_dead) _changes++;
             if (Orbs >= stopAfterOrbs) StopAsked = true;
             return true;
         }
@@ -181,5 +191,13 @@ static class ChaosRollCheck
         }
 
         public void Wait(int ms) { }
+
+        public bool TakeOrbAgain()
+        {
+            if (!_dead) return false;
+            _dead = false;
+            Retakes++;
+            return true;
+        }
     }
 }

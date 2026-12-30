@@ -442,8 +442,12 @@ public partial class MainWindow
         var words = end.Words;
         if (end.Why == ChaosStop.Stopped && hands.StopWhy is { } why)
             words = words.Replace("Stopped by you", why.StartsWith("you ", StringComparison.Ordinal) ? $"Stopped by you ({why})" : $"Stopped ({why})");
-        // Round 141: the orb stays on the cursor between rolls (Shift held at each click), so at the end it is put back - by the app when it ended the run
-        // itself, by him after his own stop (the app sends nothing after it). The stack used up took the last orb off the cursor already.
+        // Round 143: Shift is held for the whole run, so the orb stays on the cursor between rolls; at the end Shift is let go (after his stop too - the one
+        // input sent after it), then the orb put back - by the app when it ended the run itself, by him after his own stop. The stack used up took the last
+        // orb off the cursor already.
+        hands.EndRun();
+        if (hands.EachOrbWhy is { } each) Log.Info($"Chaos roller: this run went over to picking each orb up from the stack ({each}).");
+        else if (end.Orbs > 0) Log.Info("Chaos roller: Shift was held for the whole run, the orb picked up once.");
         if (end.Why == ChaosStop.OutOfOrbs) hands.OrbsUsedUp();
         if (hands.OrbOnCursor)
         {
