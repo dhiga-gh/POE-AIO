@@ -102,7 +102,9 @@ public partial class MainWindow
         public int? Limit => int.TryParse(LimitBox.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n is >= 1 and <= 9999 ? n : null;
 
         public ChaosTarget Target => new(
-            [.. Rows.Where(r => r.Tick.IsChecked == true).Select(r => ChaosWanted.Of(r.Family, r.Tier.SelectedItem is ComboBoxItem { Tag: int n } ? n : 1))],
+            // An augment's group's row says its group ("#% increased Critical Hit Chance (Kolr's Hunt)"): two rows of one stat are told apart in the log.
+            [.. Rows.Where(r => r.Tick.IsChecked == true).Select(r => ChaosWanted.Of(r.Family, r.Tier.SelectedItem is ComboBoxItem { Tag: int n } ? n : 1,
+                IsBaseGroup(r.Family) ? null : $"{r.Family.Shown} ({(r.Family.Group.EndsWith(" Prefix", StringComparison.Ordinal) || r.Family.Group.EndsWith(" Suffix", StringComparison.Ordinal) ? r.Family.Group[..^7] : r.Family.Group)})"))],
             All.IsChecked == true);
     }
 

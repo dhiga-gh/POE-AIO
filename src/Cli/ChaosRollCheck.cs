@@ -138,6 +138,41 @@ static class ChaosRollCheck
         var movedEnd = Loop("the item under the mouse changes to another base", lifeT2, 50, moved, h);
         Say("a copy of another base stops the run", movedEnd.Why == ChaosStop.OtherItem && h.Orbs == 1, $"{movedEnd.Why}, \"{movedEnd.Words}\"");
 
+        // ---- round 145: the dialog's tiers by the copy's ranges, on the game's own groups (Sirenscale Gloves, its Kolr's Hunt group) ----
+        Console.WriteLine("-- the dialog's tiers by the copy's ranges: Sirenscale Gloves with Kolr's Hunt (the game's groups)");
+        for (var i = 0; i < 600 && PoE2PriceTool.GameFiles.GameMods.Current is null; i++) Thread.Sleep(100);
+        if (PoE2PriceTool.GameFiles.GameMods.Current is not { } gm) Say("the game's modifier groups are read", false, "not read: the Kolr's Hunt cases not checked");
+        else
+        {
+            var groups = gm.GroupsForClass("Gloves");
+            ModFamily? Crit(string group) => groups.FirstOrDefault(g => g.Name == group)?.Families.FirstOrDefault(f => f.Lines.Count == 1 && f.Shown == "#% increased Critical Hit Chance");
+            var baseCrit = Crit("Base Suffix");
+            var kolrCrit = Crit("Kolr's Hunt Suffix");
+            Say("the gloves' crit chance in Base Suffix and in Kolr's Hunt Suffix", baseCrit is not null && kolrCrit is not null,
+                $"base {baseCrit?.Tiers.FirstOrDefault()?.Text ?? "none"}, Kolr's Hunt {kolrCrit?.Tiers.FirstOrDefault()?.Text ?? "none"}");
+            if (baseCrit is not null && kolrCrit is not null)
+            {
+                var both = new ChaosTarget([ChaosWanted.Of(baseCrit, 1), ChaosWanted.Of(kolrCrit, 1, "crit (Kolr's Hunt)")], All: false);
+                var kolrT2 = new ChaosTarget([ChaosWanted.Of(kolrCrit, 2, "crit (Kolr's Hunt)")], All: false);
+                // His copies' lines and the game's tier numbers (his log 12:12-12:16): one ladder over both groups.
+                string Paw(string line, int gameTier) => "Item Class: Gloves\nRarity: Rare\nMade Grip\nSirenscale Gloves\n--------\nItem Level: 81\n--------\n" +
+                    $"{{ Suffix Modifier \"of Made\" (Tier: {gameTier}) \u2014 Critical }}\n{line}\n";
+                void Judge(string what, ChaosTarget t, string line, int gameTier, bool hit, string tierText)
+                {
+                    var m = t.Match(Paw(line, gameTier), e);
+                    var got = m.Lines;
+                    Say(what, m.Read && m.Hit == hit && got.Contains(tierText, StringComparison.Ordinal), $"{(m.Hit ? "hit" : "no hit")}: {got}");
+                }
+                Judge("his 31(28-34)% (the game's Tier 2) is Kolr's Hunt T1: a hit", both, "31(28-34)% increased Critical Hit Chance", 2, true, "(T1)");
+                Judge("29(28-34)% (the game's Tier 2): a hit", both, "29(28-34)% increased Critical Hit Chance", 2, true, "(T1)");
+                Judge("31(30-34)% (the game's Tier 1) is the base's T1: a hit", both, "31(30-34)% increased Critical Hit Chance", 1, true, "(T1)");
+                Judge("25(22-27)% (the game's Tier 4) is Kolr's Hunt T2: no hit at T1", both, "25(22-27)% increased Critical Hit Chance", 4, false, "(T2)");
+                Judge("25(22-27)% is a hit for Kolr's Hunt T2 or better", kolrT2, "25(22-27)% increased Critical Hit Chance", 4, true, "(T2)");
+                Judge("19(15-19)% (the game's Tier 7) is the base's T4: no hit", both, "19(15-19)% increased Critical Hit Chance", 7, false, "(T4)");
+                Judge("a range no tier has falls back to the game's tier", both, "33(33-37)% increased Critical Hit Chance", 1, true, "(the game's T1)");
+            }
+        }
+
         Console.WriteLine(bad == 0 ? "all OK" : $"{bad} FAILED");
         return bad == 0 ? 0 : 1;
     }

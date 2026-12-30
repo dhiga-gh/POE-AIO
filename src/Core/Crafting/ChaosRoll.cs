@@ -9,19 +9,76 @@ namespace PoE2PriceTool.Crafting;
 /// </summary>
 public sealed record ChaosWanted(string Label, string Generation, IReadOnlyList<string> StatKeys, int WorstTier)
 {
-    /// <summary>A modifier family as the affix picker's catalogue gives it (ModTiers / the game's files), at "T{worstTier} or better".</summary>
-    public static ChaosWanted Of(ModFamily family, int worstTier) =>
-        new(family.Shown, family.Generation, family.Lines.Select(l => l.Searchable ? l.StatKey : "").ToList(), worstTier);
+    /// <summary>Each of the family's tiers as the dialog numbers them, with its lines' roll ranges "(a-b)" and its fixed numbers, each in order.</summary>
+    public IReadOnlyList<(int Number, IReadOnlyList<(double Min, double Max)> Ranges, IReadOnlyList<double> Fixed)> TierNumbers { get; init; } = [];
+
+    /// <summary>A modifier family as the affix picker's catalogue gives it (ModTiers / the game's files), at "T{worstTier} or better"; label: the words
+    /// shown for it (its lines' words when null).</summary>
+    public static ChaosWanted Of(ModFamily family, int worstTier, string? label = null) =>
+        new(label ?? family.Shown, family.Generation, family.Lines.Select(l => l.Searchable ? l.StatKey : "").ToList(), worstTier)
+        {
+            TierNumbers = [.. family.Tiers.Select(t => NumbersOf(t.Number, t.Lines))],
+        };
 
     /// <summary>"+# to maximum Life T2+" ("T1" alone for the best tier).</summary>
     public string Describe => $"{Label} T{WorstTier}{(WorstTier > 1 ? "+" : "")}";
+
+    /// <summary>
+    /// The family's tier (the dialog's number) whose numbers are the copied modifier's - its roll ranges from the advanced copy, or its fixed numbers
+    /// when the copy shows none - or null when no tier of it has them (another family's modifier of the same trade stat, or no numbers known).
+    /// Round 145, Dillon 12-30: "It says that this is T2, but this is T1 from my understanding" - his Kolr's Hunt gloves: the game's copy wrote
+    /// 31(28-34)% increased Critical Hit Chance "(Tier: 2)", the top tier of the Kolr's Hunt group.
+    /// </summary>
+    public int? TierOf(CopiedMod m)
+    {
+        if (TierNumbers.Count == 0) return null;
+        // The copy's roll ranges when it shows any (a ranged tier is told by its ranges); else its numbers against a tier with no range ("+2 to Level ...").
+        var ranges = m.Lines.SelectMany(l => l.Ranges).ToList();
+        var values = m.Lines.SelectMany(l => l.Values).ToList();
+        foreach (var (number, tierRanges, tierFixed) in TierNumbers)
+        {
+            if (ranges.Count > 0)
+            {
+                if (tierRanges.Count == ranges.Count && tierRanges.Zip(ranges).All(p => Same(p.First.Min, p.Second.Min) && Same(p.First.Max, p.Second.Max)))
+                    return number;
+            }
+            else if (tierRanges.Count == 0 && tierFixed.Count > 0 && tierFixed.Count == values.Count && tierFixed.Zip(values).All(p => Same(p.First, p.Second)))
+                return number;
+        }
+        return null;
+        static bool Same(double a, double b) => Math.Abs(a - b) < 0.001;
+    }
+
+    /// <summary>The numbers of a tier's lines as the catalogue writes them ("(28-34)% increased ...", "+2 to Level of ...", "Adds (3-5) to (7-9) ..."):
+    /// each "(a-b)" a range (low to high, as the copy parser keeps them), each other number a fixed one, each in order.</summary>
+    static (int, IReadOnlyList<(double Min, double Max)>, IReadOnlyList<double>) NumbersOf(int number, IReadOnlyList<string> lines)
+    {
+        var ranges = new List<(double, double)>();
+        var fixedOnes = new List<double>();
+        static double N(string t) => double.Parse(t, System.Globalization.CultureInfo.InvariantCulture);
+        foreach (var line in lines)
+            foreach (System.Text.RegularExpressions.Match x in NumberPattern.Matches(line))
+            {
+                if (x.Groups[1].Success)
+                {
+                    var (a, b) = (N(x.Groups[1].Value), N(x.Groups[2].Value));
+                    ranges.Add((Math.Min(a, b), Math.Max(a, b)));
+                }
+                else fixedOnes.Add(N(x.Groups[3].Value));
+            }
+        return (number, ranges, fixedOnes);
+    }
+
+    static readonly System.Text.RegularExpressions.Regex NumberPattern = new(@"\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)|(\d+(?:\.\d+)?)",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 }
 
-/// <summary>One wanted modifier found on the item: its lines as copied, the game's tier, and whether that tier is good enough.</summary>
-public sealed record ChaosFound(ChaosWanted Wanted, string Lines, int Tier, bool Enough)
+/// <summary>One wanted modifier found on the item: its lines as copied, its tier (the dialog's, by the copy's roll ranges; the game's own number when
+/// ByGame), and whether that tier is good enough.</summary>
+public sealed record ChaosFound(ChaosWanted Wanted, string Lines, int Tier, bool Enough, bool ByGame = false)
 {
-    /// <summary>"+118 to maximum Life (T2)".</summary>
-    public string Text => $"{Lines} (T{Tier})";
+    /// <summary>"+118 to maximum Life (T2)"; "... (the game's T2)" when no tier of the dialog's had the copy's ranges.</summary>
+    public string Text => ByGame ? $"{Lines} (the game's T{Tier})" : $"{Lines} (T{Tier})";
 }
 
 /// <summary>
@@ -79,19 +136,30 @@ public sealed record ChaosTarget(IReadOnlyList<ChaosWanted> Wanted, bool All)
     {
         if (!copied.IsAdvanced) return ChaosMatch.NotRead("the copy has no tiers - it was not the game's advanced copy (Ctrl+Alt+C)");
         var found = new List<ChaosFound>();
-        foreach (var w in Wanted)
+        bool Fits(ChaosWanted w, CopiedMod m)
         {
             var want = w.StatKeys.Order(StringComparer.Ordinal).ToList();
-            if (want.Count == 0 || want.Any(k => k.Length == 0)) continue;
+            if (want.Count == 0 || want.Any(k => k.Length == 0)) return false;
+            if (m.Generation is not ("prefix" or "suffix") || m.GameTier is not > 0 || m.Kind is not ("explicit" or "fractured" or "desecrated" or "crafted")) return false;
+            if (w.Generation.Length > 0 && m.Generation != w.Generation) return false;
+            return keysOf(m).Order(StringComparer.Ordinal).SequenceEqual(want, StringComparer.Ordinal);
+        }
+        foreach (var w in Wanted)
+        {
             ChaosFound? best = null;
             foreach (var m in copied.Mods)
             {
-                if (m.Generation is not ("prefix" or "suffix") || m.GameTier is not > 0 || m.Kind is not ("explicit" or "fractured" or "desecrated" or "crafted")) continue;
-                if (w.Generation.Length > 0 && m.Generation != w.Generation) continue;
-                if (!keysOf(m).Order(StringComparer.Ordinal).SequenceEqual(want, StringComparer.Ordinal)) continue;
-                var tier = m.GameTier!.Value;
+                if (!Fits(w, m)) continue;
+                // CLAUDE-CHOICE(roller-tier-by-range): the tier judged is the dialog's - the wanted family's tier whose roll ranges the copy shows; the
+                // game's "(Tier: N)" only when no wanted family of that trade stat has the copy's ranges | IMPLIES: on an item with an augment's group
+                // (Kolr's Hunt) the game numbers the base's and the group's tiers of one stat as one ladder (his Cataclysm Paw: 31(28-34)% crit chance
+                // "(Tier: 2)", 25(22-27)% "(Tier: 4)", 19(15-19)% "(Tier: 7)"), while the dialog numbers each group's own - so T1 in the dialog is what
+                // stops it; a roll whose ranges are another wanted family's counts only for that one. SUPERSEDES the game's tier alone (rounds 136-144).
+                var mine = w.TierOf(m);
+                if (mine is null && Wanted.Any(o => !ReferenceEquals(o, w) && Fits(o, m) && o.TierOf(m) is not null)) continue; // another wanted family's tier
+                var tier = mine ?? m.GameTier!.Value;
                 if (best is null || tier < best.Tier)
-                    best = new ChaosFound(w, string.Join(" / ", m.Lines.Select(l => l.Text)), tier, tier <= w.WorstTier);
+                    best = new ChaosFound(w, string.Join(" / ", m.Lines.Select(l => l.Text)), tier, tier <= w.WorstTier, mine is null);
             }
             if (best is not null) found.Add(best);
         }
