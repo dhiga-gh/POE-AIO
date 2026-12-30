@@ -75,11 +75,42 @@ sealed class ChaosRollerHands : IRollerHands, IDisposable
 
     /// <summary>
     /// The run went over to round 140's way - each orb picked up from the stack and clicked on the item without Shift - and why (null while Shift is held).
-    /// CLAUDE-CHOICE(roller-each-orb-fallback): when the game makes no copy while Shift is held, or an orb with Shift held leaves the item unchanged, the
-    /// rest of the run picks each orb up from the stack, as round 140 did (his runs at 10:49 and 10:56: 37 and 47 orbs, both a HIT) | IMPLIES: a run never
-    /// ends at its first orb because of how the game takes Shift; the log says which way the run went, so his next run shows whether Shift held works.
+    /// CLAUDE-CHOICE(roller-each-orb-fallback): CHANGED round 144 - a copy that did not come with Shift held, or an orb with Shift held that left the item
+    /// unchanged, lets Shift go for that one orb only: the next orb is picked up again and Shift held again; only the third such miss in a run sends the
+    /// rest of it to round 140's way (his runs at 10:49 and 10:56: 37 and 47 orbs, both a HIT) | IMPLIES: one missed copy no longer ends the Shift
+    /// clicking (his 12:06 and 12:07 runs: Shift held for 2 and 6 rolls, then round 140's way for the rest); a game that never takes Shift costs three
+    /// orbs' extra waits, then runs as round 140 did. Round 143 sent the whole rest of the run to round 140's way at the first miss.
     /// </summary>
     public string? EachOrbWhy { get; private set; }
+
+    /// <summary>This run's copies that came only at a second or third press with Shift held, and its orbs for which Shift was let go (a miss).</summary>
+    public int CopyPressedAgain { get; private set; }
+    public int ShiftMisses { get; private set; }
+
+    const int ShiftMissesAllowed = 3;
+
+    /// <summary>
+    /// CLAUDE-CHOICE(roller-copy-again): with Shift held, a copy that has not come 500 ms after its press is pressed again, Shift still down - three presses
+    /// in all - before the miss lets Shift go | IMPLIES: a copy the game drops now and then (HYPOTHESIS: the game, or another program holding the
+    /// clipboard, missed the press - his 12:06 and 12:07 runs each lost one after 2 and 6 good ones) costs about half a second, not the Shift clicking; a
+    /// late copy of an earlier press is still the roller's own (each press is marked).
+    /// </summary>
+    const int ShiftCopyPresses = 3, ShiftCopyWaitMs = 500;
+
+    /// <summary>Shift let go for this orb (the orb goes with it): the next orb is picked up again with Shift held - or, at the third miss in a run, every
+    /// orb from here is round 140's way.</summary>
+    void ShiftMiss(string why)
+    {
+        ShiftMisses++;
+        LetGoOfShift();
+        OrbOnCursor = false;
+        if (ShiftMisses >= ShiftMissesAllowed)
+        {
+            EachOrbWhy = $"{why}, {ShiftMisses} times this run";
+            Log.Info($"Chaos roller: {EachOrbWhy} - each orb is picked up from the stack from here (Shift let go).");
+        }
+        else Log.Info($"Chaos roller: {why} - Shift let go for this orb; the next orb is picked up again with Shift held (miss {ShiftMisses} of {ShiftMissesAllowed}).");
+    }
 
     public ChaosRollerHands(IntPtr game) => _game = game;
 
@@ -224,16 +255,13 @@ sealed class ChaosRollerHands : IRollerHands, IDisposable
     }
 
     /// <summary>
-    /// An orb with Shift held left the item unchanged: the orb was likely no longer on the cursor. Goes over to round 140's way (each orb picked up from
-    /// the stack, no Shift) and says so; false when the run already picks each orb up (the loop then ends the run as unchanged).
+    /// An orb with Shift held left the item unchanged: the orb was likely no longer on the cursor. Shift let go, the orb picked up again (a miss, see
+    /// ShiftMiss); false when the run already picks each orb up (the loop then ends the run as unchanged).
     /// </summary>
     public bool TakeOrbAgain()
     {
         if (EachOrbWhy is not null) return false;
-        EachOrbWhy = "an orb clicked with Shift held left the item unchanged";
-        LetGoOfShift();
-        OrbOnCursor = false;
-        Log.Info($"Chaos roller: {EachOrbWhy} - each orb is picked up from the stack from here (Shift let go).");
+        ShiftMiss("an orb clicked with Shift held left the item unchanged");
         return true;
     }
 
@@ -289,23 +317,33 @@ sealed class ChaosRollerHands : IRollerHands, IDisposable
                 if (!Pause(MoveGapMs, out problem)) return null;
             }
             var before = GameCopy.ClipboardSequence();
-            var copy = AltOverlayMode.Guard.Mark(before, Environment.TickCount64);
-            if (!SendCopyKeys())
+            var held = _shiftDown;
+            var copy = 0;
+            var landed = before;
+            for (var press = 1; press <= (held ? ShiftCopyPresses : 1); press++)
             {
-                AltOverlayMode.Guard.Drop(copy); // nothing (or not the whole press) was sent: the next change is not the roller's
-                if (!_stop) problem = "Windows did not take the copy keys (another program blocked them, or the game runs as administrator)";
-                return null;
+                // Each press marked as the roller's own: a late copy of an earlier press is still the roller's, never a price check.
+                copy = AltOverlayMode.Guard.Mark(before, Environment.TickCount64);
+                if (!SendCopyKeys())
+                {
+                    AltOverlayMode.Guard.Drop(copy); // nothing (or not the whole press) was sent: the next change is not the roller's
+                    if (!_stop) problem = "Windows did not take the copy keys (another program blocked them, or the game runs as administrator)";
+                    return null;
+                }
+                var wait = held ? ShiftCopyWaitMs : CopyWaitMs;
+                for (var waited = 0; GameCopy.ClipboardSequence() == before && waited < wait; waited += 15) Thread.Sleep(15);
+                landed = GameCopy.ClipboardSequence();
+                if (landed != before)
+                {
+                    if (press > 1) CopyPressedAgain++;
+                    break;
+                }
+                if (!Ready(out problem)) return null;
             }
-            for (var waited = 0; GameCopy.ClipboardSequence() == before && waited < CopyWaitMs; waited += 15) Thread.Sleep(15);
-            var landed = GameCopy.ClipboardSequence();
-            if (landed == before && _shiftDown && !_stop && EachOrbWhy is null)
+            if (landed == before && held && _shiftDown && !_stop)
             {
-                // No copy with Shift held: round 140's way from here - Shift let go (the orb goes with it), the copy asked again without it. The first
-                // copy's mark stays (the keys were sent): a late copy of it is still the roller's, never a price check.
-                EachOrbWhy = "the game made no copy with Shift held";
-                LetGoOfShift();
-                OrbOnCursor = false;
-                Log.Info($"Chaos roller: {EachOrbWhy} - each orb is picked up from the stack from here (Shift let go).");
+                // No copy at three presses with Shift held: Shift let go for this orb (the orb goes with it), the copy asked again without it.
+                ShiftMiss($"the game made no copy with Shift held ({ShiftCopyPresses} presses)");
                 if (!Pause(MoveGapMs, out problem)) return null;
                 return CopyAt(at, out problem);
             }

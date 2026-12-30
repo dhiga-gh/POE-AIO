@@ -446,8 +446,9 @@ public partial class MainWindow
         // input sent after it), then the orb put back - by the app when it ended the run itself, by him after his own stop. The stack used up took the last
         // orb off the cursor already.
         hands.EndRun();
-        if (hands.EachOrbWhy is { } each) Log.Info($"Chaos roller: this run went over to picking each orb up from the stack ({each}).");
-        else if (end.Orbs > 0) Log.Info("Chaos roller: Shift was held for the whole run, the orb picked up once.");
+        var shiftNote = $"copies pressed again {hands.CopyPressedAgain}, Shift let go for {hands.ShiftMisses} orb{(hands.ShiftMisses == 1 ? "" : "s")}";
+        if (hands.EachOrbWhy is { } each) Log.Info($"Chaos roller: this run went over to picking each orb up from the stack ({each}; {shiftNote}).");
+        else if (end.Orbs > 0) Log.Info($"Chaos roller: Shift was held for the whole run ({shiftNote}).");
         if (end.Why == ChaosStop.OutOfOrbs) hands.OrbsUsedUp();
         if (hands.OrbOnCursor)
         {
