@@ -322,11 +322,12 @@ public static class CraftOdds
     /// How the item looks: Junk - the unwanted kinds on it (a bit per unit); Lines - six bits per wanted modifier: 0 not on it, 63 on it with a kind not
     /// known, else its unit + 1; Suffix - a bit per wanted modifier whose kind is not known and that is a suffix; OtherP / OtherS - unwanted modifiers
     /// whose kind is not known; Locked - a bit per wanted modifier that is fractured; Rarity 1 normal, 2 magic, 3 rare, 0 not said; Bone - a bone has
-    /// desecrated it ("Items with a desecrated modifier cannot be desecrated again", poe2wiki).
+    /// desecrated it ("Items with a desecrated modifier cannot be desecrated again", poe2wiki); Gone - the unit + 1 a Chaos Orb has just taken off (0 none),
+    /// kept out of that orb's own draw and cleared by it.
     /// CLAUDE-CHOICE(bone-once-per-try): once a bone is used the item counts as desecrated for the rest of the try, even if a Chaos Orb or an Annulment
     /// may have taken that modifier off | IMPLIES: a case with two bones gets "cannot" on the second; the Omen of Light's way back is not counted.
     /// </summary>
-    readonly record struct State(ulong Junk, ulong Lines, byte Suffix, byte OtherP, byte OtherS, byte Locked, byte Rarity, bool Bone = false)
+    readonly record struct State(ulong Junk, ulong Lines, byte Suffix, byte OtherP, byte OtherS, byte Locked, byte Rarity, bool Bone = false, byte Gone = 0)
     {
         public int LineUnit(int i) => (int)(Lines >> (6 * i) & 63);
         public bool Has(int i) => LineUnit(i) != 0;
@@ -435,15 +436,18 @@ public static class CraftOdds
         Dictionary<State, double> Add(Dictionary<State, double> from, int floor, int side, bool must, string name, (string Tag, double Times)? boost = null)
         {
             var to = new Dictionary<State, double>();
-            foreach (var (s, p) in from)
+            foreach (var (s0, p) in from)
             {
+                var s = s0 with { Gone = 0 };
                 var (np, ns) = Sides(s);
                 var room = Room(s);
                 bool openP = np < room && side != 1, openS = ns < room && side != 0;
                 var open = 0;
                 for (var i = 0; i < wants.Count; i++) if (!s.Has(i)) open |= 1 << i;
                 var (hit, rest) = Table(floor, open, boost);
-                var on = OnItem(s);
+                // Round 146, Dillon 12-31 22:40 UTC: "Sadly, the orb can't put back on the modifier. It just took off." - the kind a Chaos Orb has just
+                // taken off is out of its draw, as the ones on the item are.
+                var on = OnItem(s) | (s0.Gone > 0 ? 1UL << (s0.Gone - 1) : 0UL);
                 double all = 0;
                 for (var u = 0; u < pool.Units.Count; u++)
                     if ((on >> u & 1) == 0 && (pool.Units[u].Side == 1 ? openS : openP)) all += rest[u] + hit[u].Sum();
@@ -478,8 +482,9 @@ public static class CraftOdds
             return to;
         }
 
-        /// <summary>One modifier taken off at random: side 0 / 1 only that side, -1 either; unwanted: the one that goes is an unwanted one (Whittling).</summary>
-        Dictionary<State, double> Remove(Dictionary<State, double> from, Func<State, int> sideOf, bool unwanted, string name)
+        /// <summary>One modifier taken off at random: side 0 / 1 only that side, -1 either; unwanted: the one that goes is an unwanted one (Whittling);
+        /// gone: the kind taken off is marked (State.Gone) for the Chaos Orb's own draw after it (a kind not known is not marked).</summary>
+        Dictionary<State, double> Remove(Dictionary<State, double> from, Func<State, int> sideOf, bool unwanted, string name, bool gone = false)
         {
             var to = new Dictionary<State, double>();
             foreach (var (s0, p) in from)
@@ -509,10 +514,11 @@ public static class CraftOdds
                         if (s.LineUnit(i) is var lu and not 0 && (s.Locked >> i & 1) == 0 && P(lu == 63 ? s.Suffix >> i & 1 : pool.Units[lu - 1].Side)) mine.Add(i);
                 double n = junk.Count + op + os + mine.Count;
                 if (n == 0) { Lose($"{name} has nothing to take off", p); continue; }
-                foreach (var u in junk) Put(to, s with { Junk = s.Junk & ~(1UL << u) }, p / n);
+                foreach (var u in junk) Put(to, s with { Junk = s.Junk & ~(1UL << u), Gone = gone ? (byte)(u + 1) : (byte)0 }, p / n);
                 if (op > 0) Put(to, s with { OtherP = (byte)(s.OtherP - 1) }, p * op / n);
                 if (os > 0) Put(to, s with { OtherS = (byte)(s.OtherS - 1) }, p * os / n);
-                foreach (var i in mine) Put(to, s.With(i, 0) with { Suffix = (byte)(s.Suffix & ~(1 << i)) }, p / n);
+                foreach (var i in mine)
+                    Put(to, s.With(i, 0) with { Suffix = (byte)(s.Suffix & ~(1 << i)), Gone = gone && s.LineUnit(i) is var lu and not 63 ? (byte)lu : (byte)0 }, p / n);
             }
             return to;
         }
@@ -793,7 +799,7 @@ public static class CraftOdds
                     }
                     case CraftDoes.Swap:
                         if (omens.Contains(OmenDoes.Lowest)) Notes.Add("Omen of Whittling: the lowest level modifier is counted as an unwanted one.");
-                        dist = Remove(Need(dist, c.Name, 3, r => r == 3, "Rare"), _ => side, omens.Contains(OmenDoes.Lowest), c.Name);
+                        dist = Remove(Need(dist, c.Name, 3, r => r == 3, "Rare"), _ => side, omens.Contains(OmenDoes.Lowest), c.Name, gone: true);
                         dist = Add(dist, c.Floor, -1, true, c.Name);
                         break;
                     case CraftDoes.Remove:

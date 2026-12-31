@@ -64,6 +64,7 @@ using PoE2PriceTool.Stash;
 //                          plain copy) and Undying Hate: the line read as one stat, the count group of every conqueror at the seed, none when unticked; no trade request
 //   catalyse-check        round 138: the Omen of Catalysing Exaltation (CatalyseCheck) - its table, the catalysts for a line, and the odds on made-up
 //                          rings: the line's weight 5x at 20% quality (7.5x on a Breach Ring), lower with another type's catalyst; no trade request
+//   chaos-swap-check      round 146: a Chaos Orb's draw leaves out the modifier it took off (ChaosSwapCheck) - made-up Massive Mitts; no request
 //   filter-check <filter> [out.filter]   the loot filter engine on a copy of a filter (FilterCheckCommand)
 //   filter-every <filter> ...            every item on every shelf and every base from every tier, on each filter (FilterEveryCommand)
 //   filter-shown <filter> [kind] [area] [ilvl]  every base of a kind, magic and rare, tiers 1 to 5 in maps through a filter: where it shows (FilterShownCommand)
@@ -1195,6 +1196,9 @@ switch (cmd)
     case "catalyse-check":
         // Round 138: the Omen of Catalysing Exaltation on made-up rings (CatalyseCheck) - the table, the catalysts and the odds; nothing is sent.
         return CatalyseCheck.Run(e);
+    case "chaos-swap-check":
+        // Round 146: a Chaos Orb's draw leaves out the modifier it took off, on made-up Massive Mitts (ChaosSwapCheck); nothing is sent.
+        return ChaosSwapCheck.Run(e);
     case "filter-sounds":
         return FilterSoundsCommand.Run([.. args.Skip(1)]);
     case "filter-check":
