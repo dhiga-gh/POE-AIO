@@ -71,7 +71,15 @@ $script:from = (Run 'git' @('rev-parse', '--short', 'HEAD')).text.Trim()
 $changed = (Run 'git' @('status', '--porcelain', '--untracked-files=no')).text.Trim()
 if ($changed.Length -gt 0) { Finish $false ('Not updated: this copy has changes of its own (' + (($changed -split "`n" | Select-Object -First 3) -join '; ').Trim() + '). Ask Claude to take the update (tools\friend\GIT_UPDATES.md).') }
 $outDir = Split-Path $Exe
-$others = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $PID -and $_.Path -and $_.Path.StartsWith($outDir + '\', [System.StringComparison]::OrdinalIgnoreCase) })
+# Round 147: the app's own assistant (its Claude Code, and the tools relay PoE2PriceTool.Mcp.exe it runs from the app's folder) is ended with the app,
+# a moment after it. CLAUDE-CHOICE(update-wait-for-app-children): up to 20 s for every program from the app's folder to end before it counts as still
+# running | IMPLIES: a Claude Code the user opened with the app's tools still stops the update, 20 s later than before.
+$until = (Get-Date).AddSeconds(20)
+do {
+    $others = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $PID -and $_.Path -and $_.Path.StartsWith($outDir + '\', [System.StringComparison]::OrdinalIgnoreCase) })
+    if ($others.Count -eq 0) { break }
+    Start-Sleep -Milliseconds 500
+} while ((Get-Date) -lt $until)
 if ($others.Count -gt 0) { Finish $false ('Not updated: ' + (($others | ForEach-Object { $_.ProcessName }) -join ', ') + ' still runs from the app''s folder (close Claude, which uses the app''s tools), then press Update again.') }
 
 Say 'Taking the updates from GitHub...'

@@ -37,8 +37,10 @@ Needs git: `git --version` (if it is missing: `winget install Git.Git`). Work in
 starts and once an hour; "Update (3)" in teal means three updates wait. A press closes the app, runs `tools\friend\pull-update.ps1` in a
 window of its own (pull, build, open again: about a minute) and the app says on its next start what happened (also in `data\update.log`).
 The button does not pull when the copy has changes of its own to tracked files (a shared list in `config\` the assistant changed) or when
-Claude is open with the app's tools (`PoE2PriceTool.Mcp.exe` runs from the app's folder): its words say so. A build that fails puts the copy
-back where it was. In those cases, or by hand:
+a Claude Code your user opened himself uses the app's tools (`PoE2PriceTool.Mcp.exe` runs from the app's folder): its words say so, in the
+line at the bottom of the window. The app's own assistant (the Claude Code the app starts by itself, with the same relay) does not count since
+round 147: it ends with the app. **A copy older than round 147** stopped at "Close Claude" on every press while that assistant ran: take the
+updates by hand once (below), and the button works from then on. A build that fails puts the copy back where it was. In those cases, or by hand:
 
 With the app closed, in the app's folder:
 1. `git pull --ff-only`

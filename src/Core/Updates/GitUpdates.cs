@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace PoE2PriceTool.Updates;
@@ -69,25 +70,97 @@ public static class GitUpdates
         return new State(kind, behind, ahead, head, incoming, changed, words);
     }
 
-    /// <summary>The programs other than the app itself running from the app's folder (the agent's tools, PoE2PriceTool.Mcp.exe): a build cannot copy
-    /// over them, so an update waits until they are closed.</summary>
+    /// <summary>The programs other than the app itself running from the app's folder (the agent's tools, PoE2PriceTool.Mcp.exe, from a Claude Code the
+    /// user opened): a build cannot copy over them, so an update waits until they are closed.
+    /// Round 147 - the app's own processes are not others. Dillon 12-31 23:14 UTC: "my friend has a seperate app for updating and the button doesnt do
+    /// anything what is going on with that". VERIFIED 12-31 (the processes on his PC): the app starts its assistant's Claude Code by itself about 20 s
+    /// after it opens (T86, AgentMode.StartClaudeWithAppAsync) and that Claude Code runs PoE2PriceTool.Mcp.exe from the app's folder all session, so
+    /// in a git copy with Claude Code signed in every press stopped at "Close Claude" - a Claude the user cannot close. Those processes are the app's
+    /// children (claude.exe's parent is the app, the relay's is claude.exe) and end with it (AgentJob, kill on close); pull-update.ps1 waits for them.
+    /// CLAUDE-CHOICE(update-own-children-skipped): a program from the folder started by the app itself, directly or through programs still running, is
+    /// left out | IMPLIES: a Claude Code the user opened with the app's tools still stops the update (its parent is not the app); a process whose
+    /// line back to the app cannot be read (another user's, or a parent that has ended) still counts.</summary>
     public static IReadOnlyList<string> OthersRunningFrom(string folder, int ownPid)
     {
         var list = new List<string>();
         var root = Path.GetFullPath(folder).TrimEnd('\\') + "\\";
+        Dictionary<int, int>? parents = null;
         foreach (var p in Process.GetProcesses())
         {
             try
             {
                 if (p.Id == ownPid) continue;
                 var path = p.MainModule?.FileName;
-                if (path != null && path.StartsWith(root, StringComparison.OrdinalIgnoreCase)) list.Add(Path.GetFileName(path));
+                if (path == null || !path.StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue;
+                parents ??= ParentIds();
+                if (StartedBy(p.Id, p.StartTime, ownPid, parents)) continue;
+                list.Add(Path.GetFileName(path));
             }
             catch (Exception) { /* another user's or a protected process: not ours */ }
             finally { p.Dispose(); }
         }
         return list;
     }
+
+    /// <summary>Whether the process was started by <paramref name="ancestor"/>, directly or through processes still running. Each step's parent must
+    /// have started before its child: an id left by a process that has ended can be taken by a later one.</summary>
+    public static bool StartedBy(int pid, DateTime start, int ancestor, IReadOnlyDictionary<int, int> parents)
+    {
+        var seen = new HashSet<int>();
+        while (seen.Add(pid) && parents.TryGetValue(pid, out var parent) && parent > 0)
+        {
+            if (StartOf(parent) is not { } parentStart || parentStart > start) return false;
+            if (parent == ancestor) return true;
+            (pid, start) = (parent, parentStart);
+        }
+        return false;
+    }
+
+    static DateTime? StartOf(int pid)
+    {
+        try
+        {
+            using var p = Process.GetProcessById(pid);
+            return p.StartTime;
+        }
+        catch (Exception) { return null; } // ended, or not ours to read
+    }
+
+    /// <summary>Every running process's parent id, from one Windows process snapshot (Toolhelp32); empty when Windows gives none.</summary>
+    public static Dictionary<int, int> ParentIds()
+    {
+        var map = new Dictionary<int, int>();
+        if (!OperatingSystem.IsWindows()) return map;
+        var snap = CreateToolhelp32Snapshot(SnapProcess, 0);
+        if (snap == InvalidHandle) return map;
+        try
+        {
+            var entry = new ProcessEntry32 { Size = (uint)Marshal.SizeOf<ProcessEntry32>() };
+            for (var ok = Process32First(snap, ref entry); ok; ok = Process32Next(snap, ref entry))
+                map[(int)entry.ProcessId] = (int)entry.ParentProcessId;
+        }
+        finally { CloseHandle(snap); }
+        return map;
+    }
+
+    const uint SnapProcess = 0x2; // TH32CS_SNAPPROCESS
+    static readonly IntPtr InvalidHandle = new(-1);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct ProcessEntry32
+    {
+        public uint Size, Usage, ProcessId;
+        public IntPtr DefaultHeapId;
+        public uint ModuleId, Threads, ParentProcessId;
+        public int PriorityClassBase;
+        public uint Flags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string ExeFile;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint processId);
+    [DllImport("kernel32.dll", EntryPoint = "Process32FirstW", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool Process32First(IntPtr snap, ref ProcessEntry32 entry);
+    [DllImport("kernel32.dll", EntryPoint = "Process32NextW", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool Process32Next(IntPtr snap, ref ProcessEntry32 entry);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool CloseHandle(IntPtr handle);
 
     static List<string> Lines(string text) => [.. text.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Trim().Length > 0)];
 
