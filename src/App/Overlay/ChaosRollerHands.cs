@@ -79,6 +79,9 @@ sealed class ChaosRollerHands : IRollerHands, IHandRollerHands, IDisposable
     readonly List<ushort> _keysDown = [];
     // The roller's thread only: Shift put down by the roller and held across the orbs and copies (round 143), let go at the run's end or his stop.
     bool _shiftDown, _saidHisShift;
+    // The roller's thread only (round 149): Alt put down by the roller after the orb's pickup and held across the clicks and copies, so the game shows the
+    // item's tiers; let go before each pickup, before the orb is put back, at the run's end and at his stop.
+    bool _altDown;
     readonly object _inputGate = new();
     Thread? _hookThread;
     uint _hookThreadId;
@@ -312,6 +315,7 @@ sealed class ChaosRollerHands : IRollerHands, IHandRollerHands, IDisposable
             if (!OrbOnCursor)
             {
                 LetGoOfShift(); // the stack is right-clicked without Shift (a Shift click on it is the game's "unstack")
+                LetGoOfAlt(); // and without Alt (round 149)
                 if ((GetAsyncKeyState(VkShift) & 0x8000) != 0)
                 {
                     // His own Shift held at the pickup (his 11:52 run: the orb's click did nothing): let go for the game, once, before the right click.
@@ -334,6 +338,12 @@ sealed class ChaosRollerHands : IRollerHands, IHandRollerHands, IDisposable
                     }
                     if (!Pause(KeyGapMs, out problem)) return false;
                 }
+                if (!PressAlt())
+                {
+                    if (!_stop) problem = "Windows did not take the Alt key (another program blocked it, or the game runs as administrator)";
+                    return false;
+                }
+                if (!Pause(KeyGapMs, out problem)) return false;
             }
             if (!GetCursorPos(out var p) || Math.Abs(p.X - Item.X) > 2 || Math.Abs(p.Y - Item.Y) > 2)
             {
@@ -359,11 +369,15 @@ sealed class ChaosRollerHands : IRollerHands, IHandRollerHands, IDisposable
         return true;
     }
 
-    /// <summary>The run's end (any end, his stop too): Shift let go, if the roller holds it - letting go is the one input sent after his stop.</summary>
+    /// <summary>The run's end (any end, his stop too): Shift and Alt let go, if the roller holds them - letting go is the one input sent after his stop.</summary>
     public void EndRun()
     {
-        try { LetGoOfShift(); }
-        catch (Exception ex) { Log.Error("ChaosRoller", "Shift was not let go", ex); }
+        try
+        {
+            LetGoOfShift();
+            LetGoOfAlt();
+        }
+        catch (Exception ex) { Log.Error("ChaosRoller", "Shift or Alt was not let go", ex); }
     }
 
     /// <summary>
@@ -380,6 +394,7 @@ sealed class ChaosRollerHands : IRollerHands, IHandRollerHands, IDisposable
         try
         {
             LetGoOfShift();
+            LetGoOfAlt();
             if (!OrbOnCursor) return true;
             if (!Pause(KeyGapMs * 2, out problem)) return false;
             if (!GetCursorPos(out var p) || Math.Abs(p.X - Item.X) > 2 || Math.Abs(p.Y - Item.Y) > 2)
@@ -527,6 +542,36 @@ sealed class ChaosRollerHands : IRollerHands, IHandRollerHands, IDisposable
         }
     }
 
+    /// <summary>
+    /// Alt put down and held (round 149; noted, so the run's end, his stop or Dispose lets it go); false when he stopped it first or Windows did not take it.
+    /// Dillon 01-01 00:21 UTC: "For the auto chaos spam, can we also make it hold alt so I can see the tiers?"
+    /// CLAUDE-CHOICE(roller-alt-held-run): Alt goes down after the orb's pickup (after Shift) and stays down through every click and copy; it is let go before
+    /// each pickup, before the orb is put back, at the run's end and at his stop | IMPLIES: the game shows the item's modifier tiers while the app rolls;
+    /// the copy is then Ctrl+C with Alt already down (the game still gets Ctrl+Alt+C); the app's own Alt overlay never sees it (it passes over sent keys);
+    /// HYPOTHESIS (not yet seen in his game): an orb's click with Shift and Alt held lands as with Shift alone - if not, the round 144 misses send the run
+    /// to round 140's way and then the item stops changing.
+    /// </summary>
+    bool PressAlt()
+    {
+        lock (_inputGate)
+        {
+            if (_altDown) return true;
+            if (_stop) return false;
+            if (!Send(Key(VkMenu, false))) return false;
+            _altDown = true;
+            return true;
+        }
+    }
+
+    /// <summary>Alt let go, if the roller holds it (after his stop too).</summary>
+    void LetGoOfAlt()
+    {
+        lock (_inputGate)
+        {
+            if (_altDown && Send(Key(VkMenu, true))) _altDown = false;
+        }
+    }
+
     /// <summary>Ctrl down, Alt down, C down, C up, Alt up, Ctrl up - each on its own, 15 ms apart; false when Windows did not take one or he stopped it
     /// before C went down (the keys put down are let go by ReleaseAll).</summary>
     bool SendCopyKeys()
@@ -536,7 +581,7 @@ sealed class ChaosRollerHands : IRollerHands, IHandRollerHands, IDisposable
 
     bool SendCopyKeysNow()
     {
-        foreach (var vk in new[] { VkControl, VkMenu, VkC })
+        foreach (var vk in _altDown ? new[] { VkControl, VkC } : new[] { VkControl, VkMenu, VkC }) // Alt held (round 149): not pressed or let go again
         {
             if (_stop) return false;
             if (!Send(Key(vk, false))) return false;
@@ -566,6 +611,7 @@ sealed class ChaosRollerHands : IRollerHands, IHandRollerHands, IDisposable
         for (var i = _keysDown.Count - 1; i >= 0; i--)
             if (Send(Key(_keysDown[i], true))) _keysDown.RemoveAt(i);
         if (shiftToo && _shiftDown && Send(Key(VkShift, true))) _shiftDown = false;
+        if (shiftToo && _altDown && Send(Key(VkMenu, true))) _altDown = false;
     }
 
     static bool Send(INPUT input) => SendInput(1, [input], Marshal.SizeOf<INPUT>()) == 1;
@@ -681,6 +727,11 @@ sealed class ChaosRollerHands : IRollerHands, IHandRollerHands, IDisposable
                         case Mode.Rolling when k.vkCode is VkShift or VkLShift or VkRShift:
                             // CLAUDE-CHOICE(roller-his-shift-passes): his own Shift while it rolls neither stops it nor is held back | IMPLIES: holding
                             // Shift himself as well does no harm (the app holds it already); every other key of his still stops it.
+                            break;
+                        case Mode.Rolling when k.vkCode is VkMenu or VkLMenu or VkRMenu:
+                            // CLAUDE-CHOICE(roller-his-alt-held-back): round 149 - his own Alt while it rolls neither stops it nor reaches the game (the app
+                            // holds Alt) | IMPLIES: pressing Alt to see the tiers does no harm; letting go of his Alt does not take the tiers off the item.
+                            keep = true;
                             break;
                         case Mode.Rolling:
                             keep = true;
@@ -829,7 +880,7 @@ sealed class ChaosRollerHands : IRollerHands, IHandRollerHands, IDisposable
     const int WmKeyDown = 0x0100, WmSysKeyDown = 0x0104;
     const int WmMouseMove = 0x0200, WmLButtonDown = 0x0201, WmLButtonUp = 0x0202, WmRButtonDown = 0x0204, WmMButtonDown = 0x0207, WmMouseWheel = 0x020A, WmXButtonDown = 0x020B, WmMouseHWheel = 0x020E;
     const uint WmQuit = 0x0012, LlkhfInjected = 0x10, LlmhfInjected = 0x01, LlmhfLowerIlInjected = 0x02;
-    const uint VkSpace = 0x20, VkEscape = 0x1B, VkLShift = 0xA0, VkRShift = 0xA1;
+    const uint VkSpace = 0x20, VkEscape = 0x1B, VkLShift = 0xA0, VkRShift = 0xA1, VkLMenu = 0xA4, VkRMenu = 0xA5;
     const ushort VkShift = 0x10, VkControl = 0x11, VkMenu = 0x12, VkC = 0x43;
     const uint InputMouse = 0, InputKeyboard = 1, KeyEventFKeyUp = 0x0002, CfUnicodeText = 13;
     const uint MouseEventFMove = 0x0001, LeftDown = 0x0002, LeftUp = 0x0004, RightDown = 0x0008, RightUp = 0x0010;

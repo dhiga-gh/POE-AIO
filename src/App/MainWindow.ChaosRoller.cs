@@ -196,9 +196,9 @@ public partial class MainWindow
         var named = name.Length > 0 && name != baseType ? $"{name}, {baseType}" : baseType;
         head.Children.Add(Text($"{named}{(itemLevel is { } il ? $" - item level {il}" : "")}", 13, Muted(), margin: new Thickness(0, 4, 0, 0)));
         head.Children.Add(Text("Tick what to stop on. The app clicks the orbs: after Start, point at your Chaos Orbs and press Space, then at the item and press " +
-                               "Space; the app then uses one orb at a time - move the mouse or press any key to stop it. Or you click them: after Start, " +
-                               "right-click a Chaos Orb, hover the item and press Space; the app holds Shift, reads the item after each of your clicks and lets " +
-                               "go of Shift on a hit - any key stops it.", 12, Muted(), margin: new Thickness(0, 6, 0, 0)));
+                               "Space; the app then uses one orb at a time, holding Alt so the game shows the tiers - move the mouse or press a key to stop it. Or you click " +
+                               "them: after Start, right-click a Chaos Orb, hover the item and press Space; the app holds Shift, reads the item after each of your " +
+                               "clicks and lets go of Shift on a hit - any key stops it.", 12, Muted(), margin: new Thickness(0, 6, 0, 0)));
         ((TextBlock)head.Children[^1]).TextWrapping = TextWrapping.Wrap;
         DockPanel.SetDock(head, Dock.Top);
         root.Children.Add(head);
