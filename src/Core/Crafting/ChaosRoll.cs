@@ -328,3 +328,170 @@ public sealed class ChaosRollLoop(ChaosTarget target, int limit, Func<string, Ch
         return new ChaosRollEnd(why, orbs, last, words);
     }
 }
+
+/// <summary>
+/// The game side of the roller by hand (round 148): he picks the orb up and clicks the item himself; the app holds Shift, reads the item after each of
+/// his clicks and lets Shift go on a hit. The window app's is the real keys and his mouse (App/Overlay/ChaosRollerHands.cs); the check's is a list of
+/// made-up texts (Cli ChaosRollCheck).
+/// </summary>
+public interface IHandRollerHands
+{
+    /// <summary>He stopped it (a key), or the app did: no more input from here.</summary>
+    bool StopAsked { get; }
+
+    /// <summary>The item's copied text (the game's advanced copy, under the pointer). Null with a problem when it could not be asked (the game left the
+    /// front ...); null with no problem when no copy came.</summary>
+    string? Copy(out string? problem);
+
+    void Wait(int ms);
+
+    /// <summary>Shift put down and held; his clicks are watched from here. False when it was not done: problem says why (null when it was his stop).</summary>
+    bool HoldShift(out string? problem);
+
+    /// <summary>Waits for his next click on the item (it reaches the game; his next clicks are held back until <see cref="ClickRead"/>). False when he
+    /// stopped it (why null), or the run should end (why: no click in time, the game left the front).</summary>
+    bool WaitForClick(out string? why);
+
+    /// <summary>The last click is read: his next click reaches the game again.</summary>
+    void ClickRead();
+
+    /// <summary>Shift let go, if the app holds it.</summary>
+    void LetGoOfShift();
+}
+
+/// <summary>
+/// The chaos roller by hand (round 148). Dillon 12-31 23:50 UTC: "Could you build out a feature in for chaos spamming where I want to do it manually, but
+/// what you do is that you control a shift button. So when I actually hit the mod, you basically unselect shift so that I can't click it anymore."
+/// The item is copied first (its start, as the app's own roller does); then Shift is held, and after each of his clicks the item is copied (the same
+/// text as before is copied again, Retries more) and judged: a hit lets Shift go at once, before anything else, and his clicks stay held back (the
+/// hands' hit wait); the limit lets it go too. A click that left the item as it was, or a copy of something else, is not counted and the run goes on.
+/// Shift is let go at every end. Each copy judged is raised (Rolled), each click not counted too (Skipped).
+/// </summary>
+public sealed class ChaosHandLoop(ChaosTarget target, int limit, Func<string, ChaosMatch> match, ChaosTimings? timings = null)
+{
+    /// <summary>
+    /// CLAUDE-CHOICE(hand-waits): 250 ms after his click before the copy; when it is the same as before, one more copy 250 ms later | IMPLIES: about 0.4 s
+    /// a click while the app reads the item (his clicks in that time are held back); a click that changed nothing costs about 0.6 s and is not counted.
+    /// </summary>
+    public static readonly ChaosTimings HandTimings = new(AfterOrbMs: 250, RetryMs: 250, Retries: 1);
+
+    readonly ChaosTimings _t = timings ?? HandTimings;
+
+    public ChaosTarget Target => target;
+    public int Limit => limit;
+
+    /// <summary>Each copy judged, the start's first (on the loop's thread).</summary>
+    public event Action<ChaosRollStep>? Rolled;
+
+    /// <summary>A click not counted, and why (the item did not change, no copy came, the copy was another item).</summary>
+    public event Action<string>? Skipped;
+
+    /// <summary>His clicks not counted this run.</summary>
+    public int SkippedClicks { get; private set; }
+
+    /// <summary>
+    /// The run. expectBase: the base the item must be (the price check's item; null for any).
+    /// CLAUDE-CHOICE(hand-limit-counts-changes): "Stop after N orbs" counts his clicks that changed the item; at N Shift is let go | IMPLIES: a click that
+    /// changed nothing (no orb on the cursor, a click beside the item) is not counted.
+    /// </summary>
+    public ChaosRollEnd Run(IHandRollerHands hands, string? expectBase = null)
+    {
+        try
+        {
+            if (hands.StopAsked) return End(ChaosStop.Stopped, 0, null);
+            var text = hands.Copy(out var problem);
+            if (text is null)
+                return hands.StopAsked ? End(ChaosStop.Stopped, 0, null)
+                    : problem is not null ? End(ChaosStop.Problem, 0, null, problem)
+                    : End(ChaosStop.NoCopy, 0, null, "no copy came from the game - is the mouse over the item?");
+            var start = match(text);
+            if (!start.Read) return End(ChaosStop.NotRead, 0, start, start.Problem);
+            if (!start.Rarity.Equals("Rare", StringComparison.OrdinalIgnoreCase))
+                return End(ChaosStop.OtherItem, 0, start, $"the item under the mouse is {(start.Rarity.Length > 0 ? start.Rarity.ToLowerInvariant() : "not rare")}, not rare");
+            if (expectBase is { Length: > 0 } && !start.BaseType.Equals(expectBase, StringComparison.Ordinal))
+                return End(ChaosStop.OtherItem, 0, start, $"the item under the mouse is a {start.BaseType}, not the {expectBase} you price-checked");
+            Rolled?.Invoke(new ChaosRollStep(0, start));
+            if (start.Hit) return End(ChaosStop.HadItAlready, 0, start);
+            if (!hands.HoldShift(out problem))
+                return hands.StopAsked || problem is null ? End(ChaosStop.Stopped, 0, start) : End(ChaosStop.Problem, 0, start, problem);
+            _held = true;
+
+            var orbs = 0;
+            var last = text;
+            var lastMatch = start;
+            while (true)
+            {
+                if (orbs >= limit)
+                {
+                    hands.LetGoOfShift();
+                    return End(ChaosStop.Limit, orbs, lastMatch);
+                }
+                if (hands.StopAsked) return End(ChaosStop.Stopped, orbs, lastMatch);
+                if (!hands.WaitForClick(out var why))
+                    return hands.StopAsked || why is null ? End(ChaosStop.Stopped, orbs, lastMatch) : End(ChaosStop.Problem, orbs, lastMatch, why);
+                hands.Wait(_t.AfterOrbMs);
+                string? now = null;
+                for (var tries = 0; ; tries++)
+                {
+                    if (hands.StopAsked) return End(ChaosStop.Stopped, orbs, lastMatch, "the last click's roll was not read");
+                    now = hands.Copy(out problem);
+                    if (now is null && problem is not null)
+                        return hands.StopAsked ? End(ChaosStop.Stopped, orbs, lastMatch, "the last click's roll was not read") : End(ChaosStop.Problem, orbs, lastMatch, problem);
+                    if ((now is not null && now != last) || tries >= _t.Retries) break;
+                    hands.Wait(_t.RetryMs);
+                }
+                if (now is null || now == last)
+                {
+                    Skip(now is null ? "no copy came after the click" : "the item did not change (no orb on the cursor, or the click was beside the item)");
+                    hands.ClickRead();
+                    continue;
+                }
+                var m = match(now);
+                if (!m.Read || !m.BaseType.Equals(start.BaseType, StringComparison.Ordinal) || !m.Rarity.Equals(start.Rarity, StringComparison.OrdinalIgnoreCase))
+                {
+                    // CLAUDE-CHOICE(hand-other-copy-skipped): a copy that is not the item (not read, another base or rarity) is not counted and the run goes
+                    // on, Shift held | IMPLIES: the app's roller stops on it (it clicks for him); by hand the click was his own, and his next click is read.
+                    Skip(!m.Read ? $"the copy was not read ({m.Problem})" : $"the copy under the pointer was a {m.Rarity.ToLowerInvariant()} {m.BaseType}, not the item");
+                    hands.ClickRead();
+                    continue;
+                }
+                orbs++;
+                (last, lastMatch) = (now, m);
+                if (m.Hit)
+                {
+                    // Shift let go first - before the step is shown and before his clicks are let through again (they are not: the hit wait holds them).
+                    hands.LetGoOfShift();
+                    Rolled?.Invoke(new ChaosRollStep(orbs, m));
+                    return End(ChaosStop.Hit, orbs, m);
+                }
+                Rolled?.Invoke(new ChaosRollStep(orbs, m));
+                hands.ClickRead();
+            }
+        }
+        finally { hands.LetGoOfShift(); }
+    }
+
+    // Shift was put down this run: the end's words say it was let go.
+    bool _held;
+
+    void Skip(string why)
+    {
+        SkippedClicks++;
+        Skipped?.Invoke(why);
+    }
+
+    ChaosRollEnd End(ChaosStop why, int orbs, ChaosMatch? last, string? detail = null)
+    {
+        var words = why switch
+        {
+            ChaosStop.Hit => $"HIT: {string.Join("; ", last!.Found.Where(f => f.Enough).Select(f => f.Text))}",
+            ChaosStop.HadItAlready => $"The item has it already: {string.Join("; ", last!.Found.Where(f => f.Enough).Select(f => f.Text))}",
+            ChaosStop.Limit => $"{limit} orb{(limit == 1 ? "" : "s")} changed it, the limit - no hit",
+            ChaosStop.Stopped => "Stopped by you",
+            _ => "Stopped",
+        };
+        if (detail is { Length: > 0 }) words += $": {detail}";
+        if (_held) words += " - Shift let go";
+        return new ChaosRollEnd(why, orbs, last, words);
+    }
+}

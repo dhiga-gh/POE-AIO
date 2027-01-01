@@ -21,11 +21,25 @@ namespace PoE2PriceTool.App.Overlay;
 /// (the agent's hot mic and cancel keys) is never touched; for the roller's few minutes Windows runs one more keyboard hook and a mouse hook, both only
 /// answering - each event a few comparisons, nothing written.
 /// THREADS: Start, WaitForSpace, UseOrb, Copy and Wait on the roller's own thread (never the window's); the hooks on theirs; Stop from any thread.
+/// BY HAND (round 148, IHandRollerHands, made with byHand): Dillon 12-31 23:50 UTC: "Could you build out a feature in for chaos spamming where I want to do
+/// it manually, but what you do is that you control a shift button. So when I actually hit the mod, you basically unselect shift so that I can't click it
+/// anymore." He picks the orb up and clicks the item himself; the app sends only Shift (held) and the copies, never a click or a mouse move. After each
+/// of his left clicks on the game the app reads the item; his clicks and mouse moves over the game while it reads are held back, so no second orb lands
+/// on a roll not yet read; on a hit Shift is let go first, then his left clicks over the game stay held back (WaitForHandHit).
 /// </summary>
-sealed class ChaosRollerHands : IRollerHands, IDisposable
+sealed class ChaosRollerHands : IRollerHands, IHandRollerHands, IDisposable
 {
     /// <summary>What the hooks do with his input at this moment.</summary>
-    enum Mode { Off, AskSpace, Rolling, ShowingHit }
+    enum Mode { Off, AskSpace, Rolling, ShowingHit, HandRolling, HandHit }
+
+    /// <summary>
+    /// CLAUDE-CHOICE(hand-idle-2min): by hand, a run with no click of his for 2 minutes ends, Shift let go | IMPLIES: Shift is never left held by a roller
+    /// he walked away from.
+    /// CLAUDE-CHOICE(hand-pointer-held-while-reading): while the app reads the roll after his click, his mouse moves over the game are held back too (the
+    /// pointer stays on the item, so the copy is the item's), at most 5 s a click | IMPLIES: the pointer stands still about 0.4 s after each click; a
+    /// read that takes longer lets it move again after 5 s (his clicks stay held back until the read ends or a key stops the run).
+    /// </summary>
+    const int HandIdleMs = 120_000, HandPointerHeldMs = 5000;
 
     /// <summary>
     /// CLAUDE-CHOICE(roller-input-waits): 60 ms between a mouse move and a click and between the clicks; a button held 30 ms; 15 ms between the copy's keys;
@@ -44,6 +58,13 @@ sealed class ChaosRollerHands : IRollerHands, IDisposable
     const string NotTaken = "Windows did not take the mouse click (another program blocked it, or the game runs as administrator)";
 
     readonly IntPtr _game;
+    readonly bool _byHand;
+    // By hand: his click on the game passed and its roll not yet read (set by the hooks at his button's release, cleared by ClickRead), and since when.
+    volatile bool _reading;
+    long _readingSince;
+    readonly ManualResetEventSlim _click = new(false);
+    // The hooks' thread only (by hand): his left button's down was held back, so its up is too; or it was passed over the game.
+    bool _leftHeld, _leftPassed;
     readonly ManualResetEventSlim _stopped = new(false);
     readonly ManualResetEventSlim _space = new(false);
     readonly ManualResetEventSlim _dismissed = new(false);
@@ -112,7 +133,8 @@ sealed class ChaosRollerHands : IRollerHands, IDisposable
         else Log.Info($"Chaos roller: {why} - Shift let go for this orb; the next orb is picked up again with Shift held (miss {ShiftMisses} of {ShiftMissesAllowed}).");
     }
 
-    public ChaosRollerHands(IntPtr game) => _game = game;
+    /// <summary>The hands for the game's window; byHand: he clicks the orbs himself, the app holds Shift (IHandRollerHands).</summary>
+    public ChaosRollerHands(IntPtr game, bool byHand = false) => (_game, _byHand) = (game, byHand);
 
     public bool StopAsked => _stop;
 
@@ -127,6 +149,7 @@ sealed class ChaosRollerHands : IRollerHands, IDisposable
         _stop = true;
         _stopped.Set();
         _space.Set();
+        _click.Set();
     }
 
     /// <summary>The hooks in, on their own thread. Throws Win32Exception when Windows refuses one.</summary>
@@ -193,6 +216,77 @@ sealed class ChaosRollerHands : IRollerHands, IDisposable
     }
 
     public bool InFront => GameWindow.IsForeground(_game);
+
+    // ---------- IHandRollerHands (by hand, round 148) ----------
+
+    /// <summary>After his Space over the item: his clicks and keys are watched from here; his clicks over the game are held back until Shift is held
+    /// (HoldShift), so no orb lands before the item's start is read.</summary>
+    public void BeginByHand()
+    {
+        Volatile.Write(ref _readingSince, Environment.TickCount64);
+        _reading = true;
+        _click.Reset();
+        _mode = Mode.HandRolling;
+    }
+
+    /// <summary>Shift put down and held; his next click on the game is passed and read.</summary>
+    public bool HoldShift(out string? problem)
+    {
+        if (!Ready(out problem)) return false;
+        if (!PressShift())
+        {
+            if (!_stop) problem = "Windows did not take the Shift key (another program blocked it, or the game runs as administrator)";
+            return false;
+        }
+        _reading = false;
+        return true;
+    }
+
+    /// <summary>Waits for his next left click on the game (passed to it; the hooks then hold his next clicks back until ClickRead). False at his stop (why
+    /// null), when the game leaves the front, or after 2 minutes with no click.</summary>
+    public bool WaitForClick(out string? why)
+    {
+        why = null;
+        var since = Environment.TickCount64;
+        while (!_stop)
+        {
+            if (!InFront)
+            {
+                why = "Path of Exile 2 was no longer the window in front";
+                return false;
+            }
+            if (_click.Wait(250))
+            {
+                _click.Reset();
+                return !_stop;
+            }
+            if (Environment.TickCount64 - since >= HandIdleMs)
+            {
+                why = "no click for 2 minutes";
+                return false;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>The last click's roll is read: his next click reaches the game.</summary>
+    public void ClickRead() => _reading = false;
+
+    /// <summary>
+    /// By hand, after a hit (Shift let go already): his left clicks over the game are held back until he right-clicks or presses a key (both reach the
+    /// game), or the roller is stopped.
+    /// CLAUDE-CHOICE(hand-hit-holds-clicks): after a hit his left clicks on the game are held back - with no time limit - until his right click or a key
+    /// press | IMPLIES: with Shift let go a Chaos Orb may still be on the cursor (HYPOTHESIS: letting go of Shift does not drop it), and one more left
+    /// click would use it on the item and roll the hit away; his right click (the game's way to put the orb back) or any key ends the hold; clicks in
+    /// other windows are never held.
+    /// </summary>
+    public void WaitForHandHit()
+    {
+        _dismissed.Reset();
+        _mode = Mode.HandHit;
+        WaitHandle.WaitAny([_dismissed.WaitHandle, _stopped.WaitHandle]);
+        _mode = Mode.Off;
+    }
 
     // ---------- IRollerHands ----------
 
@@ -301,17 +395,22 @@ sealed class ChaosRollerHands : IRollerHands, IDisposable
         finally { ReleaseAll(); }
     }
 
-    /// <summary>The item's copy (Ctrl+Alt+C with the pointer over it).</summary>
-    public string? Copy(out string? problem) => CopyAt(Item, out problem);
+    /// <summary>The item's copy (Ctrl+Alt+C with the pointer over it). By hand: the copy of what is under his pointer, where it is - the app never moves
+    /// his mouse.</summary>
+    public string? Copy(out string? problem) => CopyCore(_byHand ? null : Item, out problem);
 
     /// <summary>The copy of whatever is under the given place: the mouse put there when it is not, then Ctrl+Alt+C, marked as the app's own copy.</summary>
-    public string? CopyAt((int X, int Y) at, out string? problem)
+    public string? CopyAt((int X, int Y) at, out string? problem) => CopyCore(at, out problem);
+
+    /// <summary>The copy: at a place (the mouse put there when it is not), or under the pointer where it is (at null, by hand). By hand a copy that did
+    /// not come with Shift held is no copy (null): Shift stays down, the loop does not count the click.</summary>
+    string? CopyCore((int X, int Y)? place, out string? problem)
     {
         problem = null;
         try
         {
             if (!Ready(out problem)) return null;
-            if (!GetCursorPos(out var p) || Math.Abs(p.X - at.X) > 2 || Math.Abs(p.Y - at.Y) > 2)
+            if (place is { } at && (!GetCursorPos(out var p) || Math.Abs(p.X - at.X) > 2 || Math.Abs(p.Y - at.Y) > 2))
             {
                 MoveTo(at);
                 if (!Pause(MoveGapMs, out problem)) return null;
@@ -340,12 +439,12 @@ sealed class ChaosRollerHands : IRollerHands, IDisposable
                 }
                 if (!Ready(out problem)) return null;
             }
-            if (landed == before && held && _shiftDown && !_stop)
+            if (landed == before && held && _shiftDown && !_stop && place is { } again)
             {
                 // No copy at three presses with Shift held: Shift let go for this orb (the orb goes with it), the copy asked again without it.
                 ShiftMiss($"the game made no copy with Shift held ({ShiftCopyPresses} presses)");
                 if (!Pause(MoveGapMs, out problem)) return null;
-                return CopyAt(at, out problem);
+                return CopyCore(again, out problem);
             }
             if (landed == before) return null; // no copy: the guard keeps waiting for a late one (OwnCopyGuard.WaitFor)
             AltOverlayMode.Guard.Settle(copy, landed);
@@ -420,7 +519,7 @@ sealed class ChaosRollerHands : IRollerHands, IDisposable
     }
 
     /// <summary>Shift let go, if the roller holds it (after his stop too: no key is left down).</summary>
-    void LetGoOfShift()
+    public void LetGoOfShift()
     {
         lock (_inputGate)
         {
@@ -590,6 +689,18 @@ sealed class ChaosRollerHands : IRollerHands, IDisposable
                         case Mode.ShowingHit:
                             _dismissed.Set();
                             break;
+                        case Mode.HandRolling or Mode.HandHit when k.vkCode is VkShift or VkLShift or VkRShift:
+                            // CLAUDE-CHOICE(hand-his-shift-held-back): by hand, his own Shift is held back from the game - the game sees the app's Shift
+                            // only | IMPLIES: at a hit the game sees Shift let go even while his finger is still on it; his Shift never stops the run.
+                            keep = true;
+                            break;
+                        case Mode.HandRolling:
+                            keep = true;
+                            Stop("you pressed a key");
+                            break;
+                        case Mode.HandHit:
+                            _dismissed.Set();
+                            break;
                     }
                     if (keep) _keptDown.Add(k.vkCode);
                 }
@@ -607,6 +718,13 @@ sealed class ChaosRollerHands : IRollerHands, IDisposable
     /// </summary>
     IntPtr MouseCallback(int code, IntPtr wParam, IntPtr lParam)
     {
+        if (code >= 0 && _mode is Mode.HandRolling or Mode.HandHit)
+        {
+            var keep = false;
+            try { keep = HandMouse(Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam), (int)wParam); }
+            catch (Exception ex) { Task.Run(() => Log.Error("ChaosRoller", "a mouse event was not read", ex)); }
+            return keep ? (IntPtr)1 : CallNextHookEx(IntPtr.Zero, code, wParam, lParam);
+        }
         if (code >= 0 && _mode is Mode.Rolling or Mode.ShowingHit)
         {
             try
@@ -633,6 +751,60 @@ sealed class ChaosRollerHands : IRollerHands, IDisposable
         return CallNextHookEx(IntPtr.Zero, code, wParam, lParam);
     }
 
+    /// <summary>
+    /// By hand (the hooks' thread): true when his mouse event is held back from the game. Only his own input (not injected) over the game, in front:
+    /// - rolling, his left click passed (Shift held, the orb lands): at its release the roll is to be read - from then until ClickRead his left clicks and
+    ///   (at most HandPointerHeldMs) his moves are held back, a held click's release too;
+    /// - after a hit: his left clicks held back; his right click ends the hold (and reaches the game);
+    /// - his right button, middle button and wheel always reach the game; after his stop (a key) nothing is held back but the release of a held click.
+    /// </summary>
+    bool HandMouse(MSLLHOOKSTRUCT m, int message)
+    {
+        if ((m.flags & (LlmhfInjected | LlmhfLowerIlInjected)) != 0) return false;
+        if (message == WmLButtonUp)
+        {
+            if (_leftHeld)
+            {
+                _leftHeld = false;
+                return true;
+            }
+            if (_leftPassed)
+            {
+                _leftPassed = false;
+                if (_mode == Mode.HandRolling && !_stop)
+                {
+                    Volatile.Write(ref _readingSince, Environment.TickCount64);
+                    _reading = true;
+                    _click.Set();
+                }
+            }
+            return false;
+        }
+        if (_stop) return false;
+        var front = GetForegroundWindow() == _game;
+        if (_mode == Mode.HandHit)
+        {
+            if (message == WmRButtonDown) _dismissed.Set();
+            else if (message == WmLButtonDown && front)
+            {
+                _leftHeld = true;
+                return true;
+            }
+            return false;
+        }
+        if (message == WmLButtonDown)
+        {
+            if (front && _reading)
+            {
+                _leftHeld = true;
+                return true;
+            }
+            _leftPassed = front;
+            return false;
+        }
+        return message == WmMouseMove && front && _reading && Environment.TickCount64 - Volatile.Read(ref _readingSince) < HandPointerHeldMs;
+    }
+
     /// <summary>The hooks out and every wait ended; no key or button left down. Never throws.</summary>
     public void Dispose()
     {
@@ -640,6 +812,7 @@ sealed class ChaosRollerHands : IRollerHands, IDisposable
         _stopped.Set();
         _space.Set();
         _dismissed.Set();
+        _click.Set();
         try { ReleaseAll(shiftToo: true); }
         catch (Exception ex) { Log.Error("ChaosRoller", "a key or button was not let go", ex); }
         if (_hookThread is { } t)
@@ -654,7 +827,7 @@ sealed class ChaosRollerHands : IRollerHands, IDisposable
 
     const int WhKeyboardLl = 13, WhMouseLl = 14;
     const int WmKeyDown = 0x0100, WmSysKeyDown = 0x0104;
-    const int WmMouseMove = 0x0200, WmLButtonDown = 0x0201, WmRButtonDown = 0x0204, WmMButtonDown = 0x0207, WmMouseWheel = 0x020A, WmXButtonDown = 0x020B, WmMouseHWheel = 0x020E;
+    const int WmMouseMove = 0x0200, WmLButtonDown = 0x0201, WmLButtonUp = 0x0202, WmRButtonDown = 0x0204, WmMButtonDown = 0x0207, WmMouseWheel = 0x020A, WmXButtonDown = 0x020B, WmMouseHWheel = 0x020E;
     const uint WmQuit = 0x0012, LlkhfInjected = 0x10, LlmhfInjected = 0x01, LlmhfLowerIlInjected = 0x02;
     const uint VkSpace = 0x20, VkEscape = 0x1B, VkLShift = 0xA0, VkRShift = 0xA1;
     const ushort VkShift = 0x10, VkControl = 0x11, VkMenu = 0x12, VkC = 0x43;

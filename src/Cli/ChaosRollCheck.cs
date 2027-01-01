@@ -138,6 +138,66 @@ static class ChaosRollCheck
         var movedEnd = Loop("the item under the mouse changes to another base", lifeT2, 50, moved, h);
         Say("a copy of another base stops the run", movedEnd.Why == ChaosStop.OtherItem && h.Orbs == 1, $"{movedEnd.Why}, \"{movedEnd.Words}\"");
 
+        // ---- round 148: by hand - he clicks, the app holds Shift and lets go of it on a hit (ChaosHandLoop) ----
+        Console.WriteLine("-- by hand (ChaosHandLoop) on a made-up game: he clicks, the app holds Shift");
+        var handFast = new ChaosTimings(0, 0, 1);
+        ChaosRollEnd Hand(string name, ChaosTarget target, int limit, FakeHandHands hands, string? expect = Base, ChaosHandLoop? made = null)
+        {
+            var loop = made ?? new ChaosHandLoop(target, limit, t => target.Match(t, e), handFast);
+            var end = loop.Run(hands, expect);
+            Console.WriteLine($"   {name}: {end.Why}, {end.Orbs} orb(s), {loop.SkippedClicks} not counted, {hands.Copies} copies - \"{end.Words}\" - {string.Join(" ", hands.Events)}");
+            Say($"{name}: Shift is not left held", !hands.ShiftHeld && hands.ShiftUps == hands.ShiftDowns, $"Shift down {hands.ShiftDowns}, let go {hands.ShiftUps}");
+            return end;
+        }
+        var hh = new FakeHandHands(toHit, "ccc");
+        var handHit = Hand("a hit on his 3rd click", lifeT2, 50, hh);
+        // Shift let go right after the click that hit, before any read: his next click is never let through with Shift held.
+        var lastClick = hh.Events.LastIndexOf("click+shift");
+        Say("his hit: Shift let go at once after the click that hit, no click let through after it",
+            handHit.Why == ChaosStop.Hit && handHit.Orbs == 3 && lastClick >= 0 && lastClick + 1 < hh.Events.Count && hh.Events[lastClick + 1] == "shift-up"
+            && hh.Events.Count(x => x == "read") == 2 && handHit.Words.StartsWith("HIT: ", StringComparison.Ordinal) && handHit.Words.EndsWith(" - Shift let go", StringComparison.Ordinal),
+            $"{handHit.Why} after {handHit.Orbs}, \"{handHit.Words}\"");
+        Say("his clicks were made with Shift held, Shift put down once", hh.ShiftDowns == 1 && hh.Events.Count(x => x == "click") == 0, string.Join(" ", hh.Events));
+
+        hh = new FakeHandHands(toHit, "cdcc");
+        var skipLoop = new ChaosHandLoop(lifeT2, 50, t => lifeT2.Match(t, e), handFast);
+        var skipped = new List<string>();
+        skipLoop.Skipped += skipped.Add;
+        var handSkip = Hand("his 2nd click changed nothing", lifeT2, 50, hh, made: skipLoop);
+        // Copies: the start's 1, the 1st click's 1, the 2nd's 2 (its own and 1 more), the 3rd's and the 4th's 1 each: 6.
+        Say("a click that changed nothing is not counted, the run goes on with Shift held",
+            handSkip.Why == ChaosStop.Hit && handSkip.Orbs == 3 && skipLoop.SkippedClicks == 1 && hh.Copies == 6 && hh.ShiftDowns == 1 && skipped.Count == 1,
+            $"{handSkip.Why} after {handSkip.Orbs}, {skipLoop.SkippedClicks} not counted ({string.Join("; ", skipped)}), {hh.Copies} copies");
+
+        hh = new FakeHandHands(toHit, "coc");
+        var handOther = Hand("the copy after his 2nd click is another base", lifeT2, 50, hh);
+        Say("a copy of something else is not counted, the run goes on", handOther.Why == ChaosStop.Hit && handOther.Orbs == 2,
+            $"{handOther.Why} after {handOther.Orbs}, \"{handOther.Words}\"");
+
+        hh = new FakeHandHands(never, new string('c', 10));
+        var handLimit = Hand("a limit of 4", lifeT2, 4, hh);
+        Say("at the limit Shift is let go and no more clicks are waited for", handLimit.Why == ChaosStop.Limit && handLimit.Orbs == 4 && hh.Clicks == 4
+            && hh.Events[^1] == "shift-up" && handLimit.Words.EndsWith(" - Shift let go", StringComparison.Ordinal), $"{handLimit.Why} after {handLimit.Orbs}, {hh.Clicks} clicks, \"{handLimit.Words}\"");
+
+        hh = new FakeHandHands(never, "cs");
+        var handStop = Hand("his stop (a key) after his 1st click", lifeT2, 50, hh);
+        Say("his stop ends it, Shift let go", handStop.Why == ChaosStop.Stopped && handStop.Orbs == 1 && handStop.Words == "Stopped by you - Shift let go",
+            $"{handStop.Why} after {handStop.Orbs}, \"{handStop.Words}\"");
+
+        hh = new FakeHandHands(never, "c");
+        var handIdle = Hand("no click after his 1st", lifeT2, 50, hh);
+        Say("no click in time ends it, Shift let go", handIdle.Why == ChaosStop.Problem && handIdle.Words == "Stopped: no click for 2 minutes - Shift let go",
+            $"{handIdle.Why}, \"{handIdle.Words}\"");
+
+        hh = new FakeHandHands(already, "ccc");
+        var handAlready = Hand("the item has it at the start", lifeT2, 50, hh);
+        Say("an item that already has it: Shift never held, no click waited for", handAlready.Why == ChaosStop.HadItAlready && hh.ShiftDowns == 0 && hh.Clicks == 0
+            && !handAlready.Words.Contains("Shift", StringComparison.Ordinal), $"{handAlready.Why}, \"{handAlready.Words}\"");
+
+        hh = new FakeHandHands(toHit, "ccc");
+        var handBase = Hand("another base under the mouse at the start", lifeT2, 50, hh, expect: "Ruby Ring");
+        Say("another base than the price-checked one: Shift never held", handBase.Why == ChaosStop.OtherItem && hh.ShiftDowns == 0, $"{handBase.Why}, \"{handBase.Words}\"");
+
         // ---- round 145: the dialog's tiers by the copy's ranges, on the game's own groups (Sirenscale Gloves, its Kolr's Hunt group) ----
         Console.WriteLine("-- the dialog's tiers by the copy's ranges: Sirenscale Gloves with Kolr's Hunt (the game's groups)");
         for (var i = 0; i < 600 && PoE2PriceTool.GameFiles.GameMods.Current is null; i++) Thread.Sleep(100);
@@ -233,6 +293,73 @@ static class ChaosRollCheck
             _dead = false;
             Retakes++;
             return true;
+        }
+    }
+
+    /// <summary>
+    /// The made-up game by hand (round 148): his clicks as letters - 'c' a click that changed the item (the next state), 'd' a click that changed nothing
+    /// (no orb on the cursor), 'o' a click after which the copy is another base, 's' his stop (a key) instead of a click; past the letters no click comes
+    /// (the 2 minutes). Events: the order of Shift down, his clicks (with Shift held or not), each click read, Shift let go, his stop.
+    /// </summary>
+    sealed class FakeHandHands(string[] states, string clicks) : IHandRollerHands
+    {
+        int _changes, _at;
+        bool _other, _shift;
+        public readonly List<string> Events = [];
+        public int Copies, Clicks, ShiftDowns, ShiftUps;
+        public bool StopAsked { get; private set; }
+        public bool ShiftHeld => _shift;
+
+        public string? Copy(out string? problem)
+        {
+            problem = null;
+            Copies++;
+            var now = states[Math.Min(_changes, states.Length - 1)];
+            return _other ? now.Replace(Base, "Ruby Ring") : now;
+        }
+
+        public void Wait(int ms) { }
+
+        public bool HoldShift(out string? problem)
+        {
+            problem = null;
+            _shift = true;
+            ShiftDowns++;
+            Events.Add("shift-down");
+            return true;
+        }
+
+        public bool WaitForClick(out string? why)
+        {
+            why = null;
+            if (_at >= clicks.Length)
+            {
+                why = "no click for 2 minutes";
+                return false;
+            }
+            var c = clicks[_at++];
+            _other = false;
+            if (c == 's')
+            {
+                StopAsked = true;
+                Events.Add("stop");
+                return false;
+            }
+            if (c is 'c' or 'o') _changes++;
+            _other = c == 'o';
+            Clicks++;
+            Events.Add(_shift ? "click+shift" : "click");
+            return true;
+        }
+
+        public void ClickRead() => Events.Add("read");
+
+        public void LetGoOfShift()
+        {
+            if (!_shift) return;
+            _shift = false;
+            ShiftUps++;
+            Events.Add("shift-up");
         }
     }
 }

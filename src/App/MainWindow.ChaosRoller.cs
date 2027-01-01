@@ -23,12 +23,17 @@ namespace PoE2PriceTool.App;
 /// (ChaosRollerPanel), which asks him to point at his Chaos Orbs and at the item (a Space press over each); then the roller's own thread uses one orb at a
 /// time and reads the item's advanced copy after each (ChaosRollerHands, the loop Core ChaosRollLoop) until the target is met, the orbs run out, the
 /// limit is reached or he moves the mouse or presses a key. On a hit: a sound and the red STOP panel, up until his next key or click.
+/// BY HAND (round 148), the dialog's second choice. Dillon 12-31 23:50 UTC: "Could you build out a feature in for chaos spamming where I want to do it
+/// manually, but what you do is that you control a shift button. So when I actually hit the mod, you basically unselect shift so that I can't click it
+/// anymore." He picks his Chaos Orb up (a right click on the stack, no Shift), hovers the item and presses Space; the app reads the item, holds Shift,
+/// reads the item after each of his clicks (ChaosHandLoop) and on a hit lets go of Shift at once and holds back his left clicks on the game until he
+/// right-clicks or presses a key.
 /// Never in a check run (TestMode): there only the dialog's and the panel's pictures when POE2PT_ROLLER_SHOT asks for them.
 /// </summary>
 public partial class MainWindow
 {
-    /// <summary>One run of the roller: its hands in the game, its panel, what it stops on.</summary>
-    sealed record ChaosSession(ChaosRollerHands Hands, ChaosRollerPanel Panel, ChaosTarget Target, int Limit, IntPtr Game, string Item);
+    /// <summary>One run of the roller: its hands in the game, its panel, what it stops on; ByHand: he clicks, the app holds Shift (round 148).</summary>
+    sealed record ChaosSession(ChaosRollerHands Hands, ChaosRollerPanel Panel, ChaosTarget Target, int Limit, IntPtr Game, string Item, bool ByHand = false);
 
     ChaosSession? _chaos;
 
@@ -81,7 +86,8 @@ public partial class MainWindow
             Content = "Chaos spam this item", Height = 32, MinHeight = 0, Padding = new Thickness(12, 0, 12, 0), Margin = new Thickness(0, 0, 8, 6), FontSize = 13,
             IsEnabled = !entry.Busy && _chaos is null,
             ToolTip = "Picks the modifiers to stop on, then the app uses your Chaos Orbs on this item one at a time in the game, reading the item after each, " +
-                      "until it has them. Move the mouse or press a key to stop it.",
+                      "until it has them. Move the mouse or press a key to stop it. Or you click the orbs yourself: the app holds Shift, reads the item after " +
+                      "each of your clicks and lets go of Shift on a hit.",
         };
         button.Click += (_, _) => OpenChaosRoller(entry);
         return button;
@@ -95,6 +101,8 @@ public partial class MainWindow
         public required FrameworkElement Root;
         public required Button Start, Cancel;
         public required RadioButton All;
+        /// <summary>"I click them - the app holds Shift and lets go of it on a hit" (round 148); unticked: the app clicks the orbs.</summary>
+        public required RadioButton ByHand;
         public required TextBox LimitBox;
         public required TextBox Search;
         public List<(ModFamily Family, CheckBox Tick, ComboBox Tier, FrameworkElement Row)> Rows = [];
@@ -138,8 +146,9 @@ public partial class MainWindow
         {
             if (form.Limit is not { } limit || form.Target.Wanted.Count == 0) return;
             var target = form.Target;
+            var byHand = form.ByHand.IsChecked == true;
             win.Close();
-            StartChaosRoll(entry, target, limit);
+            StartChaosRoll(entry, target, limit, byHand);
         };
         win.Loaded += (_, _) => form.Search.Focus();
         win.ShowDialog();
@@ -186,8 +195,10 @@ public partial class MainWindow
         head.Children.Add(new TextBlock { Text = "Chaos spam this item", Style = (Style)FindResource("Headline") });
         var named = name.Length > 0 && name != baseType ? $"{name}, {baseType}" : baseType;
         head.Children.Add(Text($"{named}{(itemLevel is { } il ? $" - item level {il}" : "")}", 13, Muted(), margin: new Thickness(0, 4, 0, 0)));
-        head.Children.Add(Text("Tick what to stop on. After Start, point at your Chaos Orbs and press Space, then at the item and press Space; the app then uses " +
-                               "one orb at a time. Move the mouse or press any key to stop it.", 12, Muted(), margin: new Thickness(0, 6, 0, 0)));
+        head.Children.Add(Text("Tick what to stop on. The app clicks the orbs: after Start, point at your Chaos Orbs and press Space, then at the item and press " +
+                               "Space; the app then uses one orb at a time - move the mouse or press any key to stop it. Or you click them: after Start, " +
+                               "right-click a Chaos Orb, hover the item and press Space; the app holds Shift, reads the item after each of your clicks and lets " +
+                               "go of Shift on a hit - any key stops it.", 12, Muted(), margin: new Thickness(0, 6, 0, 0)));
         ((TextBlock)head.Children[^1]).TextWrapping = TextWrapping.Wrap;
         DockPanel.SetDock(head, Dock.Top);
         root.Children.Add(head);
@@ -208,6 +219,11 @@ public partial class MainWindow
         var limitBox = new TextBox { Text = ChaosDefaultLimit.ToString(CultureInfo.InvariantCulture), Width = 70, MinHeight = 34, Margin = new Thickness(8, 0, 8, 0), VerticalContentAlignment = VerticalAlignment.Center };
         if (TryFindResource("NumberBox") is Style numberBox) limitBox.Style = numberBox;
         var joinRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0), Children = { any, all } };
+        // Round 148: who clicks the orbs. CLAUDE-CHOICE(hand-choice-default-app): "The app clicks the orbs" stays ticked at each opening (T176 B, his
+        // 12-29 "Ideally, the app is doing the pressing on the chaos orbs") | IMPLIES: by hand is his tick each time; the dialog does not remember it.
+        var appClicks = new RadioButton { Content = "The app clicks the orbs", GroupName = "ChaosWho", IsChecked = true, Margin = new Thickness(0, 0, 18, 0), VerticalAlignment = VerticalAlignment.Center };
+        var byHand = new RadioButton { Content = "I click them - the app holds Shift and lets go of it on a hit", GroupName = "ChaosWho", VerticalAlignment = VerticalAlignment.Center };
+        var whoRow = new WrapPanel { Orientation = Orientation.Horizontal, Children = { appClicks, byHand } };
         var limitRow = new StackPanel
         {
             Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0),
@@ -219,7 +235,8 @@ public partial class MainWindow
         var cancel = new Button { Content = "Cancel", MinHeight = 40, Padding = new Thickness(22, 0, 22, 0), IsCancel = true };
         var start = new Button { Content = "Start", Style = (Style)FindResource("PrimaryButton"), MinHeight = 40, Padding = new Thickness(26, 0, 26, 0), Margin = new Thickness(10, 0, 0, 0), IsEnabled = false };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0), Children = { cancel, start } };
-        var foot = new StackPanel { Children = { joinRow, limitRow, summary, buttons } };
+        var foot = new StackPanel { Children = { whoRow, joinRow, limitRow, summary, buttons } };
+        whoRow.Margin = new Thickness(0, 12, 0, 0);
         DockPanel.SetDock(foot, Dock.Bottom);
         root.Children.Add(foot);
 
@@ -227,7 +244,7 @@ public partial class MainWindow
         var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = list };
         root.Children.Add(new Border { Style = (Style)FindResource("Section"), Padding = new Thickness(12, 8, 12, 8), Child = scroll });
 
-        var form = new ChaosForm { Root = root, Start = start, Cancel = cancel, All = all, LimitBox = limitBox, Search = searchBox };
+        var form = new ChaosForm { Root = root, Start = start, Cancel = cancel, All = all, ByHand = byHand, LimitBox = limitBox, Search = searchBox };
         void Changed()
         {
             var target = form.Target;
@@ -235,6 +252,7 @@ public partial class MainWindow
             start.IsEnabled = target.Wanted.Count > 0 && limit is not null;
             summary.Text = target.Wanted.Count == 0 ? "Tick at least one modifier."
                 : limit is null ? "The number of orbs is a whole number from 1 to 9999."
+                : byHand.IsChecked == true ? $"You click: Shift is let go on {target.Describe} - or after {limit} orb{(limit == 1 ? "" : "s")} changed the item."
                 : $"Stops on: {target.Describe} - or after {limit} orb{(limit == 1 ? "" : "s")}.";
         }
         var headers = new List<(TextBlock Header, List<FrameworkElement> Rows)>();
@@ -282,6 +300,8 @@ public partial class MainWindow
         }
         any.Checked += (_, _) => Changed();
         all.Checked += (_, _) => Changed();
+        appClicks.Checked += (_, _) => Changed();
+        byHand.Checked += (_, _) => Changed();
         limitBox.TextChanged += (_, _) => Changed();
         searchBox.TextChanged += (_, _) =>
         {
@@ -315,7 +335,7 @@ public partial class MainWindow
     /// does not have to click the game first; a click on the game to bring it forward is not needed and would not stop anything (the roller has not
     /// begun rolling then).
     /// </summary>
-    void StartChaosRoll(CheckEntry entry, ChaosTarget target, int limit)
+    void StartChaosRoll(CheckEntry entry, ChaosTarget target, int limit, bool byHand = false)
     {
         var game = GameWindow.Find();
         if (game == IntPtr.Zero || GameWindow.ClientRectPx(game) is null)
@@ -324,7 +344,7 @@ public partial class MainWindow
             Log.Warn("Chaos roller: not started - Path of Exile 2's window was not found (or it is minimized).");
             return;
         }
-        var hands = new ChaosRollerHands(game);
+        var hands = new ChaosRollerHands(game, byHand);
         try { hands.Start(); }
         catch (Win32Exception ex)
         {
@@ -333,10 +353,10 @@ public partial class MainWindow
             return;
         }
         var title = entry.Item.Name.Length > 0 && entry.Item.Name != entry.Item.BaseType ? $"{entry.Item.Name} ({entry.Item.BaseType})" : entry.Item.BaseType;
-        var s = new ChaosSession(hands, new ChaosRollerPanel(), target, limit, game, title);
+        var s = new ChaosSession(hands, new ChaosRollerPanel(), target, limit, game, title, byHand);
         _chaos = s;
-        Log.Info($"Chaos roller started on {title}: stops on {target.Describe}, at most {limit} orb{(limit == 1 ? "" : "s")}.");
-        ChaosShow(s, new ChaosRollerPanel.State(target.Describe, 0, limit, "-", "Hover your Chaos Orbs and press Space (Esc cancels)"));
+        Log.Info($"Chaos roller started on {title}{(byHand ? " (by hand: he clicks, the app holds Shift)" : "")}: stops on {target.Describe}, at most {limit} orb{(limit == 1 ? "" : "s")}.");
+        ChaosShow(s, new ChaosRollerPanel.State(target.Describe, 0, limit, "-", byHand ? ChaosHandAsk : "Hover your Chaos Orbs and press Space (Esc cancels)"));
         CastleNative.SetForegroundWindow(game);
         var baseType = entry.Item.BaseType;
         new Thread(() => ChaosRun(s, baseType)) { IsBackground = true, Name = "Chaos roller" }.Start();
@@ -364,7 +384,7 @@ public partial class MainWindow
         var hit = false;
         try
         {
-            words = ChaosPrepareAndRoll(s, baseType, ref orbs, ref last, out hit);
+            words = s.ByHand ? ChaosRollByHand(s, baseType, ref orbs, ref last, out hit) : ChaosPrepareAndRoll(s, baseType, ref orbs, ref last, out hit);
         }
         catch (Exception ex)
         {
@@ -380,7 +400,8 @@ public partial class MainWindow
             {
                 // CLAUDE-CHOICE(roller-hit-sound): Windows' Exclamation sound, the live search's find sound | IMPLIES: no setting for it; muted when Windows' sounds are.
                 System.Media.SystemSounds.Exclamation.Play();
-                hands.WaitForDismiss();
+                if (s.ByHand) hands.WaitForHandHit(); // his left clicks on the game held back until his right click or a key
+                else hands.WaitForDismiss();
             }
             else
             {
@@ -461,6 +482,58 @@ public partial class MainWindow
             words += putBack ? " - the Chaos Orb put back (right-clicked)"
                 : " - a Chaos Orb is still on your cursor: right-click to put it back before you click the item";
         }
+        return words;
+    }
+
+    /// <summary>The by-hand run's first line on the panel: his orb picked up first, without Shift (a Shift click on a stack is the game's "unstack").</summary>
+    const string ChaosHandAsk = "Right-click your Chaos Orb to pick it up, then hover the item and press Space (Esc cancels)";
+
+    /// <summary>The by-hand run's line while he clicks.</summary>
+    const string ChaosHandRolling = "Click the item - the app holds Shift and reads each roll (clicks while it reads are held back). Any key stops";
+
+    /// <summary>
+    /// By hand (round 148): his Space over the item, then the loop (Core ChaosHandLoop) - the item read, Shift held, the item read after each of his clicks,
+    /// Shift let go on a hit or at the limit. The words the run ended with (hit: the target was met), the orbs that changed the item and the last roll's
+    /// lines. The app sends no click here: the orb on the cursor at the end is his to put back (a right click).
+    /// </summary>
+    string ChaosRollByHand(ChaosSession s, string baseType, ref int orbs, ref string last, out bool hit)
+    {
+        hit = false;
+        var hands = s.Hands;
+        var state = new ChaosRollerPanel.State(s.Target.Describe, 0, s.Limit, "-", "");
+        if (hands.WaitForSpace(out var esc) is not { } item)
+            return esc ? "Cancelled (Esc)" : hands.StopAsked ? $"Stopped ({hands.StopWhy ?? "by the app"})" : "No Space came within 2 minutes - cancelled";
+        hands.Item = item;
+        hands.BeginByHand();
+        ChaosShow(s, state with { Line = "Reading the item under the mouse ..." });
+
+        var loop = new ChaosHandLoop(s.Target, s.Limit, text => ChaosMatchOnWindow(s.Target, text));
+        var lines = "-";
+        var changed = 0;
+        loop.Rolled += step =>
+        {
+            (lines, changed) = (step.Match.Lines, step.Orbs);
+            // Only the wanted lines found (ChaosMatch.Lines), never the item's other text.
+            Log.Info(step.Orbs == 0 ? $"Chaos roller (by hand): the item at the start - {step.Match.Lines}; Shift held from here."
+                : $"Chaos roller (by hand): roll {step.Orbs}: {(step.Match.Hit ? "HIT - Shift let go" : "no hit")} - {step.Match.Lines}.");
+            ChaosShow(s, state with { Orbs = step.Orbs, Lines = step.Match.Lines, Line = step.Match.Hit ? "HIT - Shift let go" : ChaosHandRolling });
+        };
+        loop.Skipped += why =>
+        {
+            Log.Info($"Chaos roller (by hand): a click not counted - {why}.");
+            ChaosShow(s, state with { Orbs = changed, Lines = lines, Line = $"Not counted: {why}. {ChaosHandRolling}" });
+        };
+        var end = loop.Run(hands, baseType);
+        orbs = end.Orbs;
+        last = end.Last?.Lines ?? lines;
+        hit = end.Why == ChaosStop.Hit;
+        var words = end.Words;
+        if (end.Why == ChaosStop.Stopped && hands.StopWhy is { } why)
+            words = words.Replace("Stopped by you", why.StartsWith("you ", StringComparison.Ordinal) ? $"Stopped by you ({why})" : $"Stopped ({why})");
+        if (end.Orbs > 0 || loop.SkippedClicks > 0)
+            Log.Info($"Chaos roller (by hand): {end.Orbs} click{(end.Orbs == 1 ? "" : "s")} changed the item, {loop.SkippedClicks} not counted; copies pressed again {hands.CopyPressedAgain}.");
+        if (hit) words += ". Your left clicks on the game are held back until you right-click (put the Chaos Orb back) or press a key";
+        else if (end.Orbs > 0 || loop.SkippedClicks > 0) words += ". If a Chaos Orb is still on your cursor, right-click to put it back";
         return words;
     }
 
@@ -585,8 +658,33 @@ public partial class MainWindow
                     ChaosRollerPanel.RenderCheck(file, new ChaosRollerPanel.State(target, 23, 50, "+118 to maximum Life (T2)", "HIT: +118 to maximum Life (T2)",
                         Hit: true, Ended: true));
                     break;
+                // Round 148, by hand: the dialog with "I click them" ticked, the panel while he clicks, and its red STOP panel.
+                case "handdialog":
+                {
+                    if (ChaosDialog("Gale Coil", "Sapphire Ring", 82, _e.Names?.ItemClass("Sapphire Ring"), out var why) is not { } form)
+                    {
+                        Log.Warn($"Chaos roller check: the dialog was not drawn - {why}");
+                        continue;
+                    }
+                    foreach (var r in form.Rows.Where(r => r.Family.Lines.Count == 1 && r.Family.Lines[0].Searchable
+                                 && r.Family.Lines[0].StatKey is "stat_3299347043" or "stat_3372524247"))
+                        r.Tick.IsChecked = true;
+                    form.ByHand.IsChecked = true;
+                    var frame = new Border { Background = (Brush)FindResource("Bg"), Child = form.Root };
+                    if (TryFindResource("AppFont") is FontFamily font) System.Windows.Documents.TextElement.SetFontFamily(frame, font);
+                    ChaosRollerPanel.SavePicture(frame, file, new Size(760, 860));
+                    break;
+                }
+                case "handpanel":
+                    ChaosRollerPanel.RenderCheck(file, new ChaosRollerPanel.State(target, 9, 50, "no match (+64 to maximum Life (T4), not T2)", ChaosHandRolling));
+                    break;
+                case "handhit":
+                    ChaosRollerPanel.RenderCheck(file, new ChaosRollerPanel.State(target, 12, 50, "+118 to maximum Life (T2)",
+                        "HIT: +118 to maximum Life (T2) - Shift let go. Your left clicks on the game are held back until you right-click (put the Chaos Orb back) or press a key",
+                        Hit: true, Ended: true));
+                    break;
                 default:
-                    Log.Warn($"Chaos roller check: \"{kind}\" is not dialog, gloves, panel or hit.");
+                    Log.Warn($"Chaos roller check: \"{kind}\" is not dialog, gloves, panel, hit, handdialog, handpanel or handhit.");
                     continue;
             }
             Log.Info($"Chaos roller check: the {kind} drawn into {System.IO.Path.GetFileName(file)}.");
