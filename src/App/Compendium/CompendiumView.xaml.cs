@@ -268,6 +268,7 @@ public partial class CompendiumView : UserControl
         if (_sub != Castles) CastlesHidden();
         if (WebSub)
         {
+            PlaceSearchBox(false);
             LoadingPanel.Visibility = Visibility.Collapsed;
             ModifiersPane.Visibility = CampaignPane.Visibility = UniquesPane.Visibility = SkillsPane.Visibility = KeywordsPane.Visibility = Visibility.Collapsed;
             SourceText.Text = _sub == Tree ? TreeSourceText() : "filterblade.xyz - its own site, signed in as on Item search";
@@ -275,6 +276,7 @@ public partial class CompendiumView : UserControl
             return;
         }
         TreeHidden();
+        if (_sub != Modifiers) PlaceSearchBox(false);
         if (_sub == Regexes)
         {
             // His own list, not the game's data: shown at once, loaded or not.
@@ -295,6 +297,7 @@ public partial class CompendiumView : UserControl
             return;
         }
         LoadingPanel.Visibility = _index is null ? Visibility.Visible : Visibility.Collapsed;
+        PlaceSearchBox(_sub == Modifiers && _index is not null); // round 151: in the Modifiers header row (ledger-search-moves, CompendiumView.Ledgers.cs)
         if (_index is null) return;
         EnsureFilled(_sub);
         ModifiersPane.Visibility = _sub == Modifiers ? Visibility.Visible : Visibility.Collapsed;
@@ -377,7 +380,7 @@ public partial class CompendiumView : UserControl
     /// sub-tab with that class, kind or act picked, so a check picture shows it. The player's app never reads it.
     /// CLAUDE-CHOICE(compendium-check-pick): a third part picks a card and opens its detail ("modifiers:Wands:3" - the third card, or a card by its
     /// name, among the class's cards with its sections folded too - the pick opens its section; "uniques:Every unique:Headhunter" a unique by name),
-    /// POE2PT_COMPENDIUM_SECTION opens the section it brings to the top, and POE2PT_COMPENDIUM_GROUP picks a group of the Skills sub-tab's second menu ("Bows", "Uncut Support Gem (Level 2)") | IMPLIES: check
+    /// POE2PT_COMPENDIUM_SECTION picks that section's pill, and POE2PT_COMPENDIUM_GROUP picks a group of the Skills sub-tab's second menu ("Bows", "Uncut Support Gem (Level 2)") | IMPLIES: check
     /// runs only (TestMode); nothing is saved or searched.
     /// </summary>
     void ApplyCheckRequest()
@@ -399,6 +402,7 @@ public partial class CompendiumView : UserControl
                 CheckSearch(); // POE2PT_COMPENDIUM_SEARCH (compendium-check-search, CompendiumView.Modifiers.cs)
                 CheckLevels(); // POE2PT_COMPENDIUM_LEVELS (round 79, CompendiumView.ModRows.cs)
                 CheckBase(); // POE2PT_COMPENDIUM_BASE (round 79)
+                CheckPillWalk(); // POE2PT_COMPENDIUM_PILLS (round 151, ledger-check-pills, CompendiumView.Ledgers.cs)
                 // With POE2PT_COMPENDIUM_SECTION, the picked card is that section's (a modifier two sections hold has a card in each).
                 var inSection = (Environment.GetEnvironmentVariable("POE2PT_COMPENDIUM_SECTION") ?? "").Split('+')[0];
                 if (CheckPick(PickableFamilies().ToList<object>(), pick, c => inSection.Length > 0 && !Is(((FamilyRow)c).Section, inSection) ? "" : ((FamilyRow)c).Text) is FamilyRow family)
@@ -407,26 +411,17 @@ public partial class CompendiumView : UserControl
                 // section mid-way) | IMPLIES: nothing in his app.
                 if (double.TryParse(Environment.GetEnvironmentVariable("POE2PT_COMPENDIUM_SCROLL"), NumberStyles.Float, CultureInfo.InvariantCulture, out var down))
                     Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle, () => FindChild<ScrollViewer>(FamilyGrid)?.ScrollToVerticalOffset(down));
-                // CLAUDE-CHOICE(compendium-check-section): POE2PT_COMPENDIUM_SECTION=<section name>[+pixels], check runs only, brings that section's band to
-                // the grid's top (and that many pixels further, to show it pinned) | IMPLIES: nothing in his app.
+                // CLAUDE-CHOICE(compendium-check-section): POE2PT_COMPENDIUM_SECTION=<section name>[+pixels], check runs only, picks that section's pill
+                // (round 151: the ledgers show one section) and scrolls the ledgers that many pixels down | IMPLIES: nothing in his app.
                 if (Environment.GetEnvironmentVariable("POE2PT_COMPENDIUM_SECTION") is { Length: > 0 } sectionWanted)
                 {
                     var cut = sectionWanted.LastIndexOf('+');
                     var plus = cut > 0 && double.TryParse(sectionWanted[(cut + 1)..], NumberStyles.Float, CultureInfo.InvariantCulture, out var more) ? more : 0;
                     var sectionName = plus > 0 ? sectionWanted[..cut] : sectionWanted;
-                    OpenSectionNamed(sectionName); // every section starts folded (compendium-sections-start-folded): the one pictured is opened
-                    Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle, () =>
-                    {
-                        if (FamilyGrid.ItemsSource is not List<object> rows || FindChild<VirtualizingStackPanel>(FamilyGrid) is not { } stack) return;
-                        var at = rows.FindIndex(r => r is SectionBand b && Is(b.Name, sectionName));
-                        if (at < 0) { Log.Info($"Compendium check: no section \"{sectionName}\""); return; }
-                        stack.BringIndexIntoViewPublic(at);
-                        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle, () =>
-                        {
-                            if (FindChild<ScrollViewer>(FamilyGrid) is { } viewer && FamilyGrid.ItemContainerGenerator.ContainerFromIndex(at) is FrameworkElement row)
-                                viewer.ScrollToVerticalOffset(viewer.VerticalOffset + row.TransformToAncestor(viewer).Transform(new Point()).Y + plus);
-                        });
-                    });
+                    if (!string.Equals(_shownSection, sectionName, StringComparison.OrdinalIgnoreCase) && !PickSectionNamed(sectionName))
+                        Log.Info($"Compendium check: no section \"{sectionName}\"");
+                    else if (plus > 0)
+                        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle, () => FindChild<ScrollViewer>(FamilyGrid)?.ScrollToVerticalOffset(plus));
                 }
                 LogShown("the check request " + request, watch, CurrentPane());
                 break;

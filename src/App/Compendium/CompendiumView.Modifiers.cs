@@ -2,19 +2,18 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
 using PoE2PriceTool.Config;
 using PoE2PriceTool.GameFiles;
 
 namespace PoE2PriceTool.App.Compendium;
 
 /// <summary>
-/// The Modifiers sub-tab. Since round 79 T152's design 1 (Dillon 12-19 17:51 UTC: "I think the first one's the best one for T152") on T151's layout,
-/// which replaced the 12-06 grid of cards (TM15) and the detail beside it: the item classes under their headings on the left; the class's name, its bases
-/// as tiles (a click shows what that base can roll), the item level range, Both / Prefixes / Suffixes / Other, the tag chips and the section tabs over
-/// the rows; each section's prefixes and suffixes side by side in faint bubbles - the tier shown inside the range, its tags, a dot per tier, its poe2db
-/// weight - and a click on one opens its tiers under it (the item level each needs, its weight as a bar), where it rolls, its facts and its keywords
-/// (CompendiumView.ModRows.cs). The rows' stars are stars.json's, as before.
+/// The Modifiers sub-tab. Since round 151 T180's take B (Dillon 01-02 03:06 UTC: "this one best"), which replaced round 79's T152 design 1 (the bases as
+/// tiles, every section a band that folded, prefixes and suffixes side by side in faint bubbles): the item classes under their headings on the left; the
+/// class's header row - its name, its bases (a drop-down; a base picked shows what it can roll), the item level range, every tag, the search and an ⓘ;
+/// the class's sections as pills with Both / Prefixes / Suffixes / Other; the picked section's prefixes and suffixes in two ledgers side by side - the
+/// tiers inside the range, the tags, the poe2db weight - a click on a row opens its tiers under it (CompendiumView.Ledgers.cs, CompendiumView.ModRows.cs).
+/// The rows' stars are stars.json's, as before.
 /// </summary>
 public partial class CompendiumView
 {
@@ -73,8 +72,8 @@ public partial class CompendiumView
     void ClassList_SelectionChanged(object sender, SelectionChangedEventArgs e) => ShowClass(keep: false);
 
     /// <summary>
-    /// Shows the picked class's cards. keep: the same class shown again with new cards (the picker's catalogue read after the class was first shown)
-    /// - F5 of the fresh check: his picked chips, the open card's detail and his scroll place are kept; only the cards are made again.
+    /// Shows the picked class. keep: the same class shown again with new rows (the picker's catalogue read after the class was first shown) - F5 of the
+    /// fresh check: his picked chips, the open row's detail and his scroll place are kept; only the rows are made again.
     /// </summary>
     void ShowClass(bool keep)
     {
@@ -83,7 +82,6 @@ public partial class CompendiumView
         var open = keep && _pickedFamily is { } was ? (was.Section, was.Side, was.Text) : default((string, string, string)?);
         var offset = keep && FindChild<ScrollViewer>(FamilyGrid) is { } before ? before.VerticalOffset : 0;
         var watch = Stopwatch.StartNew();
-        RememberOpenSections();
         _class = cls;
         StarBook stars;
         try { stars = Stars.Current(); }
@@ -94,9 +92,13 @@ public partial class CompendiumView
         _families = !keep && ahead is { IsCompletedSuccessfully: true } done && ReferenceEquals(done.Result.Cls, cls) && done.Result.Catalogue == (GameMods.Current is not null)
             ? done.Result.Rows
             : _index.Families(cls, _index.Set.Modifiers?.Mods ?? [], stars);
-        ApplyCardStars(stars); // T89: each card's star - its entry, else the picker's star with no entry
-        FoldSectionsOf(cls);
-        if (!keep) _searchFolds.Clear(); // a new class: a search still on opens its matching sections afresh (compendium-search-opens-matches)
+        ApplyCardStars(stars); // T89: each row's star - its entry, else the picker's star with no entry
+        // CLAUDE-CHOICE(compendium-check-open): POE2PT_COMPENDIUM_OPEN=<section>[;<section>...], Claude's check runs only (TestMode), picks the first
+        // named section's pill as a click does ("*" picks none) | IMPLIES: nothing in his app.
+        if (TestMode && Environment.GetEnvironmentVariable("POE2PT_COMPENDIUM_OPEN") is { Length: > 0 } openAsk
+            && openAsk.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault(c => c != "*") is { } openName
+            && _families.Select(f => f.Section).FirstOrDefault(s => string.Equals(s, openName, StringComparison.OrdinalIgnoreCase)) is { } openSection)
+            _sectionPicks[ClassKey] = openSection;
         // The picker's catalogue not read yet (a first start): the class shows its kinds, and is read again once the catalogue is ready
         // (compendium-sections-from-catalogue).
         if (!cls.IsEvery && GameMods.Current is null && !_catalogueHooked)
@@ -106,13 +108,12 @@ public partial class CompendiumView
             {
                 if (ClassList.SelectedItem is not ModClass { IsEvery: false }) return;
                 ShowClass(keep: true);
-                if (TestMode) ApplyCheckRequest(); // a check run's picked card and scroll, again on the new cards
+                if (TestMode) ApplyCheckRequest(); // a check run's picked row and scroll, again on the new rows
             });
         }
         FamilyTitle.Text = cls.IsEvery ? "Every modifier" : cls.Name;
-        FamilySubtitle.Text = cls.IsEvery ? "every modifier in the game's files" : $"{cls.Bases} {(cls.Bases == 1 ? "base" : "bases")} · the modifiers any of them can roll";
         SetUpLevelRange();
-        FillBaseStrip(cls, keep ? _pickedBase?.Base?.Id : null);
+        FillBasePick(cls, keep ? _pickedBase?.Base?.Id : null);
         // CLAUDE-CHOICE(compendium-tag-chips): the tag chips over the list are the class's ten most used mod tags; a picked chip keeps the families that
         // carry it (several picked: all of them) | IMPLIES: a rarer tag is found by typing it in the search instead.
         foreach (var t in _tagFilters) t.Changed -= ApplyModFilter;
@@ -120,34 +121,38 @@ public partial class CompendiumView
         // CLAUDE-CHOICE(compendium-lord-filters): the Abyssal Lords a class's modifiers name are filter chips before the ten tags, A to Z (UCM2: "Can we
         // make sure those are on there?") | IMPLIES: a class with desecrated modifiers shows three more chips; one picked keeps that lord's modifiers.
         var lords = _families.SelectMany(f => f.Lords).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
-        // compendium-tags-as-game-shows (TagColours.GameShows): the ten are counted among the tags the game shows, as the cards' chips are.
+        // compendium-tags-as-game-shows (TagColours.GameShows): the ten are counted among the tags the game shows, as the rows' chips are.
         Func<string, bool> shows = _index.ShowsTag;
         var common = _families.SelectMany(f => f.Tags).Where(t => shows(t) && !TagColours.IsLord(t)).GroupBy(t => t)
-            .OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).Take(10).Select(g => g.Key);
-        foreach (var tag in lords.Concat(common).Select(t => new { Key = t }))
+            .OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).Take(10).Select(g => g.Key).ToList();
+        var chips = new List<object>();
+        foreach (var tag in lords.Concat(common))
         {
-            var filter = new TagFilter(tag.Key) { IsOn = tagsOn.Contains(tag.Key) };
+            var filter = new TagFilter(tag) { IsOn = tagsOn.Contains(tag) };
             filter.Changed += ApplyModFilter;
             _tagFilters.Add(filter);
+            // the picture's thin line between the lords and the tags
+            if (chips.Count == lords.Count && lords.Count > 0 && common.Count > 0) chips.Add(new TagDivider());
+            chips.Add(filter);
         }
         TagFilters.ItemsSource = null;
-        TagFilters.ItemsSource = _tagFilters;
+        TagFilters.ItemsSource = chips;
         // T166: compendium-lists-rise (CompendiumView.Uniques.cs) - a chip is known by its class and tag, so the same class shown again moves nothing
-        Theme.Motion.RiseNew(TagFilters, "compendium TagFilters", t => t is TagFilter x ? cls.Id + " / " + x.Tag : t);
-        var credit = CompendiumIndex.WeightCreditLine(cls);
-        WeightCreditText.Text = credit;
-        WeightCreditText.Visibility = credit.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Theme.Motion.RiseNew(TagFilters, "compendium TagFilters", t => t is TagFilter x ? cls.Id + " / " + x.Tag : t is TagDivider ? cls.Id + " / |" : t);
+        ShowInfo(cls, CompendiumIndex.WeightCreditLine(cls));
         // CLAUDE-CHOICE(compendium-detail-on-click): a new class closes the opened modifier; a click on a modifier opens its tiers under it, a click on it
         // again closes them (round 79: no detail beside the rows) | IMPLIES: the first look at a class is every row closed.
         PickFamily(null);
+        _shownSection = "";
         ApplyModFilter();
         if (keep)
         {
             if (open is (string section, string side, string text) && _families.FirstOrDefault(f => f.Section == section && f.Side == side && f.Text == text) is { } again
-                && GridCards(FamilyGrid).Contains(again)) PickFamily(again);
+                && _shownFamilies.Contains(again)) PickFamily(again);
             Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle, () => FindChild<ScrollViewer>(FamilyGrid)?.ScrollToVerticalOffset(offset));
         }
         else if (FamilyGrid.Items.Count > 0 && FindChild<ScrollViewer>(FamilyGrid) is { } scroll) scroll.ScrollToTop();
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () => FitModHead(true)); // the tags of this class on one line or two (ledger-head-wrap)
         LogShown($"modifiers on {cls.Name} ({_families.Count} cards)", watch, FamilyGrid);
         // Claude's check runs only (TestMode, POE2PT_STAR_CHECK - MainWindow.StarsCheck.cs): the stars' check starts once, from the first class shown.
         if (TestMode && !_starCheckStarted && Environment.GetEnvironmentVariable("POE2PT_STAR_CHECK") is { Length: > 0 } && StarWindow is { } window)
@@ -157,11 +162,11 @@ public partial class CompendiumView
         }
     }
 
-    // ---- The cards' stars (T89) ----
+    // ---- The rows' stars (T89) ----
 
     bool _starsHooked, _starCheckStarted;
 
-    /// <summary>The window whose price check star code the cards use (MainWindow.StarsShared.cs); null while the Compendium is in no window.</summary>
+    /// <summary>The window whose price check star code the rows use (MainWindow.StarsShared.cs); null while the Compendium is in no window.</summary>
     MainWindow? StarWindow => Window.GetWindow(this) as MainWindow;
 
     static StarBook ReadStars()
@@ -171,7 +176,7 @@ public partial class CompendiumView
     }
 
     /// <summary>
-    /// Each card's star for the class shown: its stars.json entry (by the game's class id and the card's StarKey), else the affix picker's star with no
+    /// Each row's star for the class shown: its stars.json entry (by the game's class id and the row's StarKey), else the affix picker's star with no
     /// entry (compendium-star-catalogue-gold, MainWindow.StarsShared.cs).
     /// CLAUDE-CHOICE(compendium-star-hybrid): a hybrid card (two or more lines) stars the hybrid as a whole, by its lines joined with " / ", as the affix
     /// picker does | IMPLIES: on a price check its star counts for each of its lines on an item that has all of them (hybrid-star-on-item); a card of one
@@ -187,10 +192,10 @@ public partial class CompendiumView
     }
 
     /// <summary>
-    /// The stars read again and drawn again on every card shown.
-    /// CLAUDE-CHOICE(compendium-star-refresh): the cards' stars are read again from stars.json each time the Modifiers grid comes into view (the Compendium
-    /// page or its Modifiers tab opened) and after each star click on a card | IMPLIES: a star set on the price check (or by hand in the file) shows on the
-    /// cards when he comes back to the Compendium; nothing watches the file while the grid is in view (the price check is another page).
+    /// The stars read again and drawn again on every row shown.
+    /// CLAUDE-CHOICE(compendium-star-refresh): the rows' stars are read again from stars.json each time the ledgers come into view (the Compendium page or
+    /// its Modifiers tab opened) and after each star click on a row | IMPLIES: a star set on the price check (or by hand in the file) shows on the rows
+    /// when he comes back to the Compendium; nothing watches the file while the ledgers are in view (the price check is another page).
     /// </summary>
     void RefreshCardStars()
     {
@@ -198,7 +203,7 @@ public partial class CompendiumView
         foreach (var host in CardStarHosts()) DrawCardStar(host);
     }
 
-    /// <summary>The star places of the cards drawn now (the grid's rows are virtualized: only those on screen are drawn).</summary>
+    /// <summary>The star places of the rows drawn now (the ledgers' rows are virtualized: only those on screen are drawn).</summary>
     List<ContentControl> CardStarHosts() => Descendants<ContentControl>(FamilyGrid).Where(c => c.Tag as string == "card-star").ToList();
 
     static IEnumerable<T> Descendants<T>(DependencyObject parent) where T : DependencyObject
@@ -223,7 +228,7 @@ public partial class CompendiumView
 
     void CardStar_DataContextChanged(object sender, DependencyPropertyChangedEventArgs e) => DrawCardStar((ContentControl)sender);
 
-    /// <summary>A card's star place: the price check's star button for its line (MainWindow.StarsShared.cs), or nothing on a card that cannot have one.</summary>
+    /// <summary>A row's star place: the price check's star button for its line (MainWindow.StarsShared.cs), or nothing on a row that cannot have one.</summary>
     void DrawCardStar(ContentControl host)
     {
         if (host.DataContext is not FamilyRow { StarKey.Length: > 0 } row || _class is not { IsEvery: false } cls || StarWindow is not { } window)
@@ -238,14 +243,14 @@ public partial class CompendiumView
     }
 
     /// <summary>
-    /// A click on a card's star: the next star (none, gold, silver), saved at once in stars.json for the class by the price check's own save, as a
-    /// price check line's or the picker's star click does; every card of the line shows it.
+    /// A click on a row's star: the next star (none, gold, silver), saved at once in stars.json for the class by the price check's own save, as a
+    /// price check line's or the picker's star click does; every row of the line shows it.
     /// </summary>
     void CardStar_Click(ContentControl host, Button button)
     {
         if (host.DataContext is not FamilyRow { StarKey.Length: > 0 } row || _class is not { IsEvery: false } cls || StarWindow is not { } window) return;
         var next = Stars.Next(row.Star);
-        // S2: the star the card shows with no entry is written as no entry, so a full cycle is back to the catalogue's own state.
+        // S2: the star the row shows with no entry is written as no entry, so a full cycle is back to the catalogue's own state.
         if (MainWindow.SharedSaveStar(cls.Id, row.StarKey, next, window.PickerPlainStar(cls.Id, row.StarKey)) is { } error)
         {
             MainWindow.SharedStarError(button, error);
@@ -254,9 +259,9 @@ public partial class CompendiumView
         RefreshCardStars();
     }
 
-    // ---- Claude's check runs of the cards' stars (MainWindow.StarsCheck.cs, TestMode and POE2PT_STAR_CHECK only; nothing calls these in his app) ----
+    // ---- Claude's check runs of the rows' stars (MainWindow.StarsCheck.cs, TestMode and POE2PT_STAR_CHECK only; nothing calls these in his app) ----
 
-    /// <summary>The cards of a line in the class shown and the stars they show; null while no card of a class has a star yet (the picker's catalogue
+    /// <summary>The rows of a line in the class shown and the stars they show; null while no row of a class has a star yet (the picker's catalogue
     /// not read).</summary>
     internal string? CheckStarState(string line)
     {
@@ -271,17 +276,17 @@ public partial class CompendiumView
                + $"detail words \"{rows[0].StarText}\")";
     }
 
-    /// <summary>Opens the section of the line's first card and scrolls it into view (the next step clicks its drawn button).</summary>
+    /// <summary>Picks the pill of the line's first row and scrolls the row into view (the next step clicks its drawn button).</summary>
     internal string CheckStarBringIntoView(string line)
     {
         var key = ModCategories.Key(line);
         if (_families.FirstOrDefault(f => f.StarKey.Length > 0 && ModCategories.Key(f.StarKey) == key) is not { } row) return "no card of that line";
-        OpenSection(row.Section);
+        if (row.Section != _shownSection) PickSection(row.Section);
         ScrollToCard(FamilyGrid, PlaceIn(FamilyGrid, row, -1));
-        return $"its section \"{row.Section}\" opened, its card scrolled into view";
+        return $"its section \"{row.Section}\" picked, its row scrolled into view";
     }
 
-    /// <summary>Clicks the drawn star button of the line's first card, as his mouse does (the button's Click).</summary>
+    /// <summary>Clicks the drawn star button of the line's first row, as his mouse does (the button's Click).</summary>
     internal string CheckStarClick(string line)
     {
         var key = ModCategories.Key(line);
@@ -299,7 +304,7 @@ public partial class CompendiumView
                 || (c.Id.Length > 0 && string.Equals(c.Id, nameOrId, StringComparison.OrdinalIgnoreCase))) is { } cls) ClassList.SelectedItem = cls;
     }
 
-    /// <summary>The class shown and its stars: cards with a star place, their stars, and the star buttons drawn now.</summary>
+    /// <summary>The class shown and its stars: rows with a star place, their stars, and the star buttons drawn now.</summary>
     internal string CheckStarCount()
     {
         var hosts = CardStarHosts();
@@ -309,73 +314,13 @@ public partial class CompendiumView
                + $"{hosts.Count} card(s), {withButton} star button(s)";
     }
 
-    /// <summary>The sections he opened in each item class (by the class's Id - unique in bases.json, where three names repeat), kept while the app runs
-    /// (compendium-sections-start-folded).</summary>
-    readonly Dictionary<string, HashSet<string>> _openedSections = new(StringComparer.Ordinal);
-
-    /// <summary>The folds while a search's words or a tag chip are on (compendium-search-opens-matches): empty when the search starts, a band's click
-    /// toggles them, and they are forgotten when the search and chips are cleared - his own folds (_foldedSections) are not touched meanwhile.</summary>
-    readonly HashSet<string> _searchFolds = new(StringComparer.Ordinal);
-    bool _modSearchOn;
-
-    /// <summary>The fold set a grid draws and a band's click toggles: the Modifiers grid's search folds while a search is on, else his own folds.</summary>
-    HashSet<string> FoldsFor(ItemsControl? grid) => grid == FamilyGrid && _modSearchOn ? _searchFolds : _foldedSections;
-
-    static IEnumerable<string> SectionNames(IEnumerable<FamilyRow> families) =>
-        families.Select(f => f.Section).Where(s => s.Length > 0).Distinct(StringComparer.Ordinal);
-
-    /// <summary>The class shown until now: its sections not in his folds are the ones he opened (a band's click, or a picked card, opens one).</summary>
-    void RememberOpenSections()
-    {
-        if (_class is null) return;
-        _openedSections[_class.Id] = SectionNames(_families).Where(s => !_foldedSections.Contains(s)).ToHashSet(StringComparer.Ordinal);
-    }
-
-    /// <summary>
-    /// Every section of the class about to show starts folded, but those he opened in this class before (Dillon 12-07 06:2x UTC: "is it possible by
-    /// default to have all of them collapsed? Like right now, when you open up an item, it has like everything open, and it's kind of hard to scroll
-    /// through. ... Specifically, I'm talking about in the compendium here."). A click on a band opens it as before (SectionBand_Click).
-    /// CLAUDE-CHOICE(compendium-sections-start-folded): a section he opened stays open when he comes back to the same item class while the app runs
-    /// (kept per class by its Id, by the section's name); a new start of the app opens every class all folded | IMPLIES: flicking between two items keeps
-    /// what he opened in each; opening "Base modifiers" on Spears does not open it on Wands. compendium-section-fold (CompendiumView.Grid.cs) says the
-    /// same for the Modifiers grid: a band's click folds or opens a section, kept by its name; the Skills grid has no sections.
-    /// CLAUDE-CHOICE(compendium-search-opens-matches): while search words (typed, or the voice agent's) or a tag chip are on, every section holding a
-    /// matching card shows open - before this change a search showed its matching cards, and his 12-07 words are about "when you open up an item", not
-    /// a search; a Prefix / Suffix / Other choice alone keeps his folds (it barely narrows the wall). A band's click during the search folds or opens it
-    /// for that search only | IMPLIES: typing "life" shows the life cards at once; clearing the words and chips puts every section back as he had it.
-    /// </summary>
-    void FoldSectionsOf(ModClass cls)
-    {
-        var opened = _openedSections.GetValueOrDefault(cls.Id) ?? [];
-        // CLAUDE-CHOICE(compendium-check-open): POE2PT_COMPENDIUM_OPEN=<section>[;<section>...] or "*", Claude's check runs only (TestMode), opens those
-        // sections as a click does (a check picture of an opened section) | IMPLIES: nothing in his app.
-        var checkOpen = TestMode && Environment.GetEnvironmentVariable("POE2PT_COMPENDIUM_OPEN") is { Length: > 0 } open
-            ? open.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) : [];
-        foreach (var section in SectionNames(_families))
-            if (opened.Contains(section) || checkOpen.Any(c => c == "*" || string.Equals(c, section, StringComparison.OrdinalIgnoreCase)))
-                _foldedSections.Remove(section);
-            else _foldedSections.Add(section);
-    }
-
-    /// <summary>Opens a folded section of the Modifiers grid (in the fold set shown now) and cuts the grid again; false when it was open already.</summary>
-    bool OpenSection(string section)
-    {
-        if (section.Length == 0 || !FoldsFor(FamilyGrid).Remove(section)) return false;
-        if (FamilyGrid.Tag is (IReadOnlyList<CardGroup> groups, bool headers, int _)) FillGrid(FamilyGrid, groups, headers);
-        return true;
-    }
-
-    /// <summary>Claude's check runs (POE2PT_COMPENDIUM_SECTION, CompendiumView.xaml.cs): opens the section of that name, any case.</summary>
-    void OpenSectionNamed(string name) =>
-        OpenSection(SectionNames(PickableFamilies()).FirstOrDefault(s => string.Equals(s, name, StringComparison.OrdinalIgnoreCase)) ?? "");
-
     bool _checkSearched;
 
     /// <summary>
     /// CLAUDE-CHOICE(compendium-check-search): POE2PT_COMPENDIUM_SEARCH=&lt;words&gt;[;&lt;seconds&gt;], Claude's check runs only (TestMode), types the words in
-    /// the Modifiers search as the voice agent does (applied at once), and with seconds clears them that long after - a picture of a search's open
-    /// sections, or of the folds back after it. It works only together with POE2PT_COMPENDIUM=modifiers:<class>[:<card>] (ApplyCheckRequest's modifiers
-    /// case calls it) | IMPLIES: nothing in his app.
+    /// the Modifiers search as the voice agent does (applied at once), and with seconds clears them that long after - a picture of a search's pills
+    /// and ledgers, or of the page back after it. It works only together with POE2PT_COMPENDIUM=modifiers:<class>[:<card>] (ApplyCheckRequest's
+    /// modifiers case calls it) | IMPLIES: nothing in his app.
     /// </summary>
     void CheckSearch()
     {
@@ -388,8 +333,8 @@ public partial class CompendiumView
             _searches[_sub] = words;
             _searchTimer.Stop();
             ApplySearch();
-            Log.Info($"Compendium check search: \"{words}\" - {FamilyCount.Text} - " + string.Join(", ",
-                (FamilyGrid.ItemsSource as List<object> ?? []).OfType<SectionBand>().Select(b => b.Name + (b.Folded ? " folded" : " open"))));
+            Log.Info($"Compendium check search: \"{words}\" - {FamilyCount.Text} - pills: " + string.Join(", ",
+                _sectionTabs.Select(t => $"{t.Name} {t.CountText}" + (t.IsCurrent ? " (picked)" : t.IsEmpty ? " (dimmed)" : ""))));
         }
         Type(parts[0]);
         if (parts.Length > 1 && double.TryParse(parts[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var after))
@@ -401,107 +346,59 @@ public partial class CompendiumView
     }
 
     /// <summary>
-    /// The Modifiers grid's keys with no card shown (every section folded): Down, Home and Enter open the first section with cards and pick its first
-    /// card, End the last section and its last card. Returns whether the key was used.
-    /// CLAUDE-CHOICE(compendium-keys-open-section): those four keys open a section when none shows a card; with cards shown the keys walk the shown cards
-    /// as before (compendium-card-keys) | IMPLIES: the keyboard still reaches the cards with everything folded; Left / Right / Up do nothing then.
+    /// Every modifier the filters leave, in every section (not only the one the ledgers show) - the voice agent's pick looks here
+    /// (CompendiumView.Agent.cs), and PickFamily picks the picked row's pill.
     /// </summary>
-    bool KeysOpenSection(Key key)
-    {
-        if (key is not (Key.Down or Key.Home or Key.Enter or Key.End) || PickableFamilies() is not { Count: > 0 } all) return false;
-        var family = key == Key.End ? all[^1] : all[0];
-        OpenSection(family.Section);
-        var shown = GridCards(FamilyGrid);
-        PickFamily(family, key == Key.End ? shown.FindLastIndex(c => ReferenceEquals(c, family)) : shown.FindIndex(c => ReferenceEquals(c, family)));
-        return true;
-    }
-
-    /// <summary>
-    /// The cards the Modifiers grid holds with its filter as it is, a folded section's included - the voice agent's pick looks here
-    /// (CompendiumView.Agent.cs), and PickFamily opens the picked card's section.
-    /// </summary>
-    List<FamilyRow> PickableFamilies() =>
-        FamilyGrid.Tag is (IReadOnlyList<CardGroup> groups, bool _, int _) ? groups.SelectMany(g => g.Items).OfType<FamilyRow>().ToList() : [];
+    List<FamilyRow> PickableFamilies() => _shownFamilies;
 
     void Side_Checked(object sender, RoutedEventArgs e) => ApplyModFilter();
 
     void ApplyModFilter()
     {
         if (_index is null || FamilyGrid is null) return;
+        var watch = Stopwatch.StartNew();
         var words = SearchWords(Modifiers);
         var side = SidePrefix.IsChecked == true ? "prefix" : SideSuffix.IsChecked == true ? "suffix" : SideOther.IsChecked == true ? "other" : "";
         var tags = _tagFilters.Where(t => t.IsOn).Select(t => t.Tag).ToList();
         // The tick boxes (CompendiumView.Marks.cs): a family new in 1.0 or changed since 0.5; while one is ticked the two copy sections ("New in 1.0",
-        // "New unique modifiers") are left out - each card shows once, in its own section.
-        // CLAUDE-CHOICE(compendium-marks-skip-copy-sections) | IMPLIES: ticked, the "New in 1.0" section is not shown; its cards are in their sections.
+        // "New unique modifiers") are left out - each row shows once, in its own section.
+        // CLAUDE-CHOICE(compendium-marks-skip-copy-sections) | IMPLIES: ticked, the "New in 1.0" pill is not shown; its rows are in their sections.
         var marks = MarkFilterOn;
+        bool Copy(FamilyRow f) => f.Section == CompendiumBaseline.SectionName || f.Section == CompendiumIndex.NewUniqueSectionName;
         // round 79: each row's item level range and base picked (CompendiumView.ModRows.cs) - a row with no tier on the base picked is left out
         var (levelMin, levelMax) = LevelBounds();
         var basePicked = _pickedBase;
         var onBase = _onPickedBase;
         var shown = _families.Where(f => f.SetRange(levelMin, levelMax, basePicked, onBase) && (side.Length == 0 || f.Side == side) && tags.All(f.Tags.Contains) && CompendiumIndex.Matches(f.Search, words)
-                                         && PassesMarks(f.IsNew, f.IsChanged)
-                                         && !(marks && (f.Section == CompendiumBaseline.SectionName || f.Section == CompendiumIndex.NewUniqueSectionName))).ToList();
-        // compendium-search-opens-matches: words or a chip on, the grid draws the search's folds (none at its start); all cleared, his own folds again.
-        var searchWasOn = _modSearchOn;
-        _modSearchOn = words.Length > 0 || tags.Count > 0 || marks;
-        if (!_modSearchOn)
-        {
-            _searchFolds.Clear();
-            // A card picked during the search keeps its detail: its section opens in his own folds, as a pick outside a search does
-            // (compendium-pick-opens-section: that section stays open for the class).
-            if (searchWasOn && _pickedFamily is { Section.Length: > 0 } kept) _foldedSections.Remove(kept.Section);
-        }
-        // F9 of the fresh check: the header counts each modifier once - a modifier two groupings hold (a base prefix an essence also gives) has a card in
-        // each section but is one prefix here.
-        // CLAUDE-CHOICE(compendium-header-distinct): the header's counts are distinct modifiers by side and words, the bands' counts their own cards |
-        // IMPLIES: the header's prefixes can be fewer than the sections' prefix cards added up.
+                                         && PassesMarks(f.IsNew, f.IsChanged) && !(marks && Copy(f))).ToList();
+        // the pills: every section of the class in its order ("New in 1.0" first - its SectionOrder is the lowest)
+        var sections = _families.Where(f => !(marks && Copy(f))).GroupBy(f => f.Section)
+            .Select(g => (Name: g.Key, Order: g.Min(f => f.SectionOrder))).OrderBy(x => x.Order).ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase).Select(x => x.Name).ToList();
+        ShowLedgers(shown, sections, side, watch);
+        // F9 of the fresh check: the status line counts each modifier once - a modifier two groupings hold (a base prefix an essence also gives) has a row
+        // in each section but is one prefix here.
+        // CLAUDE-CHOICE(compendium-header-distinct): the status line's counts are distinct modifiers by side and words over every section, the section's
+        // count its own rows | IMPLIES: the prefixes can be fewer than the sections' prefix rows added up.
         var distinct = shown.DistinctBy(f => (f.Side, f.Text)).ToList();
         int pre = distinct.Count(f => f.Side == "prefix"), suf = distinct.Count(f => f.Side == "suffix"), other = distinct.Count - pre - suf;
-        // UCM1 (Dillon 12-06 21:47 UTC: "Can we have sections for like base modifiers and like all the different kinds of sections we have for the
-        // modifiers? ... It's just like a wall of text."): a section per kind (CompendiumIndex.SectionOf - the families come in its order), each with its
-        // Prefixes / Suffixes / Other under it; the filter row works inside the sections (a kind left empty by it has no section)
-        // The sections are the picker's groupings (CompendiumIndex.CatalogueSections, compendium-sections-from-catalogue); "Base modifiers" holds his
-        // groupings as sub-sections, each split Prefixes / Suffixes (compendium-base-subsections).
-        var groups = new List<CardGroup>();
-        var subOrder = CompendiumIndex.SubOrder();
-        foreach (var section in shown.GroupBy(f => (f.SectionOrder, f.Section)).OrderBy(g => g.Key.SectionOrder).ThenBy(g => g.Key.Section, StringComparer.OrdinalIgnoreCase))
-        {
-            var subs = section.SelectMany(f => f.Subs).Distinct(StringComparer.Ordinal)
-                .OrderBy(n => subOrder.IndexOf(n) is var i and >= 0 ? i : int.MaxValue).ThenBy(n => n, StringComparer.Ordinal).ToList();
-            foreach (var sub in subs.Count > 0 ? subs : [""])
-            {
-                var cards = sub.Length > 0 ? section.Where(f => f.Subs.Contains(sub)).ToList() : section.ToList();
-                var p = cards.Where(f => f.Side == "prefix").ToList<object>();
-                var x = cards.Where(f => f.Side == "suffix").ToList<object>();
-                groups.Add(new CardGroup(p.Count == 1 ? "Prefix" : "Prefixes", p, section.Key.Section, sub));
-                groups.Add(new CardGroup(x.Count == 1 ? "Suffix" : "Suffixes", x, section.Key.Section, sub));
-                groups.Add(new CardGroup("Other", cards.Where(f => f.Side == "other").ToList<object>(), section.Key.Section, sub));
-            }
-        }
-        FillGrid(FamilyGrid, groups, headers: false);
-        FillSectionTabs(groups);
         if (TestMode)
             Log.Info($"Compendium sections: {_class?.Name}: " + string.Join("; ", shown.GroupBy(f => f.Section).Select(g =>
                 $"{g.Key} {g.Count()} ({g.Count(f => f.Side == "prefix")} prefixes, {g.Count(f => f.Side == "suffix")} suffixes, {g.Count(f => f.Side == "other")} other)"
                 + (g.Any(f => f.Subs.Count > 0) ? " [" + string.Join(", ", g.SelectMany(f => f.Subs.Select(n => (n, f))).GroupBy(x => x.n).Select(s =>
                     $"{s.Key} {s.Count()} ({s.Count(x => x.f.Side == "prefix")}P {s.Count(x => x.f.Side == "suffix")}S)")) + "]" : "")
                 + (g.Any(f => f.Lords.Count > 0) ? " {" + string.Join(", ", g.SelectMany(f => f.Lords).GroupBy(l => l).Select(l => $"{l.Key} {l.Count()}")) + "}" : ""))));
-        var sections = shown.Select(f => f.Section).Distinct().Count();
+        var withRows = shown.Select(f => f.Section).Distinct().Count();
         var dimmed = distinct.Count(f => f.IsDim);
-        FamilyCount.Text = (sections > 1 ? $"{sections} sections · " : "") + $"{pre} {(pre == 1 ? "prefix" : "prefixes")} · {suf} {(suf == 1 ? "suffix" : "suffixes")}" + (other > 0 ? $" · {other} other" : "")
-                           + (dimmed > 0 ? $" · {dimmed} with no tier in the range" : "");
-        FamilyEmpty.Visibility = shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        if (_pickedFamily is not null && !shown.Contains(_pickedFamily)) PickFamily(null);
-    }
-
-    /// <summary>A click on a row's head: opens its tiers under it, or closes them when it is the open one (round 79).</summary>
-    void FamilyCard_Click(object sender, MouseButtonEventArgs e)
-    {
-        if (sender is FrameworkElement { DataContext: FamilyRow row } card)
-            if (ReferenceEquals(row, _pickedFamily)) PickFamily(null);
-            else PickFamily(row, PlaceOfElement(FamilyGrid, card));
-        FamilyGrid.Focus();
+        var inSection = shown.Count(f => f.Section == _shownSection);
+        // the status line (the picture's): the section and its rows, then the class's counts under the filters, then where the weights come from.
+        // CLAUDE-CHOICE(ledger-status-words): the picture's words but its "a pill picks the section; it fills both ledgers"; "· n with no tier in the range"
+        // is kept from the header line before it; the weights' words only where weights show ("Every modifier" has none) | IMPLIES: the agent's summary of
+        // the page (FamilyCount) reads "Base modifiers · 28 · 10 sections · ...".
+        FamilyCount.Text = (_shownSection.Length > 0 ? $"{_shownSection} · {NumText(inSection)} · " : "")
+                           + $"{withRows} {(withRows == 1 ? "section" : "sections")} · {pre} {(pre == 1 ? "prefix" : "prefixes")} · {suf} {(suf == 1 ? "suffix" : "suffixes")} · {other} other"
+                           + (dimmed > 0 ? $" · {dimmed} with no tier in the range" : "")
+                           + (_class is { } c && CompendiumIndex.WeightCreditLine(c).Length > 0 ? " · weights: poe2db estimates (credit under ⓘ)" : "");
+        if (_pickedFamily is not null && !GridCards(FamilyGrid).Contains(_pickedFamily)) PickFamily(null);
     }
 
     /// <summary>
@@ -510,7 +407,7 @@ public partial class CompendiumView
     /// </summary>
     internal string CheckReopenStep(int step)
     {
-        if (PickableFamilies().FirstOrDefault() is not { } first) return "no card in the class"; // a folded section's too: PickFamily opens it
+        if ((GridCards(FamilyGrid).OfType<FamilyRow>().FirstOrDefault() ?? PickableFamilies().FirstOrDefault()) is not { } first) return "no card in the class";
         if (step == 1)
         {
             PickFamily(null);
@@ -523,9 +420,10 @@ public partial class CompendiumView
     /// <summary>Opens a row: marks it picked, which opens its tiers under it (round 79); null closes the open one.</summary>
     void PickFamily(FamilyRow? family, int place = -1)
     {
-        // CLAUDE-CHOICE(compendium-pick-opens-section): a row picked while its section is folded (the voice agent's pick) opens that section, as a click
-        // on its band does | IMPLIES: "show me <modifier>" still opens its tiers with every section folded; that section stays open for the class.
-        if (family is not null) OpenSection(family.Section);
+        // CLAUDE-CHOICE(compendium-pick-opens-section): a row picked in another section (the voice agent's pick, a check run) picks that section's pill
+        // first, as his click on the pill does | IMPLIES: "show me <modifier>" shows its section's ledgers with its tiers open; that pill stays picked
+        // for the class.
+        if (family is not null && family.Section != _shownSection) PickSection(family.Section);
         if (_pickedFamily is not null) _pickedFamily.IsPicked = false;
         _pickedFamily = family;
         if (family is not null) family.IsPicked = true;

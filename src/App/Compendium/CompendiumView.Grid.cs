@@ -43,8 +43,8 @@ public partial class CompendiumView
     // narrows below 270 px.
     const double CardMinWidth = 270, CardGap = 8;
 
-    /// <summary>His folded sections (by name): a band's click folds or opens one; the Modifiers grid folds every section of a class it shows but those he
-    /// opened in it before (compendium-sections-start-folded); a search draws its own folds instead (CompendiumView.Modifiers.cs FoldsFor).</summary>
+    /// <summary>His folded sections (by name): a band's click folds or opens one (the Skills grid's; since round 151 the Modifiers page has pills, not
+    /// bands - CompendiumView.Ledgers.cs).</summary>
     readonly HashSet<string> _foldedSections = new(StringComparer.Ordinal);
 
     static int ColumnsFor(double width) => width <= 0 ? 5 : Math.Max(1, (int)((width - 14 + CardGap) / (CardMinWidth + CardGap))); // 14: the scrollbar
@@ -97,8 +97,7 @@ public partial class CompendiumView
         CancelFold(); // a section still folding away (FoldAway) is drawn as it now is at once
         var columns = ColumnsFor(grid.ActualWidth);
         grid.Tag = (groups, headers, columns);
-        // round 79 (T152 design 1): the Modifiers grid draws its prefixes and suffixes side by side (CompendiumView.ModRows.cs ModRows)
-        grid.ItemsSource = grid == FamilyGrid ? ModRows(groups, FoldsFor(grid)) : GridRows(groups, columns, headers, FoldsFor(grid));
+        grid.ItemsSource = GridRows(groups, columns, headers, _foldedSections);
         // UAN5: rows with cards new to the grid rise; a heading is keyed by what it is - its section, sub-section and name, never its counts (F7, R9: two
         // sections' "PREFIXES" are two keys) - so a re-cut, a narrower search or a fold moves nothing. RiseNew reads the rows in order, once each.
         string band = "", sub = "";
@@ -115,74 +114,10 @@ public partial class CompendiumView
                     sub = h.Name;
                     return "sub " + band + " / " + h.Name;
                 case GridHeader g: return "head " + band + " / " + sub + " / " + g.Title;
-                case ColumnsHead: return "columns " + band;
-                case GroupPair p:
-                    sub = p.LeftName.Length > 0 ? p.LeftName : p.RightName;
-                    return "pair " + band + " / " + sub;
-                case GroupHead h:
-                    sub = h.Name;
-                    return "group " + band + " / " + h.Name;
                 default: return row;
             }
         }
         Theme.Motion.RiseNew(grid, "compendium " + grid.Name, KeyOf);
-        if (grid == FamilyGrid) Dispatcher.BeginInvoke(() => PinSectionBand(FamilyGrid, FamilyStickyBand), DispatcherPriority.Loaded);
-    }
-
-    bool _stickyHooked;
-
-    /// <summary>
-    /// The section band pinned at the top of the Modifiers grid while it scrolls (Dillon 12-06 21:47 UTC: "It's just like a wall of text."; the lead's
-    /// brief: pinned as the price check's listing bands are, MainWindow.PriceCheck.cs listing-group-sticky).
-    /// CLAUDE-CHOICE(compendium-section-sticky): the grid's rows are virtualized (a band scrolled past is no longer drawn), so the band of the section at
-    /// the top is drawn again over the grid's top - the same band, its fold click too - and moved up by a render transform as the next section's band
-    /// comes, as listing-group-sticky moves its headings (no layout change) | IMPLIES: the top ~46 px of the grid always names the section in view;
-    /// the band in its own row shows when that row is at the top; a click on the pinned band folds that section.
-    /// </summary>
-    void HookSectionSticky()
-    {
-        if (_stickyHooked || FindChild<ScrollViewer>(FamilyGrid) is not { } viewer) return;
-        _stickyHooked = true;
-        viewer.ScrollChanged += (_, _) => PinSectionBand(FamilyGrid, FamilyStickyBand);
-    }
-
-    void PinSectionBand(ItemsControl grid, ContentControl pinned)
-    {
-        HookSectionSticky();
-        if (grid.ItemsSource is not List<object> rows || FindChild<ScrollViewer>(grid) is not { } viewer || FindChild<VirtualizingStackPanel>(grid) is not { } panel)
-        {
-            pinned.Visibility = Visibility.Collapsed;
-            return;
-        }
-        var shown = new List<(int Index, double Top, double Height)>();
-        foreach (UIElement child in panel.Children)
-        {
-            if (child is not FrameworkElement row || !row.IsVisible) continue;
-            var index = grid.ItemContainerGenerator.IndexFromContainer(row);
-            if (index < 0) continue;
-            shown.Add((index, row.TransformToAncestor(viewer).Transform(new Point()).Y, row.ActualHeight));
-        }
-        shown.Sort((a, b) => a.Index.CompareTo(b.Index));
-        var first = shown.FirstOrDefault(r => r.Top + r.Height > 0.5);
-        var bandAt = first.Height > 0 ? rows.FindLastIndex(first.Index, first.Index + 1, r => r is SectionBand) : -1;
-        // round 79: the section tab of the section at the top is underlined (CompendiumView.ModRows.cs)
-        if (grid == FamilyGrid) MarkCurrentSection(bandAt >= 0 && rows[bandAt] is SectionBand top ? top.Name : rows.OfType<SectionBand>().FirstOrDefault()?.Name);
-        // No band before the top row, or the top row is a band still whole in view: nothing pinned.
-        if (bandAt < 0 || (bandAt == first.Index && first.Top >= -0.5))
-        {
-            pinned.Visibility = Visibility.Collapsed;
-            return;
-        }
-        if (!ReferenceEquals(pinned.Content, rows[bandAt])) pinned.Content = rows[bandAt];
-        pinned.Width = viewer.ViewportWidth;
-        pinned.Visibility = Visibility.Visible;
-        // The next band pushes the pinned one up (its own 14 px margin above it; the pinned band's 14 px margin sits above the grid's top; round 79's band
-        // has no margin under it - its section's rows follow on in the same card).
-        var next = shown.FirstOrDefault(r => r.Index > first.Index && rows[r.Index] is SectionBand);
-        var height = Math.Max(0, pinned.ActualHeight - 14);
-        var move = pinned.RenderTransform as TranslateTransform ?? new TranslateTransform();
-        pinned.RenderTransform = move;
-        move.Y = next.Height > 0 ? Math.Min(0, next.Top + 14 - height - 8) : 0;
     }
 
     /// <summary>A grid's width changed (the window, the detail opening or closing): cut its rows again when the columns differ.</summary>
@@ -195,33 +130,23 @@ public partial class CompendiumView
 
     /// <summary>
     /// A click on a section's band folds it (its cards leave the list, the band stays) or opens it again.
-    /// CLAUDE-CHOICE(compendium-section-fold): a band folds or opens on a click, kept by the section's name; in the Modifiers grid every section of a
-    /// class opens folded but those he opened in that class while the app runs (CompendiumView.Modifiers.cs compendium-sections-start-folded), and
-    /// during a search a click toggles the search's folds only (compendium-search-opens-matches) | IMPLIES: a class's sections open one click at a
-    /// time; a picked card inside a section folded by a click closes its detail.
+    /// CLAUDE-CHOICE(compendium-section-fold): a band folds or opens on a click, kept by the section's name (the Skills grid's bands; the Modifiers page
+    /// has pills since round 151) | IMPLIES: a picked card inside a section folded by a click closes its detail.
     /// </summary>
     void SectionBand_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
         if (sender is not FrameworkElement { DataContext: SectionBand band } element) return;
         ItemsControl? grid = null;
         for (DependencyObject? up = element; up is not null && grid is null; up = System.Windows.Media.VisualTreeHelper.GetParent(up))
-            if (up == FamilyGrid || up == GemGrid) grid = (ItemsControl)up;
-            else if (up == FamilyStickyBand) grid = FamilyGrid;
-        var fromPinned = grid == FamilyGrid && element.IsDescendantOf(FamilyStickyBand);
+            if (up == GemGrid) grid = (ItemsControl)up;
         FinishFold(); // a click while a section still folds away: that fold is drawn done at once
-        if (FoldsFor(grid) is var folds && !folds.Remove(band.Name)) folds.Add(band.Name);
+        if (!_foldedSections.Remove(band.Name)) _foldedSections.Add(band.Name);
         void Refill()
         {
             if (grid?.Tag is (IReadOnlyList<CardGroup> groups, bool headers, int _)) FillGrid(grid, groups, headers);
-            // Folded from the pinned band: its own band is brought to the top, so the next section follows it.
-            if (fromPinned && FamilyGrid.ItemsSource is List<object> now && now.FindIndex(r => r is SectionBand b && b.Name == band.Name) is var at and >= 0
-                && FindChild<VirtualizingStackPanel>(FamilyGrid) is { } stack)
-                stack.BringIndexIntoViewPublic(at);
-            if (grid == FamilyGrid && _pickedFamily is { } picked && !GridCards(FamilyGrid).Contains(picked)) PickFamily(null);
         }
         // T166 (his pick A: "every fold and editor closes as smoothly as it opens"): a section opened rises in (RiseNew, FillGrid); one folded folds away.
-        if (grid is null || !folds.Contains(band.Name) || !FoldAway(grid, band.Name, Refill)) Refill();
-        if (grid == FamilyGrid) FamilyGrid.Focus(); // the keys work after a band's click, as after a card's (compendium-keys-open-section)
+        if (grid is null || !_foldedSections.Contains(band.Name) || !FoldAway(grid, band.Name, Refill)) Refill();
         e.Handled = true;
     }
 
@@ -338,11 +263,8 @@ public partial class CompendiumView
         return -1;
     }
 
-    /// <summary>
-    /// Brings the card at this place into view (the check runs' picked card; a card kept picked over a new search; a key or a click).
-    /// CLAUDE-CHOICE(compendium-scroll-under-band): in the Modifiers grid a card brought in at the top is moved down below the pinned section band (F6
-    /// of the fresh check: the band covered it) | IMPLIES: an Up arrow or a pick never leaves the picked card under the band.
-    /// </summary>
+    /// <summary>Brings the card at this place into view (the check runs' picked card; a card kept picked over a new search; a key or a click); in the
+    /// Modifiers ledgers, the row holding that modifier.</summary>
     void ScrollToCard(ItemsControl grid, int place)
     {
         if (grid.ItemsSource is not List<object> rows || place < 0) return;
@@ -350,17 +272,6 @@ public partial class CompendiumView
         if (row < 0) return;
         if (grid.ItemContainerGenerator.ContainerFromIndex(row) is FrameworkElement shown) shown.BringIntoView();
         else if (FindChild<VirtualizingStackPanel>(grid) is { } panel) panel.BringIndexIntoViewPublic(row);
-        if (grid != FamilyGrid) return;
-        Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, () =>
-        {
-            PinSectionBand(FamilyGrid, FamilyStickyBand);
-            if (FamilyStickyBand.Visibility != Visibility.Visible || FindChild<ScrollViewer>(FamilyGrid) is not { } viewer
-                || FamilyGrid.ItemContainerGenerator.ContainerFromIndex(row) is not FrameworkElement card) return;
-            var top = card.TransformToAncestor(viewer).Transform(new Point()).Y;
-            var move = FamilyStickyBand.RenderTransform is TranslateTransform t ? t.Y : 0;
-            var bandBottom = FamilyStickyBand.ActualHeight - 14 + move + 6;
-            if (top < bandBottom) viewer.ScrollToVerticalOffset(viewer.VerticalOffset - (bandBottom - top));
-        });
     }
 
     static T? FindChild<T>(DependencyObject parent) where T : DependencyObject
@@ -403,13 +314,9 @@ public partial class CompendiumView
     void Grid_KeyDown(object sender, KeyEventArgs e)
     {
         if (sender is not ItemsControl grid || grid.ItemsSource is not List<object> rows) return;
-        if (grid == FamilyGrid) { FamilyKeys(e); return; } // round 79: the two columns' own keys (CompendiumView.ModRows.cs)
+        if (grid == FamilyGrid) { FamilyKeys(e); return; } // the ledgers' own keys (CompendiumView.Ledgers.cs)
         var cards = rows.OfType<CardRow>().SelectMany(r => r.Cards).ToList();
-        if (cards.Count == 0 && e.Key != Key.Escape) // Escape still closes the detail below
-        {
-            if (grid == FamilyGrid) e.Handled = KeysOpenSection(e.Key); // every section folded: a key opens one (compendium-keys-open-section)
-            return;
-        }
+        if (cards.Count == 0 && e.Key != Key.Escape) return; // Escape still closes the detail below
         var columns = grid.Tag is (IReadOnlyList<CardGroup>, bool, int c) ? c : 1;
         object? picked = grid == FamilyGrid ? _pickedFamily : _pickedGem;
         var at = picked is null ? -1 : PlaceIn(grid, picked, grid == FamilyGrid ? _familyPlace : _gemPlace);
@@ -450,7 +357,7 @@ public partial class CompendiumView
         detail.Width = Math.Max(280, Math.Min(Math.Clamp(width / 3, 340, 600), room));
     }
 
-    /// <summary>The Modifiers pane has no detail beside its rows since round 79 (the tiers open under a row): only its left list is fitted.</summary>
+    /// <summary>The Modifiers pane has no detail beside its ledgers (the tiers open under a row): only its left list is fitted.</summary>
     void ModifiersPane_SizeChanged(object sender, SizeChangedEventArgs e)
     {
         if (ModifiersPane.ActualWidth > 0) ModsLeftColumn.Width = new GridLength(ModifiersPane.ActualWidth < 1300 ? 200 : 236);
