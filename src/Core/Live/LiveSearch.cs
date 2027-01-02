@@ -153,6 +153,15 @@ public sealed partial class LiveSearchService(Engine e)
     /// <summary>The live searches go through the trade site's page now (round 113's page times say so: the page's sockets are then the app's too).</summary>
     public bool ThroughPage => _throughPage;
 
+    /// <summary>Round 150: his session and the signed-in requests' client, for a Buy maps search sent as him (TradeClient.SearchAsync); null with no
+    /// session in the app's browser. The session is read fresh each time, as a live search reads it, and never kept.</summary>
+    public async Task<SignedSend?> SignedAsync()
+    {
+        string? session = null;
+        try { session = Session is null ? null : await Session(); } catch { }
+        return session is null ? null : new SignedSend(session, SignedClient);
+    }
+
     public event Action<LiveRun>? Changed;
     public event Action<LiveHit>? Found;
     /// <summary>A ping's Travel text changed (his Travel click was sent, went or was refused).</summary>

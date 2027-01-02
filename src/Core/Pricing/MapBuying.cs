@@ -286,6 +286,8 @@ public sealed record BuyResult(string League, SearchResult Search, List<Listing>
     public IReadOnlyList<int> SiteCounted { get; init; } = [];
     public IReadOnlyList<int> HereCounted { get; init; } = [];
     public int Retried { get; init; }
+    /// <summary>Round 150: the search went with his sign-in (the site takes bigger searches then).</summary>
+    public bool SignedIn { get; init; }
     /// <summary>Some asked hits are counted here, on the fetched listings: fewer may show than are listed.</summary>
     public bool Dropped => HereCounted.Count > 0;
     /// <summary>Round 129: the last press's own fetching stopped after its first 10 because the monitors' share had no room (buy-extra-fetch-share), before
@@ -310,6 +312,7 @@ public sealed record BuyResult(string League, SearchResult Search, List<Listing>
 /// 6 lines: 26, of 11: 31, two of 5 and 6: 41); 52 (one group of all 32 Waystone lines) and 62 (his search: groups of 5, 6 and 11) were refused as "too
 /// complex"; an "and" group of the two modifier counts below: 16. So a search's pools are split (SplitPools): the most telling ones the site counts while
 /// the search stays at 41 or under, the rest are counted here on the fetched listings, which are then fetched until 10 show (ShowAtLeast).
+/// Round 150: the site has scored searches higher since 12-29 (MapBuyer.SearchCost says how), and a search goes signed in when it can (MapBuyer.Signed).
 /// </summary>
 public sealed class MapBuyer(Engine e)
 {
@@ -330,41 +333,88 @@ public sealed class MapBuyer(Engine e)
     const int RoomSlackSec = 15;
 
     /// <summary>
-    /// CLAUDE-CHOICE(buy-complexity-41): a search is kept at the highest complexity seen answered (41) | IMPLIES: a search that would be 42 to 51 - where
-    /// the site's limit lies, not known closer - counts one pool fewer on the site than it might; a refusal is still tried again with one group fewer
-    /// (at most twice), so a limit lower than 41 when signed in or on another day costs a search, not the page.
+    /// Round 150 - Dillon 01-02 01:43 UTC: "I'm pretty certain that the waystone buying feature is bugged, and because I searched for waystones and it says
+    /// there are none, when in reality there are waystones im looking at the trade site." VERIFIED in his log 17:39:03 his time: the site refused "count
+    /// 10, and 1" (the Pack Size pool and # Modifiers) as "too complex ... Logging in will increase this limit"; the try again dropped the pool, not the
+    /// modifier count, and of the 40 cheapest of 100,000 Waystones fetched none had the Pack Size hits. VERIFIED in the same log: the site has scored searches
+    /// higher since 12-29 - the same stat groups answered at 16 on 12-28 and 80 on 12-30 - so round 99's model (below 41) no longer held.
+    /// The site's scores now (his log 12-30 to 01-01, Buy page searches): one "and" group of 1 line alone 60, "and 1, and n" 70 + 5n (n = 2, 3, 4), "count 5,
+    /// and 1" 95. So: the search's own filters 50, an "and" group 5 + 5 a line, a count group 10 + 5 a line (one point: count 5).
+    /// HYPOTHESIS: the totals boxes and the rarity add nothing of their own (the logged searches do not say which were set).
     /// </summary>
-    public const int MostComplexity = 41;
-    const int SearchCost = 10, GroupCost = 10;
+    public const int SearchCost = 50;
+    public static int CountCost(int lines) => 10 + 5 * lines;
+    public static int AndCost(int lines) => 5 + 5 * lines;
 
-    /// <summary>An "and" group of n lines: 6 for the two modifier counts (VERIFIED, 16 in all); HYPOTHESIS 4 and one a line (5 for one line).</summary>
-    static int AndCost(int n) => 4 + n;
+    /// <summary>
+    /// The site's complexity limit as the page plans a search to it, one for searches sent signed in and one for the rest, learned as the searches go:
+    /// an answered search's own number raises it to that; a refused one lowers it below the app's estimate of it.
+    /// CLAUDE-CHOICE(buy-limit-not-signed-in-115): planned at 115 when not signed in - between the highest answered (100, "and 4, count 3", 12-30) and
+    /// his refused search (120 by the estimate) | IMPLIES: a search of 105 to 115 is tried; if the site refuses it, it costs one search and the next is
+    /// planned lower for as long as the app runs.
+    /// CLAUDE-CHOICE(buy-limit-signed-in-200): planned at 200 when signed in - Path of Building 2's figure ("the trade site has a maximum complexity of 200
+    /// for each query", TradeQueryGenerator.lua:1068), not seen on the site | IMPLIES: signed in, two pools of his or a pool and the counts go to the site
+    /// at once; a lower real limit costs a refused search, then is learned.
+    /// </summary>
+    public sealed class SiteLimit(int plan, int highestAnswered)
+    {
+        public int Plan { get; private set; } = plan;
+        public int HighestAnswered { get; private set; } = highestAnswered;
+        public int? LowestRefused { get; private set; }
+        public void Answered(int complexity)
+        {
+            HighestAnswered = Math.Max(HighestAnswered, complexity);
+            Plan = Math.Max(Plan, complexity);
+        }
+        public void Refused(int estimate)
+        {
+            LowestRefused = Math.Min(LowestRefused ?? int.MaxValue, estimate);
+            Plan = Math.Min(Plan, estimate - 5);
+        }
+    }
+
+    /// <summary>The page's two limits, for as long as the app runs (the Buy page's searches run one at a time, on the window's thread).</summary>
+    public static readonly SiteLimit NotSignedIn = new(115, 100), SignedIn = new(200, 100);
+    /// <summary>Whether the last search went signed in (the summary above the Search button plans to that limit).</summary>
+    public static bool LastSigned { get; private set; }
+
+    /// <summary>Round 150: his sign-in for the page's Waystone searches (the window sets it from the live searches'; null on the command line).</summary>
+    public Func<Task<SignedSend?>>? Signed { get; init; }
 
     string SellersOr(string asked) => asked.Length > 0 ? asked : e.Settings.Pricing.SellersForChecks;
 
     /// <summary>The least modifiers a Waystone asked for has: the total hits asked, or the pools' hits together when more (each modifier adds to one pool).</summary>
     public static int LeastModifiers(WaystoneBuyAsk a) => Math.Max(a.TotalHits, a.Hits.Sum());
 
+    static int CountLines(WaystoneBuyAsk a) => (LeastModifiers(a) > 0 ? 1 : 0) + (a.Room ? 1 : 0);
+
+    /// <summary>The app's estimate of a Waystone search's complexity with these pools on the site (and the modifier counts when `counts`).</summary>
+    public static int Complexity(WaystoneBuyAsk a, IEnumerable<int> site, bool counts) =>
+        SearchCost + site.Sum(i => CountCost(WaystonePools.All[i].Keys.Count)) + (counts && CountLines(a) > 0 ? AndCost(CountLines(a)) : 0);
+
     /// <summary>
     /// Which asked pools the site counts and which are counted here: the pools in the order that tells the most (hits asked over the pool's lines: 2 of
-    /// Monster Rarity's 5 before 1 of Item Rarity's 11), each counted on the site while the search stays at MostComplexity or under. The modifier counts
-    /// (# Modifiers, # Empty Modifiers) go first when he asked for total hits or room, else after the pools when there is room for them.
+    /// Monster Rarity's 5 before 1 of Item Rarity's 11), each counted on the site while the search stays at the limit or under. The modifier counts
+    /// (# Modifiers, # Empty Modifiers) go first when he asked for total hits or room, else after the pools only when a pool is counted here and there is
+    /// room: round 150 - with every pool on the site, "# Modifiers at least the pools' hits" says nothing more (a modifier adds to one pool only).
     /// </summary>
-    public static (List<int> Site, List<int> Here, bool Counts) SplitPools(WaystoneBuyAsk a)
+    public static (List<int> Site, List<int> Here, bool Counts) SplitPools(WaystoneBuyAsk a) => SplitPools(a, (LastSigned ? SignedIn : NotSignedIn).Plan);
+
+    public static (List<int> Site, List<int> Here, bool Counts) SplitPools(WaystoneBuyAsk a, int limit)
     {
         var asked = Enumerable.Range(0, Math.Min(a.Hits.Count, WaystonePools.All.Count)).Where(i => a.Hits[i] > 0)
             .OrderByDescending(i => (double)a.Hits[i] / WaystonePools.All[i].Keys.Count).ThenBy(i => WaystonePools.All[i].Keys.Count).ToList();
-        var countLines = (LeastModifiers(a) > 0 ? 1 : 0) + (a.Room ? 1 : 0);
+        var countLines = CountLines(a);
         var used = SearchCost;
         var counts = false;
         if (countLines > 0 && (a.Room || a.TotalHits > a.Hits.Sum())) { used += AndCost(countLines); counts = true; }
         List<int> site = [], here = [];
         foreach (var i in asked)
         {
-            var cost = GroupCost + WaystonePools.All[i].Keys.Count;
-            if (used + cost <= MostComplexity) { site.Add(i); used += cost; } else here.Add(i);
+            var cost = CountCost(WaystonePools.All[i].Keys.Count);
+            if (used + cost <= limit) { site.Add(i); used += cost; } else here.Add(i);
         }
-        if (!counts && countLines > 0 && used + AndCost(countLines) <= MostComplexity) counts = true;
+        if (!counts && countLines > 0 && here.Count > 0 && used + AndCost(countLines) <= limit) counts = true;
         return (site, here, counts);
     }
 
@@ -372,10 +422,14 @@ public sealed class MapBuyer(Engine e)
     /// least the hits asked), and the modifier counts (at least LeastModifiers; one empty for Room) - the cheapest first, one listing a seller.</summary>
     public JsonObject WaystoneQuery(WaystoneBuyAsk a, IReadOnlyCollection<int>? sitePools = null, bool? modifierCounts = null)
     {
-        static JsonObject Min(int v) => new() { ["min"] = v };
         var split = SplitPools(a);
-        var pools = sitePools ?? split.Site;
-        var counts = modifierCounts ?? split.Counts;
+        return WaystoneQuery(a, SellersOr(a.Sellers), sitePools ?? split.Site, modifierCounts ?? split.Counts);
+    }
+
+    /// <summary>WaystoneQuery with the sellers, the site's pools and the counts given (round 150: the buy-split-check builds it with no engine).</summary>
+    public static JsonObject WaystoneQuery(WaystoneBuyAsk a, string sellers, IReadOnlyCollection<int> pools, bool counts)
+    {
+        static JsonObject Min(int v) => new() { ["min"] = v };
         var map = new JsonObject { ["map_tier"] = Min(Math.Max(1, a.Tier)) };
         string[] totals = ["map_rare_monsters", "map_magic_monsters", "map_iir", "map_packsize"];
         for (var i = 0; i < totals.Length && i < a.Totals.Count; i++)
@@ -391,7 +445,7 @@ public sealed class MapBuyer(Engine e)
         // Room: a corrupted Waystone takes no new modifier, so room asks for one not corrupted.
         var corrupted = a.Room ? "false" : a.Corrupted;
         if (corrupted.Length > 0) filters["misc_filters"] = new JsonObject { ["filters"] = new JsonObject { ["corrupted"] = new JsonObject { ["option"] = corrupted } } };
-        var q = new JsonObject { ["status"] = new JsonObject { ["option"] = SellersOr(a.Sellers) }, ["filters"] = filters };
+        var q = new JsonObject { ["status"] = new JsonObject { ["option"] = sellers }, ["filters"] = filters };
         var stats = new JsonArray();
         foreach (var i in pools.Where(i => i < a.Hits.Count && a.Hits[i] > 0))
             stats.Add(new JsonObject
@@ -429,33 +483,63 @@ public sealed class MapBuyer(Engine e)
         return j;
     }
 
-    /// <summary>The Waystone search made now, its pools split to the site's complexity (SplitPools); when the site still says it is too complex, made again
-    /// with one site group fewer (counted here instead), at most twice, then with no group at all.</summary>
+    /// <summary>One try of a Waystone search (the buy-split-check gives a made-up site instead): its query, the pools the site counts and those counted
+    /// here, whether it goes signed in, which try it is and the app's estimate of its complexity.</summary>
+    public delegate Task<BuyResult> WaystoneTry(JsonObject query, IReadOnlyList<int> site, IReadOnlyList<int> here, bool signed, int retried, int estimate);
+
+    /// <summary>The Waystone search made now: signed in when the app's browser has his session (round 150), its pools split to that limit (SplitPools).
+    /// When the site still says it is too complex it is made again with less, at most three times: first without the modifier counts (round 150: the
+    /// total hits are checked here on every listing anyway; room for another modifier is the site's alone, so a search asking it keeps them), then with
+    /// one site pool fewer (counted here instead, the counts back when they fit).</summary>
     public async Task<BuyResult> WaystonesAsync(WaystoneBuyAsk a, CancellationToken ct)
     {
-        var (site, here, counts) = SplitPools(a);
+        SignedSend? signed = null;
+        if (Signed is { } read) try { signed = await read(); } catch { }
+        var sellers = SellersOr(a.Sellers);
+        return await WaystonesAsync(a, sellers, signed is not null, NotSignedIn, SignedIn,
+            (q, site, here, asSigned, retried, estimate) => SearchAsync(q, KeepFor(a, here), ct, sellers, site, here, retried, asSigned ? signed : null, estimate));
+    }
+
+    // Room: a corrupted Waystone is never shown, whatever came back (the site's own filter asks it already; this holds it on the page as well)
+    // Round 125, Dillon 12-28 (a picture of Tier 15+, Rarity 3+, Effectiveness 2+, Total hits 7+: "10,000 listed - 0 shown"): "Is this configuration
+    // broken? Like I'm trying to use the 7 hits, but it's not working." VERIFIED in his log 10:26:11: the site was given Rarity and "# Modifiers at
+    // least 7" (complexity 27) and listed 10,000; the total hits were then never checked on the listings - only Effectiveness was. The total hits are
+    // now checked on every listing fetched as well, whatever the site was given: the site's modifier count is the site's, the pools' hits are ours.
+    public static Func<Listing, bool>? KeepFor(WaystoneBuyAsk a, IReadOnlyList<int> herePools) =>
+        herePools.Count > 0 || a.TotalHits > 0 || a.Room ? l => HasHits(l.Item, a.Hits, herePools, a.TotalHits) && !(a.Room && l.Item.Corrupted) : null;
+
+    /// <summary>WaystonesAsync's steps with the try given and the limits given (the buy-split-check runs them against a made-up site, no request sent).</summary>
+    public static async Task<BuyResult> WaystonesAsync(WaystoneBuyAsk a, string sellers, bool signed, SiteLimit notSigned, SiteLimit signedLimit, WaystoneTry attempt)
+    {
+        var limit = signed ? signedLimit : notSigned;
+        LastSigned = signed;
+        var (site, here, counts) = SplitPools(a, limit.Plan);
         for (var retried = 0; ; retried++)
         {
-            var sitePools = site.ToList();
-            var herePools = here.ToList();
-            // Room: a corrupted Waystone is never shown, whatever came back (the site's own filter asks it already; this holds it on the page as well)
-            // Round 125, Dillon 12-28 (a picture of Tier 15+, Rarity 3+, Effectiveness 2+, Total hits 7+: "10,000 listed - 0 shown"): "Is this configuration
-            // broken? Like I'm trying to use the 7 hits, but it's not working." VERIFIED in his log 10:26:11: the site was given Rarity and "# Modifiers at
-            // least 7" (complexity 27) and listed 10,000; the total hits were then never checked on the listings - only Effectiveness was. The total hits are
-            // now checked on every listing fetched as well, whatever the site was given: the site's modifier count is the site's, the pools' hits are ours.
-            bool Keep(Listing l) => HasHits(l.Item, a.Hits, herePools, a.TotalHits) && !(a.Room && l.Item.Corrupted);
+            var estimate = Complexity(a, site, counts);
             try
             {
-                return await SearchAsync(WaystoneQuery(a, sitePools, counts), herePools.Count > 0 || a.TotalHits > 0 || a.Room ? Keep : null, ct, SellersOr(a.Sellers),
-                    sitePools, herePools, retried);
+                var r = await attempt(WaystoneQuery(a, sellers, site, counts), [.. site], [.. here], signed, retried, estimate);
+                if (r.Search.Complexity is { } cx) limit.Answered(cx);
+                return r;
             }
-            // Room cannot be counted here (how many modifiers a Waystone can take is the site's), so a search asking it keeps its modifier counts.
             catch (TradeException ex) when (ex.Message.Contains("complex", StringComparison.OrdinalIgnoreCase) && retried < 3 && (site.Count > 0 || (counts && !a.Room)))
             {
-                if (site.Count > 0) { here.Add(site[^1]); site.RemoveAt(site.Count - 1); }
-                else counts = false; // the total hits are counted here then
-                Log.Info($"Buy page: the Waystone search was too complex for the site (try {retried + 1}); searching again with the site counting "
-                         + $"{(site.Count == 0 ? "no pool" : string.Join(", ", site.Select(i => WaystonePools.All[i].Short)))}{(counts ? " and the modifiers" : "")}.");
+                var wasSigned = signed;
+                // HYPOTHESIS: the site says "Logging in will increase this limit" only to a search it did not take as signed in (his 17:39 refusal, sent
+                // not signed in, said it); a session it does not know is then planned as not signed in from here on.
+                if (signed && ex.Message.Contains("Logging in", StringComparison.OrdinalIgnoreCase)) { signed = false; limit = notSigned; LastSigned = false; }
+                limit.Refused(estimate);
+                if (counts && !a.Room) counts = false;
+                else
+                {
+                    here.Add(site[^1]);
+                    site.RemoveAt(site.Count - 1);
+                    counts = CountLines(a) > 0 && (a.Room || Complexity(a, site, true) <= limit.Plan);
+                }
+                Log.Info($"Buy page: the Waystone search was too complex for the site (try {retried + 1}, the app's estimate {estimate}{(wasSigned ? ", sent signed in" : "")}); "
+                         + $"searching again with the site counting {(site.Count == 0 ? "no pool" : string.Join(", ", site.Select(i => WaystonePools.All[i].Short)))}"
+                         + $"{(counts ? " and the modifiers" : "")} - planned to {limit.Plan}{(signed ? " signed in" : " not signed in")}.");
             }
         }
     }
@@ -463,13 +547,15 @@ public sealed class MapBuyer(Engine e)
     public Task<BuyResult> TabletsAsync(TabletAsk a, string sellers, CancellationToken ct) =>
         SearchAsync(TabletQuery(a, sellers), l => !TabletStats.IsSpent(l.Item), ct, SellersOr(sellers), [], [], 0);
 
-    async Task<BuyResult> SearchAsync(JsonObject q, Func<Listing, bool>? keep, CancellationToken ct, string sellers, IReadOnlyList<int> site, IReadOnlyList<int> here, int retried)
+    async Task<BuyResult> SearchAsync(JsonObject q, Func<Listing, bool>? keep, CancellationToken ct, string sellers, IReadOnlyList<int> site, IReadOnlyList<int> here,
+        int retried, SignedSend? signed = null, int? estimate = null)
     {
         var league = e.Settings.League;
-        var search = await e.Trade.SearchAsync(league, q, ct);
-        var r = new BuyResult(league, search, [], sellers) { Keep = keep, SiteCounted = site, HereCounted = here, Retried = retried };
+        var search = await e.Trade.SearchAsync(league, q, ct, signed);
+        var r = new BuyResult(league, search, [], sellers) { Keep = keep, SiteCounted = site, HereCounted = here, Retried = retried, SignedIn = signed is not null };
         await MoreAsync(r, ct);
-        Log.Info($"Buy page search: {search.Total} listed, {r.Listings.Count} of the {r.Fetched} fetched shown{(here.Count > 0 ? $" ({string.Join(", ", here.Select(i => WaystonePools.All[i].Short))} counted here)" : "")}");
+        Log.Info($"Buy page search: {search.Total} listed, {r.Listings.Count} of the {r.Fetched} fetched shown{(here.Count > 0 ? $" ({string.Join(", ", here.Select(i => WaystonePools.All[i].Short))} counted here)" : "")}"
+                 + (estimate is { } est ? $"; complexity {search.Complexity?.ToString(CultureInfo.InvariantCulture) ?? "not given"} (the app's estimate {est}), {(signed is null ? "not signed in" : "sent signed in")}" : ""));
         return r;
     }
 

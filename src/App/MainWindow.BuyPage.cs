@@ -16,7 +16,11 @@ public partial class MainWindow
     {
         BuyPanel.Host = new BuyHost
         {
-            Buyer = new MapBuyer(_e),
+            // Round 150: the Waystone searches go with his trade site sign-in, read from the app's browser as the live searches read it (never in a check run)
+            Buyer = new MapBuyer(_e)
+            {
+                Signed = TestMode ? null : () => _live is null ? Task.FromResult<PoE2PriceTool.Net.SignedSend?>(null) : _live.SignedAsync(),
+            },
             Format = ex => _e.Format(ex),
             OpenSearch = OpenSearchInBrowser,
             Alike = key => _e.Stats.AlikeForMaps(key),

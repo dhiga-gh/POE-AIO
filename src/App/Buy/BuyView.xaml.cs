@@ -581,9 +581,14 @@ public partial class BuyView : UserControl
         Theme.Motion.RiseNew(grid, "buy " + grid.Name, r => r is BuyRow { Listing.Id: { Length: > 0 } id } ? id : r);
         ResultTitle.Text = _resultIsTablets ? "Tablets listed" : "Waystones listed";
         ResultCount.Text = $"{r.Search.Total:N0} listed - {r.Listings.Count} shown";
-        var counted = !_resultIsTablets && r.Dropped
-            ? $"The site counted {Names(r.SiteCounted)}{(r.Retried > 0 ? $" (it said too complex {r.Retried} time{(r.Retried == 1 ? "" : "s")}, so it was asked with less)" : "")}; {Names(r.HereCounted)} counted here, so fewer show than are listed. "
-            : "";
+        // Round 150, Dillon 01-02 01:43 UTC: "because I searched for waystones and it says there are none, when in reality there are waystones im looking at
+        // the trade site." With a pool counted here and none of the fetched having it, the page says it checked only those, not that there are none.
+        var tooComplex = r.Retried > 0 ? $" (it said too complex {r.Retried} time{(r.Retried == 1 ? "" : "s")}, so it was asked with less)" : "";
+        var signIn = r.SignedIn ? "" : "Signed in on the Item search page, the site takes bigger searches. ";
+        var counted = _resultIsTablets || !r.Dropped ? ""
+            : r.Listings.Count == 0 && r.Fetched > 0
+                ? $"None of the {r.Fetched} cheapest of the {r.Search.Total:N0} listed has the {Names(r.HereCounted)} hits asked: the site could not count {Names(r.HereCounted)} in this search{tooComplex}, so only the fetched ones were checked here - there may be Waystones with them further down. " + signIn
+                : $"The site counted {Names(r.SiteCounted)}{tooComplex}; {Names(r.HereCounted)} counted here, so fewer show than are listed. " + signIn;
         var leftOut = r.Listings.Count < r.Fetched ? $", {r.Fetched - r.Listings.Count} left out ({(_resultIsTablets ? "yours, or some uses spent" : "yours, or short of the hits")})" : "";
         var regex = TravelRegex;
         // Round 129, Dillon 12-28 (a picture of Tier 15+, Rarity 3+, Effectiveness 2+, Item Rarity 1+, "8,734 listed - 2 shown"): "Why does this only show 2
@@ -602,7 +607,7 @@ public partial class BuyView : UserControl
         OpenButton.IsEnabled = r.Search.Id.Length > 0 && !_host.Test;
         LiveButton.IsEnabled = r.Search.Id.Length > 0 && !_host.Test && _host.GoLive is not null;
         // what a live search of it watches: the pools the site counted; those counted here on the fetched listings are not checked on its finds
-        List<int> hereCounted = _resultAsk is { } ask ? MapBuyer.SplitPools(ask).Here : [];
+        List<int> hereCounted = _resultAsk is not null ? [.. r.HereCounted] : []; // round 150: as this search was made, after any try again
         LiveButton.ToolTip = "Puts this search in Item searches on the Item search page and starts it live"
                              + (hereCounted.Count == 0 ? "." : $" - it watches what the site counts; {Names(hereCounted)} (counted here on the fetched listings) {(hereCounted.Count == 1 ? "is" : "are")} not checked on what it finds.");
     }

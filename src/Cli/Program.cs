@@ -759,6 +759,7 @@ if (cmd == "guard-overlap-check") return await GuardOverlapCheck.RunAsync();
 if (cmd == "iron-sockets-check") return IronSocketsCheck.Run(); // round 115: the sockets the Greater Iron Rune price fills, on made-up items
 if (cmd == "made-weapon-check") return MadeWeaponCheck.Run(); // round 115b: a made weapon's damage per second, worked out as Path of Building does
 if (cmd == "update-others-check") return UpdateOthersCheck.Run([.. args.Skip(1)]); // round 147: the Update button leaves out the app's own children
+if (cmd == "buy-split-check") return await BuySplitCheck.RunAsync(); // round 150: the Waystone search against a made-up site that scores as the real one does
 
 Log.Line += line => { if (line.Contains(" WARN ")) Console.WriteLine(line); };
 var e = new Engine();

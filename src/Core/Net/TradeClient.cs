@@ -4,7 +4,15 @@ using System.Text.Json.Nodes;
 
 namespace PoE2PriceTool.Net;
 
-public sealed record SearchResult(string Id, int Total, List<string> Ids);
+public sealed record SearchResult(string Id, int Total, List<string> Ids)
+{
+    /// <summary>Round 150: the site's own "complexity" of the answered search (null when it gave none).</summary>
+    public int? Complexity { get; init; }
+}
+
+/// <summary>Round 150: his trade site sign-in as a Cookie header's text and the client that sends it (LiveSearchService.SignedAsync) - sent to
+/// pathofexile.com only, never written anywhere.</summary>
+public sealed record SignedSend(string Session, HttpClient Client);
 
 public sealed class TradeException(string message) : Exception(message);
 
@@ -126,13 +134,25 @@ public sealed class TradeClient(RequestGuard guard)
             .Select(l => J.Str(l, "id")).Where(id => id.Length > 0).ToList();
     }
 
-    public async Task<SearchResult> SearchAsync(string league, JsonObject query, CancellationToken ct = default)
+    /// <summary>A search; with `signed`, sent as him (his session, as the site's own page sends it when he is signed in) - round 150: the site takes
+    /// bigger searches then ("Query is too complex ... Logging in will increase this limit").</summary>
+    public async Task<SearchResult> SearchAsync(string league, JsonObject query, CancellationToken ct = default, SignedSend? signed = null)
     {
         var body = query.ToJsonString();
-        using var resp = await guard.SendAsync(Policies.Search, () => new HttpRequestMessage(HttpMethod.Post, $"{Site}/api/trade2/search/poe2/{Uri.EscapeDataString(league)}")
+        var url = $"{Site}/api/trade2/search/poe2/{Uri.EscapeDataString(league)}";
+        HttpRequestMessage Make()
         {
-            Content = new StringContent(body, Encoding.UTF8, "application/json"),
-        }, ct);
+            var m = new HttpRequestMessage(HttpMethod.Post, url) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+            if (signed is not null)
+            {
+                m.Headers.Add("Cookie", signed.Session);
+                m.Headers.Add("Origin", Site);
+                m.Headers.Add("X-Requested-With", "XMLHttpRequest");
+                m.Headers.Referrer = new Uri($"{Site}/trade2");
+            }
+            return m;
+        }
+        using var resp = await guard.SendAsync(Policies.Search, Make, ct, signed?.Client);
         var text = await resp.Content.ReadAsStringAsync(ct);
         using var doc = Parse(text, "search", resp);
         var root = doc.RootElement;
@@ -145,16 +165,20 @@ public sealed class TradeClient(RequestGuard guard)
         }
         if (root.TryGetProperty("error", out var err))
         {
-            Log.Detail($"trade search refused: {J.Str(err, "message")} - its stat groups: {Size()}");
+            Log.Detail($"trade search refused: {J.Str(err, "message")} - its stat groups: {Size()}{(signed is null ? "" : " (sent signed in)")}");
             throw new TradeException($"trade search: {J.Str(err, "message")} (HTTP {(int)resp.StatusCode})");
         }
         if (!resp.IsSuccessStatusCode) throw new TradeException($"trade search: HTTP {(int)resp.StatusCode}");
+        int? complexity = null;
         if (root.TryGetProperty("complexity", out var cx) && cx.ValueKind == JsonValueKind.Number)
-            Log.Detail($"trade search complexity {cx.GetRawText()} - its stat groups: {Size()}");
+        {
+            Log.Detail($"trade search complexity {cx.GetRawText()} - its stat groups: {Size()}{(signed is null ? "" : " (sent signed in)")}");
+            if (cx.TryGetInt32(out var n)) complexity = n;
+        }
         var ids = root.TryGetProperty("result", out var r) && r.ValueKind == JsonValueKind.Array
             ? r.EnumerateArray().Select(x => x.GetString() ?? "").Where(x => x.Length > 0).ToList()
             : [];
-        return new SearchResult(J.Str(root, "id"), J.Int(root, "total"), ids);
+        return new SearchResult(J.Str(root, "id"), J.Int(root, "total"), ids) { Complexity = complexity };
     }
 
     /// <summary>The listings behind a search's ids, ten to a request (the site's maximum).</summary>
