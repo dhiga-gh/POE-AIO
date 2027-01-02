@@ -27,7 +27,8 @@ public static partial class AgentTools
         "the numbers (his value, the listing's, the price).";
 
     /// <summary>An item's lines as the agent reads them (ItemJson's "lines"): text, kind, prefix or suffix, tier, the tier's roll range and its name.</summary>
-    internal static List<object> LinesOf(TradeItem it) => it.Mods.Where(m => m.Text.Length > 0 && m.Kind != "pseudo").Select(m =>
+    // Round 153: a granted skill's line (kind "skill", NotableMatcher.SkillLines) is left out - ItemJson gives the item's skills as grantedSkills.
+    internal static List<object> LinesOf(TradeItem it) => it.Mods.Where(m => m.Text.Length > 0 && m.Kind is not ("pseudo" or "skill")).Select(m =>
     {
         var prefixes = m.Tiers.Count(t => t.IsPrefix && t.Tier.Length > 0);
         var suffixes = m.Tiers.Count(t => !t.IsPrefix && t.Tier.StartsWith('S'));

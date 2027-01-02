@@ -2986,7 +2986,8 @@ public partial class MainWindow
             Group($"SUFFIXES {suffixes.Count} OF {n}", suffixes, always: true);
         }
         Group("MODIFIERS", unsided, always: false);
-        var rest = it.Mods.Where(x => x.Kind is not ("explicit" or "fractured" or "desecrated" or "crafted" or "implicit" or "enchant" or "rune")).Select(x => x.Text).ToList();
+        // Round 153: a granted skill's line (a price check's listing has one, NotableMatcher.AddSkillLines) is shown under its skills above, not again here.
+        var rest = it.Mods.Where(x => x.Kind is not ("explicit" or "fractured" or "desecrated" or "crafted" or "implicit" or "enchant" or "rune" or "skill")).Select(x => x.Text).ToList();
         if (rest.Count > 0)
         {
             card.Children.Add(new Border { Margin = new Thickness(4, 6, 4, 2), Child = Tx("OTHER LINES", 10, muted, bold: true) });

@@ -213,7 +213,8 @@ public partial class MainWindow
             var mod = item.Mods[i];
             // His search terms: AddTotals - but his "any one flat damage" line swapped in for a flat damage line is drawn here, in that line's place (round 135).
             if (mod.Kind == "pseudo" && !IsSlotFlatAny(mod)) continue;
-            if (cellsShown && mod.Kind is "implicit" or "rune" or "enchant") continue; // the item box's cells: AddItemFigures
+            // the item box's cells: AddItemFigures (round 153: a granted skill's line too, in its Granted skill cell)
+            if (cellsShown && mod.Kind is "implicit" or "rune" or "enchant" or "skill") continue;
             var side = IsAffixLine(mod) || IsSlotFlatAny(mod) ? LineSide(mod, i < copiedMods.Count ? copiedMods[i] : null) : "";
             (side == "P" ? prefixLines : side == "S" ? suffixLines : otherLines).Add(i);
         }
@@ -497,15 +498,37 @@ public partial class MainWindow
         Fill(Cell("Anointment", 1, 0), anointments, anointments.Count == 0 ? "none" : "", null, "", "");
         Fill(Cell("Corruption", 1, 1), corruptions, corruptions.Count > 0 ? "" : item.Corrupted ? "corrupted" : "not corrupted",
             item.Corrupted ? CheckBrush("VerdictWorse") : null, CorruptedGen, "+ Add corruption");
-        var skill = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 2) };
-        skill.Inlines.Add(new System.Windows.Documents.Run("GRANTED SKILL  ") { FontSize = 10.5, FontWeight = FontWeights.Medium, Foreground = muted });
-        skill.Inlines.Add(new System.Windows.Documents.Run(item.GrantedSkills.Count > 0 ? string.Join(", ", item.GrantedSkills) : "none")
+        // Round 153 (Dillon 01-02: "Some items have skills and it's variable. You've noted the skill here, but you haven't made it so that I can search for
+        // it."): a granted skill the trade site lists is a line of its own (kind "skill", NotableMatcher.SkillLines) with its box, its "Exact" and its ✎,
+        // as an augment's line; one the site does not list, and an item with no skill lines (a stash item), keep the plain words.
+        var skillLines = Lines(m => m.Kind == "skill" && m.StatId != null);
+        var plainSkills = item.Mods.Any(m => m.Kind == "skill")
+            ? item.Mods.Where(m => m.Kind == "skill" && m.StatId == null)
+                .Select(m => m.Text.StartsWith(NotableMatcher.GrantsSkillWords, StringComparison.Ordinal) ? m.Text[NotableMatcher.GrantsSkillWords.Length..] : m.Text).ToList()
+            : item.GrantedSkills.ToList();
+        if (skillLines.Count > 0)
         {
-            FontSize = 12, Foreground = item.GrantedSkills.Count > 0 ? CheckBrush("Mod") : faint,
-        });
-        Grid.SetRow(skill, 2);
-        Grid.SetColumnSpan(skill, 2);
-        cells.Children.Add(skill);
+            // CLAUDE-CHOICE(skill-cell-full-width): the Granted skill cell with lines is a cell as the others are (its name above its lines), across both
+            // columns as the plain one was | IMPLIES: the row is a line taller than the plain "GRANTED SKILL  ..." line it replaces.
+            var skillCell = Cell("Granted skill", 2, 0);
+            Grid.SetColumnSpan(skillCell, 2);
+            skillCell.Margin = new Thickness(0, 0, 0, 4);
+            Fill(skillCell, skillLines, "", null, "", "");
+            if (plainSkills.Count > 0)
+                skillCell.Children.Add(new TextBlock { Text = string.Join(", ", plainSkills), FontSize = 12, Foreground = CheckBrush("Mod"), TextWrapping = TextWrapping.Wrap });
+        }
+        else
+        {
+            var skill = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 2) };
+            skill.Inlines.Add(new System.Windows.Documents.Run("GRANTED SKILL  ") { FontSize = 10.5, FontWeight = FontWeights.Medium, Foreground = muted });
+            skill.Inlines.Add(new System.Windows.Documents.Run(plainSkills.Count > 0 ? string.Join(", ", plainSkills) : "none")
+            {
+                FontSize = 12, Foreground = plainSkills.Count > 0 ? CheckBrush("Mod") : faint,
+            });
+            Grid.SetRow(skill, 2);
+            Grid.SetColumnSpan(skill, 2);
+            cells.Children.Add(skill);
+        }
         stack.Children.Add(Part(cells));
         return true;
     }

@@ -246,6 +246,10 @@ public sealed class BaseTracker(Engine e)
         // the text; null for any other line.
         string? OwnKindId(AffixSpec a)
         {
+            // Round 153: a granted skill's line sent from the price check (MainWindow.CreateBase, NotableMatcher.SkillLines) searches its own "skill." id,
+            // at least its level as the price check asked it.
+            if (a.StatId is { } skillId && skillId.StartsWith(PoE2PriceTool.Pricing.NotableMatcher.SkillIdPrefix, StringComparison.Ordinal) && e.Stats.HasId(skillId))
+                return skillId;
             var prefix = a.Generation switch { "augment" => "rune.", "corrupted" => "enchant.", _ => null };
             if (prefix is null) return null;
             if (a.StatId is { } given && given.StartsWith(prefix, StringComparison.Ordinal) && e.Stats.HasId(given)) return given;

@@ -2153,7 +2153,8 @@ public partial class MainWindow : Window
         }
         Group("MODIFIERS", unsided, always: false);
         // Lines of kinds the boxes above do not hold (sanctified, utility, a rune's own lines), so nothing on the item is left out.
-        var rest = it.Mods.Where(m => m.Kind is not ("explicit" or "fractured" or "desecrated" or "crafted" or "implicit" or "enchant") && !BondedHidden(m.Text)).Select(m => m.Text).ToList();
+        // Round 153: a granted skill's line (NotableMatcher.SkillLines) is in the Granted skill box above, not again here.
+        var rest = it.Mods.Where(m => m.Kind is not ("explicit" or "fractured" or "desecrated" or "crafted" or "implicit" or "enchant" or "skill") && !BondedHidden(m.Text)).Select(m => m.Text).ToList();
         if (rest.Count > 0)
         {
             card.Children.Add(StashText("OTHER LINES", 11, muted, FontWeights.Medium, new Thickness(4, 0, 4, 3)));

@@ -16,7 +16,8 @@ using PoE2PriceTool.Pricing;
 /// it (SearchText, the site's lists the app keeps). Builds the query only: no trade search is sent.
 /// query --fixture &lt;file&gt;: each check of a price check fixture (POE2PT_CHECK_FIXTURE's file: copiedText, measures, listings) graded as the listings
 /// column grades it (ListingGrades.Grade) - each listing's group, its counts, its gold-star lines beside the item's (T54) and its silver-star count (T55).
-/// Reads the file only: no trade search is sent. Each check's two prices (TwoPrices) come after its listings.
+/// Reads the file only: no trade search is sent. Each check's two prices (TwoPrices) come after its listings. A check's "tick": [tick keys] ticks its
+/// lines as the page's boxes do (round 153).
 /// query --log &lt;checks.jsonl&gt;: each logged check's listings as it graded them, priced again by TwoPrices beside the price it logged. Reads the file only.
 /// query ... --stash-run: as a stash tabs' "Price check" run prices it, not one item asked about (PriceOptions.OneItem off).
 /// query ... --sockets &lt;n&gt;: the item with n sockets set on the page, as its − / + and "+ Add socket" set them (the App's SetSockets: Sockets n,
@@ -124,7 +125,8 @@ static class QueryCommand
         foreach (var t in e.Pricer.TotalsOn(item, o))
             Console.WriteLine($"PSEUDO-ROW {((t.Resistance ? askedIds.Contains(t.Id) : totals.Contains(t.Id)) ? "[x]" : "[ ]")} {t.Text.Replace("#", t.Sum.ToString("0.#", CultureInfo.InvariantCulture))}"
                               + $" | {t.Lines} line(s), {t.FromImplicit.ToString("0.#", CultureInfo.InvariantCulture)} from the implicit | {t.Id} | its lines' keys {string.Join(",", t.Keys)}{(t.Resistance ? " | a resistance total (T81)" : "")}");
-        // Each line as the page draws its box: a box when it is an affix, a pseudo line, a corruption's or augment's (T58) or searched; ticked when searched.
+        // Each line as the page draws its box: a box when it is an affix, a pseudo line, a corruption's or augment's (T58), a granted skill's (round 153,
+        // NotableMatcher.IsOwnKindLine) or searched; ticked when searched.
         var keys = planned.Keys.ToHashSet(StringComparer.Ordinal);
         foreach (var mod in item.Mods)
         {
@@ -209,7 +211,11 @@ static class QueryCommand
             var listings = new List<Listing>();
             if (c.TryGetProperty("listings", out var ls))
                 foreach (var r in ls.EnumerateArray())
-                    if (Listing.Parse(r) is { } listing) listings.Add(listing);
+                    if (Listing.Parse(r) is { } listing)
+                    {
+                        NotableMatcher.AddSkillLines(listing.Item, e.Stats); // round 153: its granted skills as lines, as the price check's listings get them
+                        listings.Add(listing);
+                    }
             var measures = new List<Measure>();
             if (c.TryGetProperty("measures", out var ms))
                 foreach (var m in ms.EnumerateArray())
@@ -221,7 +227,9 @@ static class QueryCommand
                               + string.Join("; ", stars.Select(s => $"{e.Stats.TextForKey(s.Key)}={s.Value}")));
             // Round 74: a check's "exact": [tick keys] are the lines he pressed Exact on (gold-tier-miss).
             var exact = c.TryGetProperty("exact", out var ex) ? ex.EnumerateArray().Select(x => x.GetString() ?? "").ToHashSet(StringComparer.Ordinal) : null;
-            var asked = PriceOptions.Default with { OneItem = true, Normalized = true, Exact = exact };
+            // Round 153: a check's "tick": [tick keys] are the lines he ticked on its page ("skill.cast_on_minion_death"), as the query's --tick.
+            var ticks = c.TryGetProperty("tick", out var tk) ? tk.EnumerateArray().Select(x => x.GetString() ?? "").ToHashSet(StringComparer.Ordinal) : null;
+            var asked = PriceOptions.Default with { OneItem = true, Normalized = true, Exact = exact, Add = ticks };
             // Round 89: a check's "figureBoxes": {"pdps": 606, "dps": 667} are the At least boxes as his page holds them (null = emptied); with no
             // "measures" the measures are the pricer's own (Planned, nothing sent), so the boxes' numbers and bases are graded as his page grades them.
             if (c.TryGetProperty("figureBoxes", out var fb) && fb.ValueKind == JsonValueKind.Object)

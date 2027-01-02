@@ -16,7 +16,8 @@ public static partial class CopiedItemReader
     /// <summary>The item in the trade site's terms, and the lines no trade stat matched (shown, never searched).</summary>
     public sealed record Result(TradeItem Item, List<string> Unmatched)
     {
-        /// <summary>For each of Item.Mods, in the same order: the copied lines it was made from - one, or two or more of one stat added up (MergeLines).</summary>
+        /// <summary>For each of Item.Mods, in the same order: the copied lines it was made from - one, or two or more of one stat added up (MergeLines).
+        /// The granted skills' lines (round 153) come after all of these and have none.</summary>
         public List<List<LinePart>> Parts { get; init; } = [];
         /// <summary>What the copy had that the app's lists do not know (release day, Dillon 12-06 09:48): its base, unique, class, currency, lines -
         /// still priced with what is known, and written to learned-from-copies.json (LearnedItems.Record).</summary>
@@ -159,7 +160,12 @@ public static partial class CopiedItemReader
             UsesLeft = PoE2PriceTool.Pricing.TabletStats.UsesIn(c.RawText),
             Identified = c.Identified,
             Corrupted = c.Corrupted,
-            Mods = mods,
+            // Round 153: the skills it grants as lines of their own, after its copied lines (Parts covers those alone, in their order), each with its box on
+            // the page (NotableMatcher.SkillLines). Dillon 01-02 (round 153): "Some items have skills and it's variable. You've noted the skill here, but
+            // you haven't made it so that I can search for it."
+            // CLAUDE-CHOICE(skill-line-not-new): a granted skill the site's list does not hold is not one of the copy's new lines (NewThings, the record
+            // of new things) nor an unmatched line | IMPLIES: it is shown as before, in its cell with no box, and is not written to learned-from-copies.json.
+            Mods = [.. mods, .. PoE2PriceTool.Pricing.NotableMatcher.SkillLines(c.GrantedSkills, e.Stats)],
             // Round 60: a copied Waystone's numbers (Monster Rarity, Effectiveness, Item Rarity), as a listing's properties are kept.
             Properties = c.BaseType.Contains("Waystone", StringComparison.Ordinal) || c.TypeLine.Contains("Waystone", StringComparison.Ordinal)
                 ? PoE2PriceTool.Pricing.WaystoneStats.PropertiesOf(c.RawText) : [],

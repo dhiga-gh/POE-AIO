@@ -1030,7 +1030,8 @@ public partial class MainWindow
             // His augment's or corruption's line has a box of its own key (NotableMatcher.TickKey: its own id), apart from an explicit line of its stat.
             CheckBox? box = null;
             // T58 (Dillon 12-07 16:0x UTC: "i was testing with the vile robe which is corrupted and then it showed me items that do not have that corruption"):
-            // the item's own corruption and augment lines get a box too (NotableMatcher.IsOwnKindLine), ticked when its search holds them.
+            // the item's own corruption and augment lines get a box too (NotableMatcher.IsOwnKindLine), ticked when its search holds them; round 153, its
+            // granted skill's line too (drawn in the Granted skill cell, unticked until he ticks it).
             // 6a / 6c: a unique's implicit lines too (NotableMatcher.UniqueImplicit, CLAUDE-CHOICE(unique-implicit-box)) - unticked unless its search uses it,
             // and a key line he unticked keeps its box, so Commit keeps it out of the next "Search again".
             if (mod.StatId != null && (affix || mod.Kind == "pseudo" || NotableMatcher.IsOwnKindLine(mod) || (item.Rarity == "Unique" && mod.Kind == "implicit")
@@ -2489,7 +2490,11 @@ public partial class MainWindow
         else Group($"{(it.Rarity == "Unique" ? "Unique modifiers" : "Modifiers")} {affixes.Count}", affixes, !waystone && affixes.Any(m => m.Tiers.Count > 0));
         // CLAUDE-CHOICE(listing-other-lines): the listing's implicit, augment and enchant lines in a last small group, so no line of it is left out (01l's
         // cards show none) | IMPLIES: a card with an implicit or a rune is a group taller.
-        if (it.Mods.Where(m => !IsAffixLine(m) && m.Kind != "pseudo" && !BondedHidden(m.Text)).ToList() is { Count: > 0 } others) Group("Implicit, augments and enchants", others, false);
+        // CLAUDE-CHOICE(listing-card-skill-line): round 153, a listing's granted skill line (NotableMatcher.AddSkillLines) is in this group too, the group then
+        // named "Implicit, augments, enchants and skills" | IMPLIES: each card shows the listing's skill and its level, ticked or not (the card showed
+        // no granted skill before).
+        if (it.Mods.Where(m => !IsAffixLine(m) && m.Kind != "pseudo" && !BondedHidden(m.Text)).ToList() is { Count: > 0 } others)
+            Group(others.Any(m => m.Kind == "skill") ? "Implicit, augments, enchants and skills" : "Implicit, augments and enchants", others, false);
         // Each measured line beside yours (01l: "▼ +71% total Elemental Resistance  yours 78"): an icon and coloured text (Dillon 12-06 03:26: "So like
         // red would be like a lower tier than yours. Green would be a higher tier than yours. And then gray could just be like same tier sort of thing.").
         // Since round 50 a modifier line's colour is its tier's, as those words say (Dillon 12-15 18:30 UTC: "your calculation for as good is based on
@@ -2953,7 +2958,11 @@ public partial class MainWindow
                     var listings = new List<Listing>();
                     if (c.TryGetProperty("listings", out var ls))
                         foreach (var r in ls.EnumerateArray())
-                            if (Listing.Parse(r) is { } listing) listings.Add(listing);
+                            if (Listing.Parse(r) is { } listing)
+                            {
+                                NotableMatcher.AddSkillLines(listing.Item, _e.Stats); // round 153: its granted skills as lines, as a search's listings get them
+                                listings.Add(listing);
+                            }
                     var measures = new List<Measure>();
                     if (c.TryGetProperty("measures", out var ms))
                         foreach (var m in ms.EnumerateArray())

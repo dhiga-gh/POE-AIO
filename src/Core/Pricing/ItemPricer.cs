@@ -62,7 +62,8 @@ public sealed record SearchLog(string League, string Id, JsonObject Query, int T
 /// Pseudo: the trade site's total the measure is ("pseudo.pseudo_total_elemental_resistance"), when it is one - a total he ticked or a search term he
 /// added (Dillon 12-06 05:09: "total chaos resistance as a search term"); an item with his search term for it counts at the term's own value.
 /// Kind: a corruption's or an augment's line ("enchant", "rune") - only the item's lines of that kind count on it, so a listing's explicit line of the
-/// same stat is never read as the corruption (T58, Dillon 12-07 16:0x UTC: "it showed me items that do not have that corruption").
+/// same stat is never read as the corruption (T58, Dillon 12-07 16:0x UTC: "it showed me items that do not have that corruption"). "skill": a granted
+/// skill's line (round 153), measured on the listing's line of that skill - its level.
 /// </summary>
 public sealed record Measure(string Name, IReadOnlyDictionary<string, double> Keys, string Figure = "", bool AnyKind = false, string Pseudo = "", string Kind = "")
 {
@@ -101,7 +102,8 @@ public sealed record NotGroup(IReadOnlyList<NotLine> Lines, IReadOnlyList<string
 
 /// <summary>One notable line found on an item: what it is, the id the comparison searches, its tier, the least a compared item must have,
 /// its value, and the trade-site total it is compared through (Pseudo, Times) when it has one.</summary>
-/// OwnKind: an augment's or a corruption's line he added (NotableMatcher.HandAdded), searched by its own "rune." or "enchant." id.
+/// OwnKind: an augment's or a corruption's line he added (NotableMatcher.HandAdded), searched by its own "rune." or "enchant." id; or the item's own
+/// augment, corruption or granted skill (its "skill." id, round 153).
 /// AtMost: Floor is the most a compared item may have - a line below 0 in the site's numbers ("-10% increased X"), better the further below (F5).
 /// Exact: he pressed "Exact" on it, so Floor is its own whole number (PriceOptions.Exact).
 public sealed record MatchedAffix(string Text, string StatId, int Tier, double? Floor, bool MatchBase, double? Value = null, string? Pseudo = null, double Times = 1,
@@ -322,19 +324,64 @@ public static class NotableMatcher
     /// UTC: "i was testing with the vile robe which is corrupted and then it showed me items that do not have that corruption"): an enchant that is not an
     /// anointment ("Allocates ...") or a rune line, with a trade id. Its box on the page is ticked and unticked by its own id (TickKey), as his own are.
     /// </summary>
+    /// Round 153: a skill the item grants is one more of these (kind "skill", SkillLines), searched by the site's "skill." id - Dillon 01-02 (round 153),
+    /// of a rare amulet's "Grants Skill: Level 18 Cast on Minion Death": "Some items have skills and it's variable. You've noted the skill here, but you
+    /// haven't made it so that I can search for it."
     public static bool IsOwnKindLine(ItemMod mod) =>
-        !mod.ByYou && mod.StatId != null && (mod.Kind == "rune" || (mod.Kind == "enchant" && !mod.Text.StartsWith("Allocates ", StringComparison.Ordinal)));
+        !mod.ByYou && mod.StatId != null
+        && (mod.Kind is "rune" or "skill" || (mod.Kind == "enchant" && !mod.Text.StartsWith("Allocates ", StringComparison.Ordinal)));
 
     /// <summary>
     /// The key a line is ticked and unticked by (PriceOptions.Add / Remove, PriceResult.Used, the page's boxes): its stat key ("stat_3372524247"), but
     /// for an augment's or a corruption's line - one he added, or the item's own (IsOwnKindLine, T58) - its own id ("enchant.stat_3372524247"): the
     /// lead's round 9 fix: adding one never re-ticks an explicit line of the stat he unticked, and unticking that explicit line never unticks his augment.
+    /// A granted skill's line the same: its own id ("skill.cast_on_minion_death").
     /// </summary>
     public static string TickKey(ItemMod mod) => IsHandAdded(mod) || IsOwnKindLine(mod) ? mod.StatId! : mod.StatKey;
 
-    /// <summary>The tick key of a compared line by its search id: its own id for a rune's or an enchant's ("rune.stat_..."), else its stat key.</summary>
+    /// <summary>The tick key of a compared line by its search id: its own id for a rune's, an enchant's or a granted skill's ("rune.stat_...",
+    /// "skill.mana_drain"), else its stat key.</summary>
     public static string TickKeyOf(string statId) =>
-        statId.StartsWith("rune.", StringComparison.Ordinal) || statId.StartsWith("enchant.", StringComparison.Ordinal) ? statId : statId[(statId.IndexOf('.') + 1)..];
+        statId.StartsWith("rune.", StringComparison.Ordinal) || statId.StartsWith("enchant.", StringComparison.Ordinal) || statId.StartsWith(SkillIdPrefix, StringComparison.Ordinal)
+            ? statId : statId[(statId.IndexOf('.') + 1)..];
+
+    /// <summary>The trade site's ids of its "Skill" group ("skill.cast_on_minion_death": "Grants Skill: Level # Cast on Minion Death").</summary>
+    public const string SkillIdPrefix = "skill.";
+
+    /// <summary>The words a granted skill's line starts with, as the game and the site write it; CopiedItem.GrantedSkills and TradeItem.GrantedSkills
+    /// hold the rest ("Level 18 Cast on Minion Death").</summary>
+    public const string GrantsSkillWords = "Grants Skill: ";
+
+    /// <summary>
+    /// The item's granted skills as lines of their own, kind "skill" (round 153): "Grants Skill: Level 18 Cast on Minion Death", searched by the site's id
+    /// for the words with the number made # ("Grants Skill: Level # Cast on Minion Death" -> "skill.cast_on_minion_death"), so the line's value is the
+    /// skill's level and a search asks "this skill at level N or more". A skill the site's list does not hold gets no id: it stays a plain line with no
+    /// box. skills: the words after "Grants Skill: " (CopiedItem.GrantedSkills, TradeItem.GrantedSkills).
+    /// CLAUDE-CHOICE(skill-first-id): a skill whose words the site lists under two ids (two "Lightning Bolt" entries) is searched by the first the stat
+    /// index gives (the site's own order) | IMPLIES: the other id's listings are not found by a ticked skill line, and are not measured on it.
+    /// </summary>
+    public static List<ItemMod> SkillLines(IEnumerable<string> skills, StatIndex? stats)
+    {
+        var lines = new List<ItemMod>();
+        foreach (var skill in skills)
+        {
+            var text = GrantsSkillWords + skill.Trim();
+            var id = stats?.IdsFor(StatIndex.Pattern(text))?.FirstOrDefault(x => x.StartsWith(SkillIdPrefix, StringComparison.Ordinal));
+            lines.Add(new ItemMod { Kind = "skill", Text = text, StatId = id });
+        }
+        return lines;
+    }
+
+    /// <summary>
+    /// A trade listing's granted skills put on it as lines (SkillLines), once - the listing then has the same skill line his copied item has, so a ticked
+    /// skill line is measured level against level (Measure.Kind "skill"). Done where the listings come in with the stat index at hand: the price check's
+    /// searches (ItemPricer.RunAsync) and the check runs' fixtures. Nothing when the item has no granted skill or has its skill lines already.
+    /// </summary>
+    public static void AddSkillLines(TradeItem item, StatIndex? stats)
+    {
+        if (stats is null || item.GrantedSkills.Count == 0 || item.Mods.Any(m => m.Kind == "skill")) return;
+        item.Mods.AddRange(SkillLines(item.GrantedSkills, stats));
+    }
 
     /// <summary>
     /// The item's corruption and augment lines its search holds, each by its own id ("rune." / "enchant."):
@@ -350,6 +397,8 @@ public static class NotableMatcher
     /// CLAUDE-CHOICE(own-kind-normalized): the item's own corruption or augment asks similarPercent (90%) of its value in the normalized and the tier-floor
     /// prices alike (the brief's "at the normalized value"), its own value in the "as is" price; a line below 0 asks "at most" that (-9 for -10, F5) |
     /// IMPLIES: no tier floor is looked up for it.
+    /// Round 153: the item's granted skill (kind "skill") as its own augment: searched only while he has it ticked, by its level, the same floor.
+    /// CLAUDE-CHOICE(own-skill-unticked): a granted skill's line starts unticked | IMPLIES: no price changes until he ticks it.
     /// </summary>
     public static IEnumerable<MatchedAffix> HandAdded(TradeItem item, Settings settings, StatIndex stats, PriceOptions o)
     {
@@ -359,7 +408,7 @@ public static class NotableMatcher
             var key = TickKey(mod);
             if (o.Remove?.Contains(key) == true) continue;
             var own = IsOwnKindLine(mod);
-            if (own && mod.Kind == "rune" && o.Add?.Contains(key) != true) continue;
+            if (own && mod.Kind is "rune" or "skill" && o.Add?.Contains(key) != true) continue;
             var text = stats.TextForKey(mod.StatKey) ?? mod.Text;
             var full = o.IsExact(key);
             // F5: a line below 0 in the site's numbers ("-10% increased X") is better the further below 0, so it asks "at most" (as Engine's
@@ -1617,7 +1666,9 @@ public sealed class ItemPricer(Engine e)
                 // A line he added by hand on the page (Dillon 12-06 03:26: "what if it also had 30% fire res") is searched as one he ticked.
                 why = mod.ByYou ? (mod.Kind == "pseudo" ? "a pseudo modifier you added" : "added by you")
                     // T58: the item's own corruption (ticked from the start, own-corruption-ticked) or an augment he ticked, by its own id.
+                    // Round 153: its granted skill, ticked by him (own-skill-unticked), by its skill id and level.
                     : NotableMatcher.IsOwnKindLine(mod) ? (mod.Kind == "rune" ? "its augment, ticked by you (searched by its rune id)"
+                        : mod.Kind == "skill" ? "its granted skill, ticked by you (searched by its skill id and level)"
                         : o.Add?.Contains(key) == true ? "its corruption, ticked by you (searched by its enchant id)" : "its corruption (searched by its enchant id)")
                     : !unique && inTotal.TryGetValue(key, out var total) ? total
                     : o.ResOwn?.Contains(key) == true ? "ticked by you: searched on its own, beside any total"
@@ -1650,7 +1701,9 @@ public sealed class ItemPricer(Engine e)
             else if (mod.Kind == "pseudo") why = "a pseudo modifier: this kind of price makes no search it can go in";
             // T58: the item's own augment (unticked from the start) or a corruption not searched (its item was not searched).
             else if (NotableMatcher.IsOwnKindLine(mod) && !NotableMatcher.Counts(mod, e.Settings))
-                why = mod.Kind == "rune" ? "an augment: tick it to search it by its rune id" : "a corruption: tick it to search it by its enchant id";
+                why = mod.Kind == "rune" ? "an augment: tick it to search it by its rune id"
+                    : mod.Kind == "skill" ? "a granted skill: tick it to search it by its skill id and level"
+                    : "a corruption: tick it to search it by its enchant id";
             else if (!NotableMatcher.Counts(mod, e.Settings) && !NotableMatcher.IsHandAdded(mod))
                 why = mod.Kind switch
                 {
@@ -1829,7 +1882,7 @@ public sealed class ItemPricer(Engine e)
         // The line's own kind when it is searched as that kind: his augment or corruption, or a unique's implicit (6a) - measured on that kind only.
         var idKind = m.StatId[..m.StatId.IndexOf('.')];
         var byKind = m.OwnKind || idKind == "implicit";
-        var word = idKind switch { "enchant" => "corruption", "rune" => "augment", _ => idKind };
+        var word = idKind switch { "enchant" => "corruption", "rune" => "augment", "skill" => "granted skill", _ => idKind };
         // F5: a line below 0 asks "at most" (rounded up to 0.1, so its own value is found).
         var value = m.Floor is not { } floor ? new JsonObject() : m.AtMost ? new JsonObject { ["max"] = Math.Ceiling(floor * 10) / 10 } : m.Exact ? MinWhole(floor) : Min(floor);
         var shown = m.Floor is { } f ? m.AtMost ? "≤" + f.ToString("0.#", CultureInfo.InvariantCulture) : f.ToString("0.#", CultureInfo.InvariantCulture) + "+" : "#";
@@ -2989,7 +3042,11 @@ public sealed class ItemPricer(Engine e)
             var fetched = new List<Listing>();
             for (var page = 0; page < (own.Count > 0 || asGood is not null ? OwnCheckPages : 1) && page * 10 < search.Ids.Count; page++)
             {
-                fetched.AddRange(await e.Trade.FetchAsync(search, search.Ids.Skip(page * 10).Take(10), ct));
+                var read = await e.Trade.FetchAsync(search, search.Ids.Skip(page * 10).Take(10), ct);
+                // Round 153: each listing's granted skills as lines (NotableMatcher.AddSkillLines), before any of them is measured, so a ticked skill
+                // line is compared with the listing's own level of that skill.
+                foreach (var listing in read) NotableMatcher.AddSkillLines(listing.Item, e.Stats);
+                fetched.AddRange(read);
                 var like = fetched.Where(l => !Own(l) && !Mine(l) && Reaches(l)).ToList();
                 if ((own.Count == 0 || like.Count >= e.Settings.Pricing.SkipCheapest + e.Settings.Pricing.SampleSize)
                     && (asGood is null || asGood(like) >= TwoPrices.AsGoodWanted)) break;
