@@ -107,6 +107,10 @@ public sealed class CheckEntry : INotifyPropertyChanged
     public HashSet<string> ResOwn { get; } = new(StringComparer.Ordinal);
     /// <summary>The lines and totals he pressed "Exact" on, by tick key (round 56, PriceOptions.Exact, MainWindow.ExactLines.cs).</summary>
     public HashSet<string> Exact { get; } = new(StringComparer.Ordinal);
+    /// <summary>Round 154: his OR groups on this item's page, each its lines by tick key and its own box (PriceOptions.Or, MainWindow.ExactLines.cs).
+    /// Dillon 01-02 (round 154): "And then my thought is that like it does nested. So then it basically like maybe the line becomes OR, and then it puts
+    /// the current one as like a sort of indented one to it."</summary>
+    public List<OrLines> OrGroups { get; } = [];
     /// <summary>His own numbers for the totals the page offers, by pseudo id (round 56, the totals' slider, PriceOptions.TotalValues).</summary>
     public Dictionary<string, double> TotalValues { get; } = new(StringComparer.Ordinal);
     /// <summary>
@@ -180,7 +184,8 @@ public sealed class CheckEntry : INotifyPropertyChanged
         NotOtherGold: NotOtherGold, TotalsOff: TotalsOff, Rarity: SearchRarity, Pressed: SearchPressed,
         ResOwn: ResOwn.Count > 0 ? new HashSet<string>(ResOwn, StringComparer.Ordinal) : null, IronRunes: IronRunes,
         Exact: Exact.Count > 0 ? new HashSet<string>(Exact, StringComparer.Ordinal) : null,
-        TotalValues: TotalValues.Count > 0 ? new Dictionary<string, double>(TotalValues, StringComparer.Ordinal) : null, OneItem: true);
+        TotalValues: TotalValues.Count > 0 ? new Dictionary<string, double>(TotalValues, StringComparer.Ordinal) : null, OneItem: true,
+        Or: OrGroups.Count > 0 ? OrGroups.Select(g => new OrGroup([.. g.Keys], g.Ticked)).ToList() : null);
 
     /// <summary>What the page's undercut figure fades by when a new price comes (Theme.Motion.NumberChanged); the accurate price's is the entry itself.</summary>
     public object UndercutKey { get; } = new();
@@ -601,6 +606,8 @@ public partial class MainWindow
                     totals = entry.Totals, totalsOff = entry.TotalsOff, itemLevelTicked = entry.ItemLevelTicked,
                     // Round 56: the lines and totals asked at their whole number ("Exact"), and his own numbers for totals.
                     exact = entry.Exact, totalValues = entry.TotalValues,
+                    // Round 154: his OR groups, each its lines' tick keys and whether its box was ticked (an unticked group sent nothing).
+                    orGroups = entry.OrGroups.Select(g => new { keys = g.Keys, ticked = g.Ticked }).ToList(),
                     // A copied or stash item's item level box (12-12): null until he changes it; the level its searches asked, null for none.
                     levelTicked = entry.LevelTicked, levelAtLeast = OptionsOf(entry).MinItemLevel,
                     // The total boxes he changed (his 12-06 DPS / energy shield boxes): filter name -> his number, null for a box he emptied.
@@ -780,6 +787,7 @@ public partial class MainWindow
         // ones gone (Theme.Motion.RowsAfter at the end).
         var drawn = Theme.Motion.RowsBefore(CheckDetail, entry);
         d.Clear();
+        PruneOrGroups(entry); // round 154: a group's lines no longer on the item leave it, before the search is planned from it
         _shownTicks = null;
         _ticksTouched = false;
         var item = entry.Item;
@@ -969,10 +977,84 @@ public partial class MainWindow
         // Round 46's "Create base" was here; since round 49 it is "Send to crafting bases" in the price's button row (ShowCheckPrice), which stays in view.
         // One line: [star] [box] its text in the modifier colour with a short note after it, its tier chip, ✎ and ✕ - a row of a section box (01l), or
         // a smaller one in the item box's cells (compact: an implicit, augment, anointment or corruption line).
+        // Round 154: a line in an OR group is drawn in its group, and the group in the place of its first line (the line it was made from); the group's
+        // other lines are not drawn again where they would be.
+        var drawnGroups = new HashSet<OrLines>();
         void AddLine(int i, UIElementCollection into, bool compact)
         {
             var mod = item.Mods[i];
-            if (BondedHidden(mod, ticked)) return; // T83: a bonded line hidden unless Settings shows them (MainWindow.Bonded.cs)
+            if (mod.StatId is null || OrGroupOf(entry, NotableMatcher.TickKey(mod)) is not { } group)
+            {
+                AddLineRow(i, into, compact, null);
+                return;
+            }
+            if (NotableMatcher.TickKey(mod) == group.Keys[0] && drawnGroups.Add(group)) AddOrGroup(group, into);
+        }
+        // Round 154: an OR group in its line's place. Dillon 01-02 (round 154): "So then it basically like maybe the line becomes OR, and then it puts the
+        // current one as like a sort of indented one to it. Maybe we change the color on it as well. And then you can keep adding more ORs for it."
+        // Its head: its own box, "OR - any one of these" and ✕ (break it up); its lines indented, each with ✎, its menu and ✕; "+ Or another line" at
+        // its foot. The outer border is the section's row (FinishRows draws its divider), the inner one the group's rail.
+        // CLAUDE-CHOICE(or-group-colour): the theme's AccentViolet for the rail down the group's left (3 px) and its head's words, on the Glass fill; its
+        // "+ Or another line" in AccentIndigo | IMPLIES: no new colour in Tokens.xaml; violet is also the Cultivated chip's colour.
+        // CLAUDE-CHOICE(or-head-words): "OR - any one of these", then "n lines · a listing needs at least one, each at its own number" in the faint note |
+        // IMPLIES: the head names the count group's rule in words.
+        void AddOrGroup(OrLines group, UIElementCollection into)
+        {
+            var members = Enumerable.Range(0, item.Mods.Count)
+                .Where(k => item.Mods[k].StatId != null && group.Keys.Contains(NotableMatcher.TickKey(item.Mods[k])))
+                .OrderBy(k => group.Keys.IndexOf(NotableMatcher.TickKey(item.Mods[k]))).ToList();
+            var violet = CheckBrush("AccentViolet");
+            var panel = new StackPanel();
+            var head = new DockPanel();
+            var groupBox = new CheckBox
+            {
+                IsChecked = group.Ticked, IsEnabled = !entry.Busy, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0),
+                ToolTip = "Ticked: \"Search again\" asks for a listing with any one of these lines. Unticked: the group is left out of the search.",
+            };
+            groupBox.Checked += (_, _) => SetOrTicked(entry, group, true);
+            groupBox.Unchecked += (_, _) => SetOrTicked(entry, group, false);
+            DockPanel.SetDock(groupBox, Dock.Left);
+            head.Children.Add(groupBox);
+            var breakUp = SmallLineButton(entry, "✕", "Break the OR group up: its lines go back to being plain lines where they were, ticked as the group is.");
+            breakUp.Click += (_, _) => BreakOrGroup(entry, group);
+            DockPanel.SetDock(breakUp, Dock.Right);
+            head.Children.Add(breakUp);
+            var words = new TextBlock { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, FontSize = 13.5 };
+            words.Inlines.Add(new System.Windows.Documents.Run("OR - any one of these") { Foreground = violet, FontWeight = FontWeights.SemiBold });
+            words.Inlines.Add(new System.Windows.Documents.Run($"  {members.Count} {(members.Count == 1 ? "line" : "lines")} · a listing needs at least one, each at its own number")
+                { FontSize = 11, Foreground = CheckBrush("OnSurfaceFaint") });
+            head.Children.Add(words);
+            panel.Children.Add(head);
+            // CLAUDE-CHOICE(or-unticked-dims): an unticked group's lines are dimmed as an unticked line is (60%) | IMPLIES: the head stays at full strength.
+            var lines = new StackPanel { Margin = new Thickness(OrIndent, 2, 0, 0), Opacity = group.Ticked ? 1 : 0.6 };
+            foreach (var k in members) AddLineRow(k, lines.Children, false, group);
+            panel.Children.Add(lines);
+            var more = new Button
+            {
+                Content = new TextBlock { Text = "+ Or another line", FontSize = 12.5, Foreground = CheckBrush("AccentIndigo") }, Height = 26, MinHeight = 0,
+                Padding = new Thickness(10, 0, 10, 0), Margin = new Thickness(OrIndent, 2, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, IsEnabled = !entry.Busy,
+                ToolTip = "Pick another line (a prefix or a suffix) to go in this OR group: it goes on the item as a line added by you, in the group.",
+            };
+            more.Click += (_, _) => OpenOrPicker(entry, group);
+            panel.Children.Add(more);
+            var rail = new Border
+            {
+                Child = panel, BorderBrush = violet, BorderThickness = new Thickness(3, 0, 0, 0), Background = CheckBrush("Glass"),
+                CornerRadius = new CornerRadius(0, 6, 6, 0), Padding = new Thickness(10, 6, 6, 6),
+            };
+            var holder = new Border { Child = rail, Padding = new Thickness(10, 4, 10, 4), Tag = "check-line" };
+            Theme.Motion.SetRowKey(holder, "or|" + group.Keys[0]);
+            Theme.Motion.SetRowLook(holder, string.Join("|", group.Keys) + "|" + group.Ticked);
+            into.Add(holder);
+        }
+        // One line: [star] [box] its text in the modifier colour with a short note after it, its tier chip, its menu, ✎ and ✕ (AddLine's words above);
+        // in an OR group (group), no star and no box - the group's box ticks it - and its menu's OR choice takes it out.
+        // CLAUDE-CHOICE(or-line-no-box): a line in a group has neither its own box nor its star | IMPLIES: the group's box decides; he takes a line out (its
+        // menu) to tick it alone, and its silver or gold star shows again once it is out.
+        void AddLineRow(int i, UIElementCollection into, bool compact, OrLines? group)
+        {
+            var mod = item.Mods[i];
+            if (group is null && BondedHidden(mod, ticked)) return; // T83: a bonded line hidden unless Settings shows them (MainWindow.Bonded.cs)
             var copiedMod = i < copiedMods.Count ? copiedMods[i] : null;
             var line = report != null && i < report.Count ? report[i] : null;
             var affix = mod.Kind is "explicit" or "fractured" or "desecrated" or "crafted";
@@ -1010,13 +1092,16 @@ public partial class MainWindow
             var whyShort = System.Text.RegularExpressions.Regex.Match(why, @"^T\d+ \((.+)\)$") is { Success: true } wm ? wm.Groups[1].Value : why;
             var note = string.Join(" · ", new[] { whyShort, yours, parts, best }.Where(x => x.Length > 0));
             var row = new DockPanel();
-            var holder = new Border { Child = row, Padding = compact ? new Thickness(0, 1, 0, 1) : new Thickness(14, 4, 10, 4), Tag = "check-line" };
+            var holder = new Border
+            {
+                Child = row, Padding = compact ? new Thickness(0, 1, 0, 1) : group is not null ? new Thickness(0, 3, 0, 3) : new Thickness(14, 4, 10, 4), Tag = "check-line",
+            };
             // T166: the line's key across draws (its tick key; a line with no stat by its words without numbers) and what it says (a changed value or
             // "changed by you" lights it).
             Theme.Motion.SetRowKey(holder, $"line|{mod.Kind}|" + (mod.StatId != null ? NotableMatcher.TickKey(mod) : System.Text.RegularExpressions.Regex.Replace(mod.Text, @"\d+(\.\d+)?", "#")));
             Theme.Motion.SetRowLook(holder, mod.Text + "|" + yours);
             // The line's star before its box (MainWindow.Stars.cs); a line that cannot have one keeps the star's room, so the boxes stay in a column.
-            if (showStars)
+            if (showStars && group is null)
             {
                 if (LineStar(entry, starClass, stars, mod, starButtons) is { } star) row.Children.Add(star);
                 else if (!compact) row.Children.Add(new Border { Width = StarWidth });
@@ -1034,7 +1119,7 @@ public partial class MainWindow
             // granted skill's line too (drawn in the Granted skill cell, unticked until he ticks it).
             // 6a / 6c: a unique's implicit lines too (NotableMatcher.UniqueImplicit, CLAUDE-CHOICE(unique-implicit-box)) - unticked unless its search uses it,
             // and a key line he unticked keeps its box, so Commit keeps it out of the next "Search again".
-            if (mod.StatId != null && (affix || mod.Kind == "pseudo" || NotableMatcher.IsOwnKindLine(mod) || (item.Rarity == "Unique" && mod.Kind == "implicit")
+            if (group is null && mod.StatId != null && (affix || mod.Kind == "pseudo" || NotableMatcher.IsOwnKindLine(mod) || (item.Rarity == "Unique" && mod.Kind == "implicit")
                                        || ticked.Contains(NotableMatcher.TickKey(mod))))
             {
                 var key = NotableMatcher.TickKey(mod);
@@ -1062,7 +1147,7 @@ public partial class MainWindow
                 DockPanel.SetDock(box, Dock.Left);
                 row.Children.Add(box);
             }
-            else if (!compact) row.Children.Add(new Border { Width = 26 });
+            else if (!compact && group is null) row.Children.Add(new Border { Width = 26 });
             // His change to a line (Dillon 12-06 03:26: "players should be able to set them"): ✎ on any line with a number, ✕ on a line he added.
             foreach (var button in LineButtons(entry, mod, holder))
             {
@@ -1070,18 +1155,32 @@ public partial class MainWindow
                 row.Children.Add(button);
             }
             // Round 56 (Dillon 12-16: "maybe on the right, we can put like a little exact button by the pencil"), on a line the search can ask a number of.
-            if (box != null && mod.Value is not null)
+            // Round 154 (Dillon 01-02: "So like exact and OR are like under a separate menu that we can save some space."): the line's menu holds Exact
+            // and the OR choices (LineMenuButton, MainWindow.ExactLines.cs), on every line with a box and on each line of an OR group; the word "Exact"
+            // shows beside the tier chip while it is on (exact-mark).
+            // CLAUDE-CHOICE(menu-on-boxed-lines): a line with a box but no number (a granted skill's, a rune's with no roll) gets the menu too, its Exact
+            // off | IMPLIES: such a line can go in an OR group; before, it had no Exact chip at all.
+            // A line in a group has no box of its own: a box that is always ticked stands in for it, so Exact reads and works as on a ticked line.
+            var menuBox = box ?? (group is not null ? new CheckBox { IsChecked = true } : null);
+            if (menuBox != null)
             {
                 var exactKey = NotableMatcher.TickKey(mod);
-                var resistance = !NotableMatcher.IsOwnKindLine(mod) && resOffers.Any(r => r.Keys.Contains(exactKey));
-                var exact = ExactButton(entry, exactKey, ExactNumber(item, mod), box, tickedNow =>
+                var resistance = group is null && !NotableMatcher.IsOwnKindLine(mod) && resOffers.Any(r => r.Keys.Contains(exactKey));
+                void ExactChanged(bool tickedNow)
                 {
                     if (tickedNow && resistance) return; // its box's own change (SetOwnLine) keeps the ticks and draws the page again
                     Commit(); // the ticks as they stand, as "Search again" takes them
                     MarkChanged(entry);
-                });
-                DockPanel.SetDock(exact, Dock.Right);
-                row.Children.Add(exact);
+                }
+                double? exactNumber = mod.Value is not null ? ExactNumber(item, mod) : null;
+                var orWhy = OrWhy(mod);
+                var menu = LineMenuButton(entry, exactKey, exactNumber, menuBox, ExactChanged, group, orWhy);
+                DockPanel.SetDock(menu, Dock.Right);
+                row.Children.Add(menu);
+                var exactMark = ExactMark(entry, exactKey, menuBox);
+                DockPanel.SetDock(exactMark, Dock.Right);
+                row.Children.Add(exactMark);
+                if (TestMode && _orMenuLaid == exactKey) LayMenuOpen(holder, LineMenuContent(entry, exactKey, exactNumber, menuBox, ExactChanged, group, orWhy));
             }
             // The tier on its chip (01l: "T3"); a crafted line with no tier says "Crafted" in the crafted colour; a unique's lines have no tiers, so no chip.
             // A cultivated line (the Vaal Cultivation Orb's, Dillon 12-21 08:35 UTC) says so on its chip, in place of a tier.
@@ -1120,9 +1219,18 @@ public partial class MainWindow
         AddLineGroups(d, entry, copiedMods, AddLine, cellsShown);
         // T81: a resistance total's box is ticked when the shown search asked it; it moves its lines with it (SetResistance), as one choice.
         AddTotals(d, entry, kind, options, AddLine, showStars, askedTotals, (row, on) => SetResistance([row], on));
+        // Round 154: a group whose first line no section drew (a bonded line hidden, a line in no section) is drawn here, so it is never lost from view.
+        foreach (var g in entry.OrGroups.Where(g => !drawnGroups.Contains(g)).ToList())
+        {
+            drawnGroups.Add(g);
+            var rows = new StackPanel();
+            AddOrGroup(g, rows.Children);
+            d.Add(rows);
+        }
         AddNotLines(d, entry, planned);
 
         ShowCheckListings(entry);
+        OrStepsHook(entry); // check runs only, with POE2PT_OR_STEPS set (MainWindow.ExactLines.cs)
         // T166: the same check drawn again - its new lines slide in and light, its changed ones light, its dropped ones fold away (line-new-motion,
         // line-lit, line-gone-fold in Theme/Motion.cs); another check - its item, price and listings slide in from its side, as a switch does (UAN12).
         // CLAUDE-CHOICE(check-switch-slide): picking another check in the list (or a new copy landing) slides the item card's content, its price and
@@ -2516,7 +2624,12 @@ public partial class MainWindow
             row.Children.Add(sign);
             row.Children.Add(new TextBlock
             {
-                Text = MeasuredText(r.Measure, r.Theirs) + (r.ByTier ? $" (T{r.TierTheirs})" : ""), FontSize = 12.5, Foreground = brush, TextWrapping = TextWrapping.Wrap,
+                // Round 154: an OR group's row says it is the group's and which of its lines the listing was judged on (ListingGrades.Row.Via).
+                // CLAUDE-CHOICE(or-card-row): "OR · " then that line as the other rows read; a listing with none of them "OR · none of: <lines>" |
+                // IMPLIES: the card reads one row for the whole group, its verdict the best of its lines'.
+                Text = (r.Measure.AnyOf is { } anyOf ? r.Via is { } via && r.Theirs is not null ? "OR · " + MeasuredText(via, r.Theirs)
+                           : "OR · none of: " + string.Join(" / ", anyOf.Select(a => a.Name)) : MeasuredText(r.Measure, r.Theirs))
+                       + (r.ByTier ? $" (T{r.TierTheirs})" : ""), FontSize = 12.5, Foreground = brush, TextWrapping = TextWrapping.Wrap,
             });
             lines.Children.Add(new Border
             {
@@ -2945,6 +3058,15 @@ public partial class MainWindow
                     // Round 56: "exact": [tick keys] and "totalValues": {pseudo id: number}, as his Exact presses and a total's slider leave them.
                     if (c.TryGetProperty("exact", out var exactFx)) foreach (var t in exactFx.EnumerateArray()) entry.Exact.Add(t.GetString() ?? "");
                     if (c.TryGetProperty("totalValues", out var valuesFx)) foreach (var t in valuesFx.EnumerateObject()) entry.TotalValues[t.Name] = t.Value.GetDouble();
+                    // Round 154: "or": [[tick keys], ...] ticked OR groups and "orOff": [[tick keys], ...] unticked ones, as the Cli's query reads them.
+                    foreach (var (name, on) in new[] { ("or", true), ("orOff", false) })
+                        if (c.TryGetProperty(name, out var orFx))
+                            foreach (var g in orFx.EnumerateArray())
+                            {
+                                var group = new OrLines { Ticked = on };
+                                foreach (var orKey in g.EnumerateArray()) if (orKey.GetString() is { Length: > 0 } key && !group.Keys.Contains(key)) group.Keys.Add(key);
+                                if (group.Keys.Count > 0) entry.OrGroups.Add(group);
+                            }
                     // Round 56: "pseudoLines": {"pseudo.pseudo_total_life": "+180 total maximum Life"}, as "+ Add pseudo lines" puts them on the item (AddToCheck).
                     if (c.TryGetProperty("pseudoLines", out var pseudoFx))
                         foreach (var t in pseudoFx.EnumerateObject())

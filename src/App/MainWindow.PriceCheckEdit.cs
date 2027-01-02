@@ -614,15 +614,22 @@ public partial class MainWindow
             DockPanel.SetDock(edit, Dock.Right);
             row.Children.Add(edit);
             OpenOnLineClick(entry, TotalLine(offer), holder, () => OpenTotalEditor(entry, offer, holder));
-            var exact = ExactButton(entry, offer.Key, offer.Value, box, tickedNow =>
+            // Round 154: "Exact" is in the total's small menu (LineMenuButton, MainWindow.ExactLines.cs), its OR choices off (or-no-totals); the word
+            // "Exact" beside the chip while it is on (exact-mark).
+            void ExactChanged(bool tickedNow)
             {
                 RememberTotals(entry);
                 if (tickedNow && offer.Resistance) return; // its box's own change (SetResistance) draws the page again
                 if (_shownTicks is { } shown && shown.Entry == entry) shown.Commit(); // the ticks as they stand, as "Search again" takes them
                 MarkChanged(entry);
-            });
-            DockPanel.SetDock(exact, Dock.Right);
-            row.Children.Add(exact);
+            }
+            var menu = LineMenuButton(entry, offer.Key, offer.Value, box, ExactChanged, null, OrWhyTotal);
+            DockPanel.SetDock(menu, Dock.Right);
+            row.Children.Add(menu);
+            var exactMark = ExactMark(entry, offer.Key, box);
+            DockPanel.SetDock(exactMark, Dock.Right);
+            row.Children.Add(exactMark);
+            if (TestMode && _orMenuLaid == offer.Key) LayMenuOpen(holder, LineMenuContent(entry, offer.Key, offer.Value, box, ExactChanged, null, OrWhyTotal));
             DockPanel.SetDock(chip, Dock.Right);
             row.Children.Add(chip);
             var text = new TextBlock { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, FontSize = 13.5, ToolTip = box.ToolTip };

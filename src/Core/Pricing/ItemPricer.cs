@@ -76,6 +76,13 @@ public sealed record Measure(string Name, IReadOnlyDictionary<string, double> Ke
     /// site shows it; "bare": without runes, at 20% quality; "iron": a Greater Iron Rune in each socket, at 20% quality; "": as Settings' "ignore runes"
     /// and the page's Iron Runes switch say (as before round 89).</summary>
     public string Basis { get; init; } = "";
+
+    /// <summary>
+    /// Round 154, an OR group he made on the page (PriceOptions.Or): the group's lines, each as it would be measured alone - the group is one measure, and a
+    /// listing is judged on the best of them it has (ListingGrades.Grade). A line his item does not have a number for carries the floor it is searched at
+    /// as its Set. Dillon 01-02 (round 154): "I'd love to build in a way to do ORs."
+    /// </summary>
+    public IReadOnlyList<Measure>? AnyOf { get; init; }
 }
 
 /// <summary>One line of a priced item, for the record of the check and the page: whether its search used it, and why or why not.</summary>
@@ -183,7 +190,8 @@ public sealed record PriceOptions(bool AsIs = false, IReadOnlySet<string>? Add =
     bool Normalized = false, IReadOnlySet<string>? Totals = null, int? MinItemLevel = null, bool AnyItemLevel = false,
     IReadOnlyDictionary<string, double?>? Figures = null, bool Accurate = false, bool NotOtherGold = false, IReadOnlySet<string>? TotalsOff = null,
     string? Rarity = null, bool LevelAsked = false, bool Pressed = false, IReadOnlySet<string>? ResOwn = null, bool IronRunes = false,
-    IReadOnlySet<string>? Exact = null, IReadOnlyDictionary<string, double>? TotalValues = null, bool OneItem = false, int? Percent = null)
+    IReadOnlySet<string>? Exact = null, IReadOnlyDictionary<string, double>? TotalValues = null, bool OneItem = false, int? Percent = null,
+    IReadOnlyList<OrGroup>? Or = null)
 {
     /// <summary>
     /// Percent (round 115): the share of his item's own number every compared figure (damage, defences), total and unique key line asks, in place of
@@ -207,7 +215,42 @@ public sealed record PriceOptions(bool AsIs = false, IReadOnlySet<string>? Add =
     // IronRunes: his item and every listing counted as if each rune socket held a Greater Iron Rune (RuneAdjust.WithIronRunes). Dillon 12-15 00:31 UTC:
     // "Can you add a button to price check with full iron runes as well?" / "It just calculates it as though it had the greater iron runes in it in it."
     public static readonly PriceOptions Default = new();
+
+    /// <summary>
+    /// Or (round 154): his OR groups on the page, each by its lines' tick keys (NotableMatcher.TickKey). Dillon 01-02 (round 154): "I'd love to build in a
+    /// way to do ORs ... it basically like maybe the line becomes OR, and then it puts the current one as like a sort of indented one to it ... And then you
+    /// can keep adding more ORs for it." A ticked group is searched as one "count" group, at least one of its lines (ItemPricer.OrParts), beside the "and"
+    /// group; an unticked one sends nothing. WithOrKeys puts the groups' lines into the ticks, so the rest of the pricing reads them as it reads any line.
+    /// </summary>
+    /// <remarks>
+    /// CLAUDE-CHOICE(or-lines-ticked-own): a ticked group's lines are ticked (Add) and searched on their own (ResOwn), never folded into a resistance total;
+    /// an unticked group's lines are unticked (Remove) | IMPLIES: a resistance line in a group is asked by its own stat inside the count group, and the
+    /// total of its resistances is asked only by the lines outside the group.
+    /// </remarks>
+    public PriceOptions WithOrKeys()
+    {
+        if (Or is not { Count: > 0 } groups) return this;
+        var on = groups.Where(g => g.Ticked).SelectMany(g => g.Keys).ToHashSet(StringComparer.Ordinal);
+        var off = groups.Where(g => !g.Ticked).SelectMany(g => g.Keys).Where(k => !on.Contains(k)).ToHashSet(StringComparer.Ordinal);
+        var add = new HashSet<string>(Add ?? Enumerable.Empty<string>(), StringComparer.Ordinal);
+        add.UnionWith(on);
+        add.ExceptWith(off);
+        var remove = new HashSet<string>(Remove ?? Enumerable.Empty<string>(), StringComparer.Ordinal);
+        remove.ExceptWith(on);
+        remove.UnionWith(off);
+        var own = new HashSet<string>(ResOwn ?? Enumerable.Empty<string>(), StringComparer.Ordinal);
+        own.UnionWith(on);
+        own.ExceptWith(off);
+        return this with { Add = add.Count > 0 ? add : null, Remove = remove.Count > 0 ? remove : null, ResOwn = own.Count > 0 ? own : null };
+    }
+
+    /// <summary>The OR group (round 154) a tick key is in, ticked or not; null when it is in none.</summary>
+    public OrGroup? OrGroupOf(string key) => Or?.FirstOrDefault(g => g.Keys.Contains(key));
 }
+
+/// <summary>One OR group of the price check page (round 154, PriceOptions.Or): its lines by tick key, the first the line it was made from; Ticked, its own
+/// box on the page - ticked, searched as "any one of these" (a count group, at least 1); unticked, left out, as any line he unticks.</summary>
+public sealed record OrGroup(IReadOnlyList<string> Keys, bool Ticked = true);
 
 /// <summary>Which of an item's affixes are notable, by notable-affixes.json. Dillon 12-05 20:55: "there's only so many affixes actually worth
 /// looking for that influence price" / "The base is important too"; 21:26: "only look at like T1, T2 affixes".</summary>
@@ -648,6 +691,9 @@ public static class ListingGrades
         public int? TierYours { get; init; }
         /// <summary>True when the row's verdict came from the two tiers, not the numbers.</summary>
         public bool ByTier => TierTheirs is not null && TierYours is not null;
+        /// <summary>Round 154, an OR group's row (Measure.AnyOf): the line of the group it was judged on - the best of them the listing has; null on any
+        /// other row.</summary>
+        public Measure? Via { get; init; }
     }
 
     /// <summary>A listing with its price in exalted orbs, each measure, how many measures are better, as good and worse than the item's, and its group.
@@ -729,6 +775,8 @@ public static class ListingGrades
     /// because the trade site factors those in") - on his side and the listings' alike.</summary>
     public static double? Value(Measure m, TradeItem item, Settings settings, bool ironRunes = false)
     {
+        // Round 154: an OR group's value is its first line's the item has (the group's lines are judged one by one in Grade, not added up).
+        if (m.AnyOf is { Count: > 0 } any) return any.Select(x => Value(x, item, settings, ironRunes)).FirstOrDefault(v => v is not null);
         if (m.Figure.Length > 0)
         {
             if (WaystoneStats.Figure(item, m.Figure) is { } number) return number > 0 ? number : null; // round 60: a Waystone's three numbers
@@ -764,7 +812,7 @@ public static class ListingGrades
         : NotableMatcher.Counts(x, settings) || (m.Pseudo.Length > 0 && x.Kind == "implicit");
 
     /// <summary>A measure that is one modifier line: one stat at its own value, not a figure and not a total.</summary>
-    static bool IsLine(Measure m) => m.Figure.Length == 0 && m.Pseudo.Length == 0 && m.Keys.Count == 1 && m.Keys.Values.First() == 1;
+    static bool IsLine(Measure m) => m.AnyOf is null && m.Figure.Length == 0 && m.Pseudo.Length == 0 && m.Keys.Count == 1 && m.Keys.Values.First() == 1;
 
     /// <summary>
     /// The tier a side's modifier line is judged at (tier-verdict), or null: the measure is not one modifier line, the side has no affix line of it, or no
@@ -794,8 +842,10 @@ public static class ListingGrades
 
     /// <summary>The key a measure goes by in his stars and his Exact presses: a line's stat key ("stat_3032590688"), a total's own key
     /// ("pseudo_total_elemental_resistance"); null for a figure (damage per second, armour) or a measure of several lines that is not a total.</summary>
+    /// CLAUDE-CHOICE(or-group-no-tier-miss): an OR group (round 154) goes by no key, so it never puts a listing below his tier (gold-tier-miss), though one of
+    /// its lines is gold or Exact | IMPLIES: a listing with the group's other line is not "below your tier" on the line it does not have.
     static string? KeyOf(Measure m) =>
-        m.Figure.Length > 0 ? null : m.Pseudo.Length > 0 ? m.Pseudo[(m.Pseudo.IndexOf('.') + 1)..] : m.Keys.Count == 1 ? m.Keys.Keys.First() : null;
+        m.AnyOf is not null || m.Figure.Length > 0 ? null : m.Pseudo.Length > 0 ? m.Pseudo[(m.Pseudo.IndexOf('.') + 1)..] : m.Keys.Count == 1 ? m.Keys.Keys.First() : null;
 
     /// <summary>
     /// The least a total must reach to be of his lines' tiers (gold-tier-miss): each of his lines in it at its tier's least roll on the stat's ladder for
@@ -905,6 +955,26 @@ public static class ListingGrades
         var goldKeys = mineStars?[Stars.Gold].Select(x => x.Key).ToHashSet(StringComparer.Ordinal) ?? new HashSet<string>(StringComparer.Ordinal);
         var mustReach = yours.Select(y => KeyOf(y.Measure) is { } k && (goldKeys.Contains(k) || yourOptions?.IsExact(k) == true)).ToList();
         var floors = yours.Select((y, i) => mustReach[i] && !IsLine(y.Measure) ? TierFloor(y.Measure, item, s, tags, e) : null).ToList();
+        // Round 154: an OR group's lines, each with his number (its Set - the floor it is searched at - when his item has none), its ladder and his tier, as
+        // the line would be measured alone; null for a measure that is no OR group.
+        var anyOf = yours.Select(y => y.Measure.AnyOf?.Select(x =>
+        {
+            var ladder = IsLine(x) && tags != null && e.ModTiers != null ? e.ModTiers.TiersFor(tags, item.BaseType, x.Keys.Keys.First()) : null;
+            return (Measure: x, Mine: x.Set ?? Value(x, item, s, iron), Ladder: ladder, Tier: TierOn(x, item, s, iron, ladder));
+        }).ToList()).ToList();
+        // One line's row on one listing: by the band, or by the two tiers when both are known.
+        Row Judged(Measure m, double? mine, int? yourTier, IReadOnlyList<ModTiers.Tier>? ladder, TradeItem listing)
+        {
+            var theirs = Value(m, listing, s, iron);
+            var verdict = Verdict(theirs, mine, band);
+            // CLAUDE-CHOICE(no-tier-by-number): a line whose tier is not known on one side (a line the site names no tier for and no ladder knows, an
+            // implicit) is judged by its number within the band as before; a listing without the line is still worse (missing-line) | IMPLIES: only
+            // the lines with a tier on both sides change verdict in round 50.
+            if (verdict.Length > 0 && theirs is > 0 && yourTier is { } ty && TierOn(m, listing, s, iron, ladder) is { } tt)
+                return new Row(m, theirs, mine, tt < ty ? BetterVerdict : tt > ty ? WorseVerdict : AsGoodVerdict) { TierTheirs = tt, TierYours = ty };
+            return new Row(m, theirs, mine, verdict);
+        }
+        static int Rank(string verdict) => verdict switch { BetterVerdict => 3, AsGoodVerdict => 2, WorseVerdict => 1, _ => 0 };
         var graded = new List<Graded>();
         foreach (var l in result.Listings)
         {
@@ -912,14 +982,18 @@ public static class ListingGrades
             for (var i = 0; i < yours.Count; i++)
             {
                 var (m, mine) = yours[i];
-                var theirs = Value(m, l.Item, s, iron);
-                var verdict = Verdict(theirs, mine, band);
-                // CLAUDE-CHOICE(no-tier-by-number): a line whose tier is not known on one side (a line the site names no tier for and no ladder knows, an
-                // implicit) is judged by its number within the band as before; a listing without the line is still worse (missing-line) | IMPLIES: only
-                // the lines with a tier on both sides change verdict in round 50.
-                if (verdict.Length > 0 && theirs is > 0 && yourTiers[i] is { } ty && TierOn(m, l.Item, s, iron, ladders[i]) is { } tt)
-                    rows.Add(new Row(m, theirs, mine, tt < ty ? BetterVerdict : tt > ty ? WorseVerdict : AsGoodVerdict) { TierTheirs = tt, TierYours = ty });
-                else rows.Add(new Row(m, theirs, mine, verdict));
+                if (anyOf[i] is { Count: > 0 } lines)
+                {
+                    // Round 154 (the lead's design from Dillon 01-02's "I'd love to build in a way to do ORs"): the group is one measure, judged on the best of
+                    // its lines the listing has, each judged as that line alone; a listing with none of them is worse on it (missing-line).
+                    // CLAUDE-CHOICE(or-best-first-on-tie): of two lines with the same verdict, the one the listing has, then the group's first | IMPLIES: the
+                    // card names the line it was judged on, the earlier one of the group when both are as good.
+                    var best = lines.Select(x => Judged(x.Measure, x.Mine, x.Tier, x.Ladder, l.Item)).OrderByDescending(r => Rank(r.Verdict))
+                        .ThenByDescending(r => r.Theirs is > 0).First();
+                    rows.Add(best with { Measure = m, Via = best.Measure });
+                    continue;
+                }
+                rows.Add(Judged(m, mine, yourTiers[i], ladders[i], l.Item));
             }
             // T55 (Dillon 12-07 15:48 UTC: "maybe like I think the idea of it just maybe counting how many silver star stats, so like that becomes one of the
             // elements that can be better or worse"): the silver-star lines counted, more better, fewer worse, the same as good - shown, never searched.
@@ -1536,6 +1610,7 @@ public sealed class ItemPricer(Engine e)
     /// <summary>The lines a price check compares, as the catalogue picks them (with "as is", normalized or tier floors) and his ticks change them.</summary>
     public List<MatchedAffix> ComparedLines(TradeItem item, PriceOptions o)
     {
+        o = o.WithOrKeys(); // round 154: an OR group's lines as their group's box has them
         var lines = Match(item, o).Affixes.Where(m => o.Remove is null || !o.Remove.Contains(NotableMatcher.TickKeyOf(m.StatId))).ToList();
         // res-line-own: his own resistance line leaves the catalogue's total it was counted in, and is compared as itself.
         if (o.ResOwn is { Count: > 0 } ownRes) lines.RemoveAll(m => m.Pseudo is not null && ownRes.Contains(StatKeyOf(m.StatId)));
@@ -1629,6 +1704,7 @@ public sealed class ItemPricer(Engine e)
     /// </summary>
     public List<LineReport> Report(TradeItem item, PriceOptions o, PriceResult? floor, PriceResult? asIs = null, PriceResult? normalized = null)
     {
+        o = o.WithOrKeys(); // round 154: an OR group's lines as their group's box has them
         var itemClass = e.ClassOf(item);
         var match = Match(item, o);
         var catalogue = match.Affixes.Select(m => StatKeyOf(m.StatId)).ToHashSet();
@@ -1664,7 +1740,9 @@ public sealed class ItemPricer(Engine e)
             if (used)
             {
                 // A line he added by hand on the page (Dillon 12-06 03:26: "what if it also had 30% fire res") is searched as one he ticked.
-                why = mod.ByYou ? (mod.Kind == "pseudo" ? "a pseudo modifier you added" : "added by you")
+                // Round 154: a line of a ticked OR group is searched in its group, any one of its lines.
+                why = o.OrGroupOf(key) is { Ticked: true } inOr ? $"in an OR group: any one of its {inOr.Keys.Count} line{(inOr.Keys.Count == 1 ? "" : "s")} (count 1)"
+                    : mod.ByYou ? (mod.Kind == "pseudo" ? "a pseudo modifier you added" : "added by you")
                     // T58: the item's own corruption (ticked from the start, own-corruption-ticked) or an augment he ticked, by its own id.
                     // Round 153: its granted skill, ticked by him (own-skill-unticked), by its skill id and level.
                     : NotableMatcher.IsOwnKindLine(mod) ? (mod.Kind == "rune" ? "its augment, ticked by you (searched by its rune id)"
@@ -1697,6 +1775,7 @@ public sealed class ItemPricer(Engine e)
             // also after he ticks it and unticks it again (the reasons do not know who moved a box last) | IMPLIES: on a made unique "unticked by you" never
             // shows; a line he changed with ✎ is no longer the made line and reads as before.
             else if (!unique && offTotal.TryGetValue(key, out var off)) why = off;
+            else if (o.OrGroupOf(key) is { Ticked: false }) why = "in an OR group you unticked"; // round 154
             else if (o.Remove?.Contains(key) == true) why = NewItemChoice.IsMadeLine(mod) ? "not ticked when made - tick it to search it" : "unticked by you";
             else if (mod.Kind == "pseudo") why = "a pseudo modifier: this kind of price makes no search it can go in";
             // T58: the item's own augment (unticked from the start) or a corruption not searched (its item was not searched).
@@ -2418,8 +2497,52 @@ public sealed class ItemPricer(Engine e)
     string? TimelessWhy(ItemMod mod) => e.Stats.TimelessChoices(mod.StatKey) is { Count: > 0 } choices
         ? $"its seed, by any of {OrWords(choices.Select(c => c.Name).ToList())} (a timeless jewel is searched by its seed only)" : null;
 
+    /// <summary>
+    /// Round 154: each of his ticked OR groups (PriceOptions.Or) as one stat group of its own - { "type": "count", "value": { "min": 1 }, "filters": [ each
+    /// line's filter as that line would be asked alone - its floor, its Exact ] } - round 132's count group (FlatAnyPart), sent beside the "and" group
+    /// (StatGroups); its lines' own parts leave the search's other parts, so none is asked twice. Dillon 01-02 (round 154): "I'd love to build in a way to
+    /// do ORs ... And then you can keep adding more ORs for it." A group none of whose lines has a part (none searchable) sends nothing; an unticked group
+    /// has no part (WithOrKeys unticks its lines).
+    /// A line's part is in a group when every key it covers is one of the group's; a part that is a group itself (the any-one flat damage line, a timeless
+    /// seed) or a total checked without its runes (OwnLeast) never is.
+    /// CLAUDE-CHOICE(or-group-place): the group's part takes the place of its first line's part among the search's parts | IMPLIES: a search that finds
+    /// nothing (drop-on-empty) drops the group whole when it is last, never one of its lines.
+    /// CLAUDE-CHOICE(or-group-measure): the listings are measured on the group as one measure named "any one of: <its lines>" (Measure.AnyOf), each line as
+    /// it would be measured alone; a line whose number his item does not have is measured against the floor it is searched at | IMPLIES: the card shows one
+    /// row for the group, with the line it was judged on.
+    /// </summary>
+    List<Part> OrParts(TradeItem item, List<Part> parts, PriceOptions o)
+    {
+        if (o.Or is not { Count: > 0 } groups) return parts;
+        var result = parts.ToList();
+        foreach (var g in groups.Where(g => g.Ticked))
+        {
+            var keys = g.Keys.ToList();
+            var members = result.Where(p => !p.Group && p.OwnLeast is null && p.Keys.Count > 0 && p.Keys.All(keys.Contains)).ToList();
+            if (members.Count == 0) continue;
+            var at = members.Min(result.IndexOf);
+            members = members.OrderBy(p => p.Keys.Min(keys.IndexOf)).ToList();
+            var lines = members.Select(p => ListingGrades.Value(p.Measure, item, e.Settings) is not null ? p.Measure
+                : p.Measure with { Set = p.Filter["value"]?["min"]?.GetValue<double>() ?? p.Filter["value"]?["max"]?.GetValue<double>() }).ToList();
+            var filter = new JsonObject
+            {
+                ["type"] = "count",
+                ["value"] = new JsonObject { ["min"] = 1 },
+                ["filters"] = new JsonArray(members.Select(p => (JsonNode)p.Filter.DeepClone()).ToArray()),
+            };
+            var measureKeys = new Dictionary<string, double>(StringComparer.Ordinal);
+            foreach (var p in members) foreach (var k in p.Measure.Keys.Keys) measureKeys.TryAdd(k, 1);
+            var measure = new Measure($"any one of: {string.Join(" / ", lines.Select(x => x.Name))}", measureKeys) { AnyOf = lines };
+            var what = $"any one of these {members.Count} (an OR group, count 1): {string.Join(" / ", members.Select(p => p.What))}";
+            foreach (var p in members) result.Remove(p);
+            result.Insert(Math.Min(at, result.Count), new Part(filter, what, members.SelectMany(p => p.Keys).Distinct().ToList(), measure, Group: true));
+        }
+        return result;
+    }
+
     Plan MakePlan(TradeItem item, PriceOptions o)
     {
+        o = o.WithOrKeys(); // round 154: his OR groups' lines ticked (or unticked) as their groups are, then made one count group each (OrParts)
         var s = e.Settings;
         var pct = o.Share(s); // similarPercent, or the shop read's 100 (PriceOptions.Percent, round 115)
         // His search terms (the pseudo lines he added) go in any search, a unique's too; his "any one flat damage" line (round 132) as its count group.
@@ -2469,6 +2592,7 @@ public sealed class ItemPricer(Engine e)
             newParts.AddRange(termParts);
             foreach (var hand in NotableMatcher.HandAdded(item, s, e.Stats, o))
                 if (newParts.All(p => p.Filter["id"]?.GetValue<string>() != hand.StatId)) newParts.Add(LinePart(hand));
+            newParts = OrParts(item, newParts, o); // round 154
             var newCorrupted = AsksCorrupted(item, o);
             var on = byBase ? item.BaseType : e.ClassOf(item)!;
             // His "at least" boxes (UniqueBoxes), on a unique the site does not list yet as on a listed one.
@@ -2511,6 +2635,7 @@ public sealed class ItemPricer(Engine e)
             uniqueParts = HisLinesFirst(item, uniqueParts);
             // The seed is kept longest when a search finds nothing (drop-on-empty drops the last part).
             if (seed is not null && uniqueParts.Remove(seed)) uniqueParts.Insert(0, seed);
+            uniqueParts = OrParts(item, uniqueParts, o); // round 154
             var uniqueCorrupted = AsksCorrupted(item, o);
             // His "at least" boxes (UniqueBoxes): the site's equipment filters beside the name, as a similar item's figures are searched.
             var (uniqueEquipment, uniqueBoxWhat) = UniqueBoxes(o);
@@ -2709,6 +2834,8 @@ public sealed class ItemPricer(Engine e)
                 total.Select(m => StatKeyOf(m.StatId)).Distinct().ToList(), new Measure(name, TotalKeys(total.Key, total, o))));
         }
 
+        // Round 154: each of his ticked OR groups as one count group, in the place of its first line (OrParts).
+        parts = OrParts(item, parts, o);
         // T56: the "not" group of the other gold lines (NotGroupFor), when he turned it on.
         var not = o.NotOtherGold ? NotGroupFor(item, itemClass, parts) : null;
         if (not is { Lines.Count: > 0 })

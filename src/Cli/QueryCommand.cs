@@ -24,6 +24,9 @@ using PoE2PriceTool.Pricing;
 /// TradeItem.SocketsSet on) - round 108.
 /// query ... --shop: as the read of his shop prices a gear item (round 115, the App's ShopRunOptions): every line at its own roll, every figure and total
 /// at 100% of it (PriceOptions.Percent). query ... --iron: with Greater Iron Runes (PriceOptions.IronRunes, the page's "Price with Greater Iron Runes").
+/// query ... --or key1,key2[,key3...]: an OR group of those lines (round 154, PriceOptions.Or; tick keys as --tick takes them), ticked - searched as one count
+/// group, any one of them; --or-off key1,key2 the same group with its box unticked (it sends nothing). Each is repeatable, one group each. A fixture check's
+/// "or": [[tick keys], ...] are its ticked groups, "orOff": [[tick keys], ...] its unticked ones.
 /// </summary>
 static class QueryCommand
 {
@@ -52,6 +55,7 @@ static class QueryCommand
         bool? levelTicked = null;
         int? levelTyped = null;
         int? socketsSet = null;
+        var or = new List<OrGroup>();
         var rest = args.Skip(1).ToList();
         for (var i = 0; i < rest.Count; i++)
         {
@@ -83,6 +87,16 @@ static class QueryCommand
                 continue;
             }
             if (arg is "--tick" or "--untick" && i + 1 < rest.Count) { (arg == "--tick" ? add : remove).Add(rest[++i]); continue; }
+            // Round 154: an OR group, as the page's "Make an OR group" and "Add to the OR group" make it (its box ticked, or --or-off unticked).
+            // CLAUDE-CHOICE(or-off-switch): the unticked group is its own switch, --or-off (and a fixture's "orOff"), beside the brief's --or | IMPLIES: the
+            // check of an unticked group that sends nothing needs no other syntax; --or alone is as the brief names it.
+            if (arg is "--or" or "--or-off" && i + 1 < rest.Count)
+            {
+                var orKeys = rest[++i].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct().ToList();
+                if (orKeys.Count == 0) { Console.WriteLine($"no tick keys for {arg}"); return 1; }
+                or.Add(new OrGroup(orKeys, arg == "--or"));
+                continue;
+            }
             var at = arg.IndexOf('=');
             var key = at > 0 ? arg[..at] : arg;
             if (ItemPricer.FigureFilters.All(f => f.Key != key)) { Console.WriteLine($"not a box: {arg} (dps, pdps, edps, ar, ev, es)"); return 1; }
@@ -108,8 +122,9 @@ static class QueryCommand
         {
             Figures = boxes.Count > 0 ? boxes : null, NotOtherGold = not, Add = add.Count > 0 ? add : null, Remove = remove.Count > 0 ? remove : null,
             AsIs = asIs, Normalized = normalized, Totals = totals.Count > 0 ? totals : null, TotalsOff = totalsOff.Count > 0 ? totalsOff : null, MatchBase = matchBase,
-            Rarity = rarity, Pressed = pressed, OneItem = oneItem, Percent = percent, IronRunes = iron,
+            Rarity = rarity, Pressed = pressed, OneItem = oneItem, Percent = percent, IronRunes = iron, Or = or.Count > 0 ? or : null,
         };
+        foreach (var g in or) Console.WriteLine($"OR-GROUP {(g.Ticked ? "[x]" : "[ ]")} {string.Join(" | ", g.Keys)}");
         o = e.Pricer.WithLevel(item, o, levelTicked, levelTyped);
         Console.WriteLine($"ITEM LEVEL the item's {item.ItemLevel} | box {(levelTicked is { } lt ? lt ? "ticked" : "unticked" : "as it starts")} | asked {(o.MinItemLevel is { } ask ? ask + "+" : "none")}");
         var site = RuneAdjust.AsSite(item, e.Settings.IgnoreRunes);
@@ -134,10 +149,15 @@ static class QueryCommand
             var affix = mod.Kind is "explicit" or "fractured" or "desecrated" or "crafted";
             var hasBox = mod.StatId != null && (affix || mod.Kind == "pseudo" || NotableMatcher.IsOwnKindLine(mod) || (item.Rarity == "Unique" && mod.Kind == "implicit")
                                                 || keys.Contains(tick));
-            Console.WriteLine($"LINE {(hasBox ? keys.Contains(tick) ? "[x]" : "[ ]" : "   ")} {mod.Kind,-9} {mod.Text}  (key {(tick.Length > 0 ? tick : "-")})");
+            Console.WriteLine($"LINE {(hasBox ? keys.Contains(tick) ? "[x]" : "[ ]" : "   ")} {mod.Kind,-9} {mod.Text}  (key {(tick.Length > 0 ? tick : "-")})"
+                              + (o.OrGroupOf(tick) is { } inOr ? $" | in OR group {or.IndexOf(inOr) + 1} ({(inOr.Ticked ? "ticked" : "unticked")})" : ""));
         }
         foreach (var m in planned.Measures)
+        {
             Console.WriteLine($"MEASURE {m.Name} | keys {string.Join(",", m.Keys.Keys)} | figure {(m.Figure.Length > 0 ? m.Figure : "-")} | kind {(m.Kind.Length > 0 ? m.Kind : "-")}");
+            foreach (var x in m.AnyOf ?? []) // round 154: an OR group's lines, each measured alone
+                Console.WriteLine($"  MEASURE-OR {x.Name} | keys {string.Join(",", x.Keys.Keys)}{(x.Set is { } set ? $" | your number: the floor {set.ToString("0.#", CultureInfo.InvariantCulture)}" : "")}");
+        }
         if (planned.Not is { } group)
         {
             Console.WriteLine($"NOT {group.Lines.Count} line(s), cap {ItemPricer.NotGroupCap}");
@@ -229,7 +249,13 @@ static class QueryCommand
             var exact = c.TryGetProperty("exact", out var ex) ? ex.EnumerateArray().Select(x => x.GetString() ?? "").ToHashSet(StringComparer.Ordinal) : null;
             // Round 153: a check's "tick": [tick keys] are the lines he ticked on its page ("skill.cast_on_minion_death"), as the query's --tick.
             var ticks = c.TryGetProperty("tick", out var tk) ? tk.EnumerateArray().Select(x => x.GetString() ?? "").ToHashSet(StringComparer.Ordinal) : null;
-            var asked = PriceOptions.Default with { OneItem = true, Normalized = true, Exact = exact, Add = ticks };
+            // Round 154: a check's "or": [[tick keys], ...] are its OR groups, ticked; "orOff": [[tick keys], ...] unticked ones - as the query's --or / --or-off.
+            var orGroups = new List<OrGroup>();
+            foreach (var (name, on) in new[] { ("or", true), ("orOff", false) })
+                if (c.TryGetProperty(name, out var og) && og.ValueKind == JsonValueKind.Array)
+                    foreach (var g in og.EnumerateArray())
+                        orGroups.Add(new OrGroup(g.EnumerateArray().Select(x => x.GetString() ?? "").Where(x => x.Length > 0).ToList(), on));
+            var asked = PriceOptions.Default with { OneItem = true, Normalized = true, Exact = exact, Add = ticks, Or = orGroups.Count > 0 ? orGroups : null };
             // Round 89: a check's "figureBoxes": {"pdps": 606, "dps": 667} are the At least boxes as his page holds them (null = emptied); with no
             // "measures" the measures are the pricer's own (Planned, nothing sent), so the boxes' numbers and bases are graded as his page grades them.
             if (c.TryGetProperty("figureBoxes", out var fb) && fb.ValueKind == JsonValueKind.Object)
@@ -245,7 +271,8 @@ static class QueryCommand
                                   + $"{(g.BetterByGold ? " BETTER-BY-GOLD" : "")}{(g.DpsChange is { } change ? $" | DPS {change:+0.#;-0.#;0}%" : "")} | extra gold: {(g.ExtraGold.Count == 0 ? "-" : string.Join("; ", g.ExtraGold))}"
                                   + (g.BelowYourTier.Count > 0 ? " | BELOW YOUR TIER: " + string.Join("; ", g.BelowYourTier) : ""));
                 foreach (var r in g.Rows)
-                    Console.WriteLine($"  ROW {r.Measure.Name} | theirs {r.Theirs?.ToString("0.##", CultureInfo.InvariantCulture) ?? "-"} | yours {r.Yours?.ToString("0.##", CultureInfo.InvariantCulture) ?? "-"} | {r.Verdict}{(r.ByTier ? $" | by tier: T{r.TierTheirs} vs your T{r.TierYours}" : "")}");
+                    Console.WriteLine($"  ROW {r.Measure.Name} | theirs {r.Theirs?.ToString("0.##", CultureInfo.InvariantCulture) ?? "-"} | yours {r.Yours?.ToString("0.##", CultureInfo.InvariantCulture) ?? "-"} | {r.Verdict}{(r.ByTier ? $" | by tier: T{r.TierTheirs} vs your T{r.TierYours}" : "")}"
+                                      + (r.Via is { } via ? $" | judged on: {via.Name}" : "")); // round 154: an OR group's row, on the best of its lines
             }
         }
         return 0;
