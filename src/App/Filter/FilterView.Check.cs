@@ -12,7 +12,7 @@ namespace PoE2PriceTool.App.Filter;
 /// in the air), pop=Dueling Wand[/Magic] (its pop-up, laid in the panel for the picture: a pop-up is a window of its own), part=Dueling Wand/Magic,Rare/82/4/Jackpot
 /// (the pop-up's chips and "Split it out"; - for any level or tier), unpart=Dueling Wand/Magic/82/4 (a part's x), floor=Dueling Wand/81 (the Min item level
 /// box; floor=all/81 the box above the column, floor=Dueling Wand/- takes it away), put=Dueling Wand/82+ T4-5>Good (a part's tile dragged; put=Dueling Wand>Good
-/// the whole base's; put=Temple Maul/upper>Jackpot a half of a split base), gear=Khanda/Rare/4, look=Great, sound=5, set=SetFontSize 45, colour, picker=Great, tick=Orb of Chance, add, propose, yes, undo, save, say=...
+/// the whole base's; put=Temple Maul/upper>Jackpot a half of a split base), gear=Khanda/Rare/4, look=Great, sound=5, pickloud=file.mp3|150 (a file taken, then Loudness moved before the redraw), set=SetFontSize 45, colour, picker=Great, tick=Orb of Chance, add, propose, yes, undo, save, say=...
 /// </summary>
 public partial class FilterView
 {
@@ -73,8 +73,8 @@ public partial class FilterView
                 break;
             case "sounds":
             {
-                var (number, file, volume) = FilterStyles.ReadSound(LookNow().Sound);
-                var pick = Voices(number, file, volume, () => { });
+                var (number, file, _) = FilterStyles.ReadSound(LookNow().Sound);
+                var pick = Voices(number, file, () => { });
                 if (value.Length > 0) pick.Open(value);
                 (pick.HorizontalAlignment, pick.Margin, pick.Width) = (HorizontalAlignment.Left, new Thickness(0, 12, 0, 0), 350);
                 LookPanel.Children.Insert(2, pick);
@@ -82,6 +82,21 @@ public partial class FilterView
             }
             case "voice": await PlayAsync(FilterStyles.Sound(int.Parse(value), null, 300)["PlayAlertSound"]); await SetLook($"sound {value}", FilterStyles.Sound(int.Parse(value), null, 300)); break;
             case "file": await PlayAsync(FilterStyles.Sound(null, value, 300)["CustomAlertSound"]); await SetLook($"sound {value}", FilterStyles.Sound(null, value, 300)); break;
+            case "pickloud":
+            {
+                // Round 152, as he did it: a sound file taken, then the Loudness bar on screen moved before the panel is drawn again. The sound line the
+                // bracket ends with goes to the log (before the fix it was the sound from before the pick).
+                var (file, loud) = value.Split('|') is [var x, var y] ? (x, double.Parse(y, System.Globalization.CultureInfo.InvariantCulture)) : throw new FilterException("pickloud=<file>|<0-300>");
+                var bar = Under(LookPanel).OfType<Slider>().First(s => s.Maximum == 300);
+                var taking = SetLook(FilterSounds.NameOf(file), FilterStyles.Sound(null, file, FilterStyles.ReadSound(LookNow().Sound).Volume));
+                bar.Value = loud;
+                bar.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.PreviewMouseLeftButtonUpEvent });
+                await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Background);
+                await taking;
+                await Editor.WaitAsync();
+                Log.Info($"FILTER check: picked {file}, then loudness {loud}: the bracket's sound is {LookNow().Sound ?? "none"}");
+                break;
+            }
             case "place": (value == "campaign" ? PlaceCampaign : PlaceMaps).IsChecked = true; break;
             case "find": FindBox.Text = value; break;
             case "pick":

@@ -139,15 +139,17 @@ public partial class FilterView
 
         // sound
         LookPanel.Children.Add(Heading("SOUND"));
+        // What is on screen comes from the look as it was drawn; what a click writes comes from SoundNow(), the plan as it is at that moment: the panel is drawn
+        // again only when the filter is made again, a second or two later, and a loudness moved before that wrote the sound from before back (round 152).
         var (number, file, volume) = FilterStyles.ReadSound(look.Sound);
         var sounds = new WrapPanel();
-        sounds.Children.Add(Choice("none", number == null && file == null, 52, async () => await SetLook("no sound", FilterStyles.Sound(null, null, volume))));
+        sounds.Children.Add(Choice("none", number == null && file == null, 52, async () => await SetLook("no sound", FilterStyles.Sound(null, null, SoundNow().Volume))));
         for (var i = 1; i <= FilterStyles.Sounds; i++)
         {
             var n = i;
             sounds.Children.Add(Choice($"{n}", number == n, 32, async () =>
             {
-                var set = FilterStyles.Sound(n, null, volume);
+                var set = FilterStyles.Sound(n, null, SoundNow().Volume);
                 _ = PlayAsync(set["PlayAlertSound"]);
                 await SetLook($"sound {n}", set);
             }));
@@ -158,14 +160,15 @@ public partial class FilterView
         play.Click += (_, _) => _ = PlayAsync(LookNow().Sound);
         DockPanel.SetDock(play, Dock.Right);
         line.Children.Add(play);
-        line.Children.Add(VoiceButton(number, file, volume));
+        line.Children.Add(VoiceButton(number, file));
         LookPanel.Children.Add(line);
         if (file != null && FilterSounds.PathOf(Editor.Folder, file) == null)
             LookPanel.Children.Add(Words(FilterSounds.Of(file) is { Voice: not FilterSounds.Own } ? "It is not on this PC yet. Play it once and it is fetched from FilterBlade." : $"It plays \"{file}\", which is not in your filter folder.", "SmallText", 6, "VerdictEven"));
         if (look.Sound != null)
             LookPanel.Children.Add(Slide("Loudness", 0, 300, volume, v => $"{v / 3.0:0}%", _ => { }, async v =>
             {
-                var set = FilterStyles.Sound(number, file, (int)v);
+                var (n, f, _) = SoundNow();
+                var set = FilterStyles.Sound(n, f, (int)v);
                 _ = PlayAsync(set["CustomAlertSound"] ?? set["PlayAlertSound"]);
                 await SetLook($"loudness {v / 3.0:0}%", set);
             }));
@@ -187,7 +190,7 @@ public partial class FilterView
         if (beam is { } now)
         {
             var flash = new CheckBox { Content = "Only as it falls", IsChecked = now.Flash, Margin = new Thickness(2, 6, 0, 0), ToolTip = "The beam flashes once instead of standing there" };
-            flash.Click += async (_, _) => await SetLook(flash.IsChecked == true ? "beam only as it falls" : "standing beam", new() { ["PlayEffect"] = now.Colour + (flash.IsChecked == true ? " Temp" : "") });
+            flash.Click += async (_, _) => await SetLook(flash.IsChecked == true ? "beam only as it falls" : "standing beam", new() { ["PlayEffect"] = (DropMarks.ReadBeam(LookNow().Effect)?.Colour ?? now.Colour) + (flash.IsChecked == true ? " Temp" : "") });
             LookPanel.Children.Add(flash);
         }
 
@@ -201,13 +204,21 @@ public partial class FilterView
             var shapes = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
             foreach (var s in FilterStyles.Shapes)
             {
-                var b = Choice(DropMarks.Icon(s, DropMarks.Colour(colour), 17), s == shape, 32, async () => await SetLook($"{DropMarks.ShapeName(s).ToLowerInvariant()} on the map", new() { ["MinimapIcon"] = $"{size} {colour} {s}" }), white: false);
+                var b = Choice(DropMarks.Icon(s, DropMarks.Colour(colour), 17), s == shape, 32, async () =>
+                {
+                    var (z, c, _) = DropMarks.ReadIcon(LookNow().Icon) ?? (size, colour, shape);
+                    await SetLook($"{DropMarks.ShapeName(s).ToLowerInvariant()} on the map", new() { ["MinimapIcon"] = $"{z} {c} {s}" });
+                }, white: false);
                 b.ToolTip = DropMarks.ShapeName(s);
                 shapes.Children.Add(b);
             }
             LookPanel.Children.Add(shapes);
             var sizes = new WrapPanel { Margin = new Thickness(0, 1, 0, 0) };
-            foreach (var (n, w) in new[] { (0, "large"), (1, "medium"), (2, "small") }) sizes.Children.Add(Choice(w, size == n, 70, async () => await SetLook($"{w} map icon", new() { ["MinimapIcon"] = $"{n} {colour} {shape}" })));
+            foreach (var (n, w) in new[] { (0, "large"), (1, "medium"), (2, "small") }) sizes.Children.Add(Choice(w, size == n, 70, async () =>
+            {
+                var (_, c, s) = DropMarks.ReadIcon(LookNow().Icon) ?? (size, colour, shape);
+                await SetLook($"{w} map icon", new() { ["MinimapIcon"] = $"{n} {c} {s}" });
+            }));
             LookPanel.Children.Add(sizes);
         }
 
@@ -230,7 +241,7 @@ public partial class FilterView
     // ---- voices and sound files ----
 
     /// <summary>The sound in words when it is a voice or a file, and the way to one.</summary>
-    Button VoiceButton(int? number, string? file, int volume)
+    Button VoiceButton(int? number, string? file)
     {
         var named = file != null ? FilterSounds.NameOf(file) : number is > FilterStyles.Sounds ? "The game's voice, " + FilterStyles.Voices.First(v => v.Number == number).Says : null;
         var content = new DockPanel();
@@ -248,14 +259,15 @@ public partial class FilterView
             var popup = new Popup { PlacementTarget = b, Placement = PlacementMode.Bottom, VerticalOffset = 6, StaysOpen = false, AllowsTransparency = true };
             // T166 (his pick A: "the small pop-ups and the overlays fade in and out"): on the shared timings; SoundPick has its own opaque Surface fill.
             Motion.SetPopupFade(popup, true);
-            popup.Child = Voices(number, file, volume, () => popup.IsOpen = false);
+            var (n, f, _) = SoundNow();
+            popup.Child = Voices(n, f, () => popup.IsOpen = false);
             popup.IsOpen = true;
         };
         return b;
     }
 
     /// <summary>The pick itself: hears one, or takes one for the open bracket and closes.</summary>
-    SoundPick Voices(int? number, string? file, int volume, Action done)
+    SoundPick Voices(int? number, string? file, Action done)
     {
         var pick = new SoundPick(number, file, AlertSounds.Files(Editor.Folder));
         pick.Hear += s => _ = PlayAsync(LineOf(s));
@@ -264,12 +276,15 @@ public partial class FilterView
             done();
             if (!await FetchAsync(s.File)) return;
             _ = PlayAsync(LineOf(s));
-            await SetLook(s.File != null ? FilterSounds.NameOf(s.File) : FilterStyles.SoundName(s.Number!.Value), FilterStyles.Sound(s.Number, s.File, volume));
+            await SetLook(s.File != null ? FilterSounds.NameOf(s.File) : FilterStyles.SoundName(s.Number!.Value), FilterStyles.Sound(s.Number, s.File, SoundNow().Volume));
         };
         return pick;
 
-        string LineOf(SoundPick.Sound s) => FilterStyles.Sound(s.Number, s.File, volume) is var set && set["CustomAlertSound"] is { } mine ? mine : set["PlayAlertSound"]!;
+        string LineOf(SoundPick.Sound s) => FilterStyles.Sound(s.Number, s.File, SoundNow().Volume) is var set && set["CustomAlertSound"] is { } mine ? mine : set["PlayAlertSound"]!;
     }
+
+    /// <summary>The open bracket's sound as the plan has it now (the panel on screen can be a change behind): its number or file, and its loudness.</summary>
+    (int? Number, string? File, int Volume) SoundNow() => FilterStyles.ReadSound(_look == null ? null : LookNow().Sound);
 
     // ---- the pieces ----
 
